@@ -7,7 +7,8 @@ IR A LOGIN DESDE LANDING | "/" > Header > Botón "Ingresar"
 IR A REGISTRO DESDE LANDING | "/" > Header > Botón "Crear cuenta"
 CAMBIAR IDIOMA | "/" > Selector de idioma > "English" ("/en")
 LINKS LEGALES DEL FOOTER | "/" > Footer > "Términos y condiciones" / "Política de privacidad"
-DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") > Flecha > POST "/api/explore/start" > "/explorar"
+DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") > Flecha > POST "/api/explore/start" (sin Cloudflare Turnstile; cupo diario por IP) > "/explorar"
+EXPLORAR NEGOCIO DESDE LA APP | "/negocios" (estado vacío o botón "Explorar un negocio"), "/campanas" y "/propuestas" (estado vacío) > Mismo recuadro de la landing > POST "/api/explore/start" con sesión (corrida ligada a la cuenta; cupo diario por cuenta, sin mostrar el límite; error "Ya has analizado muchos negocios…") > "/explorar" > al terminar, POST "/api/explore/claim" > "Enviar" > "/propuestas"
 VENDO SERVICIOS | "/" > Hero > Link "Vendo servicios" > Popup 3 preguntas > "Generar mis campañas"
 EXPLORAR 5 PASOS | "/explorar" > Investigar > Competidores > Campañas > 50 clientes (Apify) > 10 propuestas WhatsApp/Gmail (POST "/api/explore/[step]", stream NDJSON: ficha en vivo; ficha terminada 5 s antes de avanzar)
 EXPLORAR SIN CORRIDA | "/explorar" sin cookie > Estado vacío > "Empezar desde el inicio"
@@ -38,7 +39,7 @@ CONVERSACIONES DE LEADTITA | "/leadtita" > Historial de conversaciones > "/api/l
 LEAD SUITE DASHBOARD | "/lead-suite" > GET "/api/lead-suite/dashboard"
 CONTACTOS DE LEAD SUITE | "/lead-suite" > Contactos > "/api/lead-suite/contacts"
 PROGRAMAR MENSAJES | "/lead-suite" > Diálogo "Programar" > "/api/scheduled"
-VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores; vacío > "Explorar un negocio" > "/")
+VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores; vacío > recuadro para explorar un negocio)
 CREAR NEGOCIO (ONBOARDING) | Sidebar > Selector de negocio > "+ Nuevo negocio" o "/negocios" > "Nuevo negocio" > "/onboarding?new=1" > Sitio web o descripción > POST "/api/onboarding"
 COMPLETAR ONBOARDING DE UN NEGOCIO | "/onboarding?business=<id>" > Pasos 1-6 (empresa, clientes, confirmación, plan, canales, capacidad) > PATCH "/api/onboarding/<id>" por paso > "Empezar" > "/leadtita"
 IR AL ONBOARDING DESPUÉS DE /explorar | "/explorar" > "Crear cuenta Gratis" > modal con registro completo (Google arriba, email, teléfono, contraseña) > al entrar, negocio activo sin terminar > GET "/api/onboarding/pending" > "/onboarding?business=<id>" (paso 3) > "Empezar" > "/propuestas?business=<id>"
