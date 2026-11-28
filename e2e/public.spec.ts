@@ -128,6 +128,24 @@ test("VENDO SERVICIOS", async ({ page }) => {
   await expect(dialog.getByRole("button", { name: /Generar mis campañas/ })).toBeDisabled();
 });
 
+test("VENDO SERVICIOS SE CIERRA TRAS VOLVER ATRÁS", async ({ page }) => {
+  // Start simulado: no crea corrida en producción. Al volver, la página se restaura con su estado y el modal debe poder cerrarse.
+  await page.route("**/api/explore/start", (route) => route.fulfill({ status: 200, json: { ok: true } }));
+  await page.addInitScript(() => localStorage.setItem("leadta:signup-popup-seen", "1")); // Sin el popup de registro a los 4 s.
+  await page.goto("/");
+  const web = page.getByRole("textbox", { name: "Tu sitio web" });
+  await web.fill("loruppa.com");
+  await web.press("Enter");
+  await expect(page).toHaveURL(/explorar/);
+  await page.goBack();
+  await page.getByRole("button", { name: "Vendo servicios" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cuéntanos sobre tu negocio" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("textbox").first()).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("EXPLORAR SIN CORRIDA", async ({ page }) => {
   await page.goto("/explorar");
   await expect(page.getByText("Todavía no empezaste una exploración")).toBeVisible();

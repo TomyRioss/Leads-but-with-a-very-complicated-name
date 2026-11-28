@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowRight, ArrowUp, Globe, Loader2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -70,6 +70,18 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorKind>("");
   const [servicesOpen, setServicesOpen] = useState(false);
+
+  // Al volver atrás tras router.push("/explorar") la página se restaura con su estado (cacheComponents/Activity o bfcache):
+  // busy quedaba en true y el modal no se podía cerrar. Se resetea al ocultarse y al restaurarse desde bfcache.
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) { setBusy(false); setServicesOpen(false); } };
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      setBusy(false);
+      setServicesOpen(false);
+    };
+  }, []);
 
   const domain = mode === "web" ? toDomain(url) : "";
   const valid = mode === "text" ? text.trim().length >= 3 : Boolean(domain);
