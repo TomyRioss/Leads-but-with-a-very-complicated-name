@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, Circle, CircleAlert, Loader2, RotateCcw } from "lucide-react";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { EXPLORE_STEPS, type ExploreCampaign, type ExploreCompetitors, type ExploreProduct, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
 import { parsePartialJson } from "@/lib/explore/partial-json";
 import { CampaignsStep, CompetitorsStep, Favicon, LeadsStep, ProposalsStep, ResearchStep } from "./explore-steps";
@@ -88,6 +88,16 @@ export function ExploreShell() {
   const [view, setView] = useState<ExploreStep>("research");
   const [pickedCampaign, setPickedCampaign] = useState("");
   const [signupOpen, setSignupOpen] = useState(false);
+  const router = useRouter();
+  // Corrida ligada a la cuenta: se reclama una sola vez (sin registro) y el envío lleva a las propuestas de la cuenta.
+  const claimRef = useRef<Promise<boolean> | null>(null);
+  const claim = useCallback(() => {
+    claimRef.current ??= fetch("/api/explore/claim", { method: "POST" })
+      .then((response) => response.ok)
+      .catch(() => false)
+      .then((ok) => { if (!ok) claimRef.current = null; return ok; });
+    return claimRef.current;
+  }, []);
   const [partials, setPartials] = useState<Partial<Record<ExploreStep, LivePartial>>>({});
   const inFlight = useRef(false);
   // Paso que la vista debe seguir (en curso o fallido) y si la ficha recién terminada todavía se está mostrando.
@@ -196,6 +206,15 @@ export function ExploreShell() {
     void runStep(pending, campaignId);
   }, [load, run, pending, pendingFailed, running, runStep, selectedCampaignId]);
 
+  const linked = Boolean(run?.linked);
+  useEffect(() => {
+    if (load === "ready" && linked && !pending && !running) void claim();
+  }, [load, linked, pending, running, claim]);
+  const onSend = () => {
+    if (!linked) return setSignupOpen(true);
+    void claim().then((ok) => { if (ok) router.push("/propuestas"); });
+  };
+
   // Datos del paso 1 corregidos: se vacían los pasos 2-5 y el avance automático los regenera.
   function onProductSaved(product: ExploreProduct, reset: boolean) {
     setRun((prev) => (prev ? { ...prev, product, ...(reset ? { competitors: null, campaigns: null, leads: null, proposals: null, campaignId: "" } : {}) } : prev));
@@ -259,7 +278,7 @@ export function ExploreShell() {
   const liveCard = liveProductCard ? <ResearchStep product={liveProductCard} live />
     : liveCompetitorsCard ? <CompetitorsStep data={liveCompetitorsCard} />
     : liveCampaignsCard ? <CampaignsStep campaigns={liveCampaignsCard} selectedId="" onSelect={() => {}} />
-    : liveProposals ? <ProposalsStep proposals={liveProposals} leads={run.leads ?? []} onSend={() => setSignupOpen(true)} />
+    : liveProposals ? <ProposalsStep proposals={liveProposals} leads={run.leads ?? []} onSend={onSend} />
     : null;
 
   return (
@@ -342,7 +361,7 @@ export function ExploreShell() {
             ) : view === "leads" ? (
               <LeadsStep leads={run.leads} campaign={leadsCampaign} loading={viewStatus === "running"} />
             ) : view === "proposals" && run.proposals ? (
-              <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} onSend={() => setSignupOpen(true)} />
+              <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} onSend={onSend} />
             ) : null}
           </div>
         </div>

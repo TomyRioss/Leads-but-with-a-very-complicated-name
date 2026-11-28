@@ -311,3 +311,22 @@ test("RESPONSIVE explorar paso 5 @1280: la oferta de prueba no se aplasta ni se 
   // El título entra en una línea (no "una palabra por renglón").
   expect(titleBox!.height).toBeLessThan(40);
 });
+
+// Corrida arrancada con sesión (desde la app): se liga a la cuenta sola y enviar lleva a las propuestas, sin registro.
+test("EXPLORAR NEGOCIO DESDE LA APP: corrida ligada se reclama sola y enviar va a Mis propuestas", async ({ page }) => {
+  const claims: string[] = [];
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/api/explore") return json(route, { ...fullRun, linked: true });
+    if (pathname === "/api/explore/claim") { claims.push(route.request().method()); return json(route, { ok: true }); }
+    if (pathname.startsWith("/api/explore/")) return hang();
+    return json(route, {});
+  });
+  await page.goto("/explorar");
+  await expect(page.getByText("Propuestas listas para enviar").first()).toBeVisible();
+  await expect.poll(() => claims.length).toBe(1);
+  await page.getByRole("button", { name: "Empezar gratis" }).click();
+  await expect(page).toHaveURL(/\/propuestas$/);
+  await expect(page.getByRole("dialog", { name: "Crea tu cuenta para enviar" })).toHaveCount(0);
+  expect(claims).toEqual(["POST"]);
+});

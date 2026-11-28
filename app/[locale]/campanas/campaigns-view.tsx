@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, CircleCheck, Compass, Loader2, Megaphone, Search, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, Loader2, Megaphone, Search, Users } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { CampaignsStep, LeadsStep } from "@/app/[locale]/explorar/explore-steps";
+import { ExploreInput } from "@/app/landing/explore-input";
 import { setSessionCredits } from "@/lib/client/session";
 import type { ExploreLead } from "@/lib/explore/types";
 import type { Lead } from "@/lib/types";
@@ -131,7 +132,7 @@ export function CampaignsView() {
       {campaigns && campaigns.length === 0 ? (
         businessId
           ? <EmptyState Icon={Megaphone} title={t("emptyFilteredTitle")} text={t("emptyFilteredText")} cta={{ href: "/campanas", label: t("title") }} />
-          : <EmptyState Icon={Megaphone} title={t("emptyTitle")} text={t("emptyText")} cta={{ href: "/", label: t("emptyCta"), Icon: Compass }} />
+          : <EmptyState Icon={Megaphone} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}
 
       {campaigns?.length ? (

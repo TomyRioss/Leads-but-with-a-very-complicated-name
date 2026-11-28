@@ -76,10 +76,13 @@ export type ExploreRun = {
   campaigns: ExploreCampaign[] | null;
   leads: ExploreLead[] | null;
   proposals: ExploreProposal[] | null;
+  linked?: boolean; // ya ligada a una cuenta (arrancada con sesión o reclamada): no pide registro
 };
 
 export const EXPLORE_LEAD_COUNT = 50;
 export const EXPLORE_PROPOSAL_COUNT = 10;
 export const EXPLORE_MIN_MINORITY_CHANNEL = 2;
 export const EXPLORE_RUNS_PER_IP_PER_DAY = 3;
+/** Corridas por cuenta en 24 h (no se muestra al usuario). */
+export const EXPLORE_RUNS_PER_ACCOUNT_PER_DAY = 3;
 export const EXPLORE_TOKEN_COOKIE = "leadta_explore";

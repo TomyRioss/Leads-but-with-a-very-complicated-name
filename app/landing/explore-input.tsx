@@ -1,12 +1,11 @@
 "use client";
 
-import { useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslations } from "next-intl";
 import { ArrowRight, ArrowUp, Globe, Loader2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { ExploreInput as ExploreInputValue } from "@/lib/explore/types";
 import WebThreads from "./web-threads";
-import { TurnstileField, type TurnstileFieldHandle } from "@/app/turnstile-field";
 import { ServicesDialog } from "./services-dialog";
 
 const TEXT_MAX = 1000;
@@ -22,7 +21,7 @@ function toDomain(value: string) {
   return host.length <= 253 && DOMAIN_RE.test(host) ? host : "";
 }
 
-type ErrorKind = "" | "quota" | "failed";
+type ErrorKind = "" | "quota" | "account" | "failed";
 
 /**
  * Favicon del dominio; globo neutro hasta que carga (montar con key={domain} para no mostrar el de otro dominio).
@@ -54,13 +53,13 @@ function DomainIcon({ domain }: { domain: string }) {
   );
 }
 
-/** Caja del hero que arranca el flujo público /explorar (texto, web o servicios). */
-export function ExploreInput() {
+/**
+ * Caja que arranca el flujo /explorar (texto, web o servicios). Hero de la landing, o `inline` dentro de la app
+ * (sin fondo animado): con sesión la corrida queda ligada a la cuenta.
+ */
+export function ExploreInput({ inline = false }: { inline?: boolean }) {
   const t = useTranslations("Landing.hero.explore");
-  const locale = useLocale();
   const router = useRouter();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const captchaRef = useRef<TurnstileFieldHandle>(null);
   const [mode, setMode] = useState<"text" | "web">("web");
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
@@ -80,22 +79,21 @@ export function ExploreInput() {
     if (busy) return;
     setBusy(true);
     setError("");
-    const turnstileToken = String(rootRef.current?.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]')?.value ?? "");
     try {
       const response = await fetch("/api/explore/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input, turnstileToken }),
+        body: JSON.stringify({ input }),
       });
       if (response.ok) {
         router.push("/explorar");
         return;
       }
-      setError(response.status === 429 ? "quota" : "failed");
+      const code = response.status === 429 ? String(((await response.json().catch(() => null)) as { error?: unknown } | null)?.error ?? "") : "";
+      setError(code === "account_quota" ? "account" : response.status === 429 ? "quota" : "failed");
     } catch {
       setError("failed");
     }
-    captchaRef.current?.reset();
     setBusy(false);
   }
 
@@ -127,13 +125,14 @@ export function ExploreInput() {
 
   const errorNode = error === "quota"
     ? t.rich("quota", { link: (chunks) => <Link href="/register" className="font-semibold text-(color:--ink) underline decoration-(--lime-dark) decoration-2 underline-offset-2">{chunks}</Link> })
+    : error === "account" ? t("accountQuota")
     : error === "failed" ? t("failed") : null;
 
   const toggleClass = (on: boolean) =>
     `relative min-h-7 rounded-[7px] px-2.5 text-[13px] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-[''] font-semibold transition-colors outline-none focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--lime)_55%,transparent)] ${on ? "bg-(--paper) text-(color:--ink) shadow-[0_1px_2px_color-mix(in_srgb,var(--ash-950)_14%,transparent)]" : "text-(color:--muted) hover:text-(color:--ink)"}`;
 
   return (
-    <div ref={rootRef} className="mx-auto mt-12 grid w-full max-w-[560px] justify-items-center gap-3">
+    <div className={`mx-auto grid w-full max-w-[560px] justify-items-center gap-3 ${inline ? "" : "mt-12"}`}>
       <form
         className="relative isolate w-full"
         onSubmit={submit}
@@ -191,9 +190,9 @@ export function ExploreInput() {
         </div>
         {/* Fondo: el pinch (cruce) queda en el centro del recuadro. Lienzo alto (760px) con spread reducido en proporción
             (mismo dibujo que con 440px y 0.23) para que los hilos excitados no toquen el borde; la máscara funde arriba y abajo. */}
-        <div aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[760px] w-screen -translate-x-1/2 -translate-y-1/2 [mask-image:linear-gradient(to_bottom,transparent,black_22%,black_78%,transparent)]">
+        {inline ? null : <div aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[760px] w-screen -translate-x-1/2 -translate-y-1/2 [mask-image:linear-gradient(to_bottom,transparent,black_22%,black_78%,transparent)]">
           <WebThreads colors={["#1b6b00", "#2eff00"]} thickness={1.6} brightness={2.4} spread={0.133} pulses={0.3} falloff={0.5} pinch={0.5} position={0.5} lightMode excite={focused ? energy : 0} />
-        </div>
+        </div>}
         {domain && focused && !busy && (
           <button
             type="button"
@@ -219,9 +218,6 @@ export function ExploreInput() {
       >
         {t("services")}
       </button>
-      <div className="w-full max-w-[300px] empty:hidden">
-        <TurnstileField ref={captchaRef} locale={locale} appearance="interaction-only" />
-      </div>
       <ServicesDialog
         open={servicesOpen}
         onClose={() => { if (!busy) { setServicesOpen(false); setError(""); } }}

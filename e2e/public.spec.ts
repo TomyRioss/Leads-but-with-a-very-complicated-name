@@ -133,9 +133,16 @@ test("EXPLORAR SIN CORRIDA", async ({ page }) => {
   await expect(page.getByText("Todavía no empezaste una exploración")).toBeVisible();
 });
 
-test("API EXPLORAR RECHAZA SIN TURNSTILE", async ({ request }) => {
-  const res = await request.post("/api/explore/start", { data: { input: { mode: "text", description: "Una app de turnos" }, turnstileToken: "" } });
-  expect([400, 403]).toContain(res.status());
+// Sin Turnstile en la landing: el input inválido se rechaza sin crear corrida (el entorno e2e usa producción).
+test("API EXPLORAR RECHAZA INPUT INVÁLIDO", async ({ request }) => {
+  const res = await request.post("/api/explore/start", { data: { input: { mode: "web", url: "localhost" } } });
+  expect(res.status()).toBe(400);
+});
+
+test("LANDING SIN CLOUDFLARE TURNSTILE", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Vendo servicios" })).toBeVisible();
+  await expect(page.locator('iframe[src*="challenges.cloudflare.com"], script[src*="challenges.cloudflare.com"], .turnstile-field')).toHaveCount(0);
 });
 
 test("CORREGIR DATOS DEL PASO 1", async ({ request }) => {

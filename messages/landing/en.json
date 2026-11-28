@@ -35,6 +35,7 @@
         "services": "I sell services",
         "quota": "You reached today's trial limit. <link>Create an account</link> to continue.",
         "failed": "We couldn't start. Please try again.",
+        "accountQuota": "You've analyzed many businesses already, please try again later.",
         "dialog": {
           "title": "Tell us about your business",
           "subtitle": "We build your campaigns from your answers",

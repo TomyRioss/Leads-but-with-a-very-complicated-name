@@ -1,15 +1,14 @@
 import "server-only";
-import { EXPLORE_RUNS_PER_IP_PER_DAY, type ExploreInput } from "@/lib/explore/types";
+import { EXPLORE_RUNS_PER_ACCOUNT_PER_DAY, EXPLORE_RUNS_PER_IP_PER_DAY, type ExploreInput } from "@/lib/explore/types";
 import { clientIp, rateLimited } from "@/lib/server/rate-limit";
-import { verifyTurnstile } from "@/lib/server/turnstile";
-import { countRunsByIp, hashIp } from "@/lib/server/explore/store";
+import { countRunsByIp, countRunsByOwner, hashIp } from "@/lib/server/explore/store";
 import { hostOf } from "@/lib/server/explore/ai";
 
 const DESCRIPTION_MAX = 1000;
 const SERVICE_FIELD_MAX = 300;
 const URL_MAX = 300;
 const DAY_MS = 24 * 60 * 60_000;
-// In-memory, per instance: cheap first line before Turnstile/PocketBase; the daily quota is DB-backed.
+// In-memory, per instance: cheap first line before PocketBase; the daily quota is DB-backed.
 const START_RATE = { max: 6, windowMs: 10 * 60_000 } as const;
 const STEP_RATE = { max: 30, windowMs: 10 * 60_000 } as const;
 // Each step-1 edit regenerates steps 2-5 (AI + Apify).
@@ -59,16 +58,21 @@ export function parseExploreInput(value: unknown): ExploreInput | null {
   return null;
 }
 
-export type StartGuard = { ok: true; ipHash: string } | { ok: false; status: number; error: "rate_limited" | "captcha" | "quota" };
+export type StartGuard = { ok: true; ipHash: string } | { ok: false; status: number; error: "rate_limited" | "quota" | "account_quota" };
 
-/** Start of a run: in-memory burst limit, Turnstile, then the DB-backed daily quota per IP. */
-export async function guardStart(request: Request, turnstileToken: unknown): Promise<StartGuard> {
+/** Start of a run: in-memory burst limit, then the DB-backed daily quota (per account with a session, else per IP). */
+export async function guardStart(request: Request, userId = ""): Promise<StartGuard> {
   const ip = clientIp(request);
-  // Fuera de producción (next dev) no hay límites por IP: probar el flujo una y otra vez. Turnstile sigue.
+  if (userId) {
+    // Cupo por cuenta (también fuera de producción: es regla de negocio). El límite no se comunica al usuario.
+    if (rateLimited(`explore-start:${userId}`, START_RATE.max, START_RATE.windowMs)) return { ok: false, status: 429, error: "account_quota" };
+    const used = await countRunsByOwner(userId, new Date(Date.now() - DAY_MS).toISOString());
+    if (used >= EXPLORE_RUNS_PER_ACCOUNT_PER_DAY) return { ok: false, status: 429, error: "account_quota" };
+    return { ok: true, ipHash: hashIp(ip) };
+  }
+  // Fuera de producción (next dev) no hay límites por IP: probar el flujo una y otra vez.
   const limited = process.env.NODE_ENV === "production";
   if (limited && rateLimited(`explore-start:${ip}`, START_RATE.max, START_RATE.windowMs)) return { ok: false, status: 429, error: "rate_limited" };
-  const captcha = await verifyTurnstile(turnstileToken, ip);
-  if (!captcha.ok) return { ok: false, status: 400, error: "captcha" };
   const ipHash = hashIp(ip);
   if (!limited) return { ok: true, ipHash };
   const used = await countRunsByIp(ipHash, new Date(Date.now() - DAY_MS).toISOString());

@@ -71,11 +71,48 @@ test("VER MIS NEGOCIOS: ficha y competidores desde el sidebar", async ({ page })
   await expect(page.getByRole("link", { name: "Mis negocios" })).toHaveAttribute("aria-current", "page");
 });
 
-test("VER MIS NEGOCIOS: estado vacío lleva a explorar", async ({ page }) => {
+/** /api/explore/start simulado: devuelve `reply` y guarda el body enviado. */
+async function mockExploreStart(page: Page, reply: { status: number; json: unknown }) {
+  const bodies: unknown[] = [];
+  await page.route("**/api/explore/start", (route) => { bodies.push(route.request().postDataJSON()); return route.fulfill(reply); });
+  await page.route("**/api/explore", (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
+  return bodies;
+}
+
+test("EXPLORAR NEGOCIO DESDE LA APP: estado vacío de Mis negocios arranca la exploración sin ir a la landing", async ({ page }) => {
   await mockWorkspace(page, { businesses: [] });
+  const bodies = await mockExploreStart(page, { status: 200, json: { ok: true } });
   await page.goto("/negocios");
   await expect(page.getByRole("heading", { name: "Todavía no tenés negocios" })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: "Explorar un negocio" })).toHaveAttribute("href", "/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Explorar un negocio" })).toHaveCount(0);
+  await main.getByRole("textbox").fill("loruppa.com");
+  await main.getByRole("button", { name: "Empezar", exact: true }).click();
+  await expect(page).toHaveURL(/\/explorar$/);
+  expect(bodies[0]).toEqual({ input: { mode: "web", url: "loruppa.com" } });
+});
+
+test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas y Mis propuestas muestran el input; sin cupo, error sin límite", async ({ page }) => {
+  await mockWorkspace(page, { campaigns: [], proposals: [] });
+  await mockExploreStart(page, { status: 429, json: { error: "account_quota" } });
+  await page.goto("/campanas");
+  const main = page.getByRole("main");
+  await main.getByRole("textbox").fill("loruppa.com");
+  await main.getByRole("textbox").press("Enter");
+  await expect(main.getByRole("alert")).toHaveText("Ya has analizado muchos negocios, intenta de nuevo más tarde.");
+  await expect(page).toHaveURL(/\/campanas$/);
+  await page.goto("/propuestas");
+  await expect(page.getByRole("main").getByRole("textbox")).toBeVisible();
+});
+
+test("EXPLORAR NEGOCIO DESDE LA APP: el botón de Mis negocios abre el input", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto("/negocios");
+  const toggle = page.getByRole("button", { name: "Explorar un negocio" });
+  await expect(page.locator("#explore-business")).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#explore-business").getByRole("textbox")).toBeVisible();
 });
 
 test("VER CAMPAÑAS DE UN NEGOCIO: el botón filtra por negocio", async ({ page }) => {

@@ -18,7 +18,8 @@ type RunRecord = {
   campaigns?: ExploreRun["campaigns"];
   leads?: ExploreRun["leads"];
   proposals?: ExploreRun["proposals"];
-  claimed_by?: string;
+  claimed_by?: string; // dueño: se fija al arrancar con sesión o al reclamar
+  claimed_at?: string; // vacío hasta que el workspace se crea
   // Step lease (optional fields: absent until the migration is applied; PocketBase ignores them on write then).
   running_step?: string;
   running_since?: string;
@@ -43,11 +44,12 @@ async function findRecord(token: string): Promise<RunRecord | null> {
   return list.items[0] ?? null;
 }
 
-export async function createRun(input: ExploreInput, ipHash: string): Promise<{ token: string }> {
+/** `ownerId`: corrida arrancada con sesión; queda ligada a esa cuenta y solo ella la reclama. */
+export async function createRun(input: ExploreInput, ipHash: string, ownerId = ""): Promise<{ token: string }> {
   const token = randomBytes(32).toString("base64url");
   await pocketBaseFetch(`/api/collections/${COLLECTION}/records`, {
     method: "POST",
-    body: JSON.stringify({ token_hash: sha256(token), ip_hash: ipHash, input, campaign_id: "" }),
+    body: JSON.stringify({ token_hash: sha256(token), ip_hash: ipHash, input, campaign_id: "", ...(ownerId ? { claimed_by: ownerId } : {}) }),
   });
   return { token };
 }
@@ -73,6 +75,7 @@ function toRun(token: string, record: RunRecord): ExploreRun {
     campaigns: record.campaigns ?? null,
     leads: record.leads ?? null,
     proposals: record.proposals ?? null,
+    linked: Boolean(record.claimed_by),
   };
 }
 
@@ -100,11 +103,21 @@ export async function releaseLease(recordId: string): Promise<void> {
   await pocketBaseFetch(recordPath(recordId), { method: "PATCH", body: JSON.stringify(NO_LEASE) }).catch(() => {});
 }
 
-export async function countRunsByIp(ipHash: string, sinceIso: string): Promise<number> {
-  // PocketBase guarda fechas como "YYYY-MM-DD HH:MM:SS.sssZ"; la "T" del ISO rompe la comparación de strings.
-  const since = new Date(sinceIso).toISOString().replace("T", " ");
-  const list = await pocketBaseFetch<List<unknown>>(listPath({ filter: `ip_hash = ${quote(ipHash)} && created >= ${quote(since)}`, perPage: "1", fields: "id" }));
+// PocketBase guarda fechas como "YYYY-MM-DD HH:MM:SS.sssZ"; la "T" del ISO rompe la comparación de strings.
+const pbDate = (iso: string) => new Date(iso).toISOString().replace("T", " ");
+
+async function countRuns(filter: string): Promise<number> {
+  const list = await pocketBaseFetch<List<unknown>>(listPath({ filter, perPage: "1", fields: "id" }));
   return list.totalItems ?? 0;
+}
+
+export function countRunsByIp(ipHash: string, sinceIso: string): Promise<number> {
+  return countRuns(`ip_hash = ${quote(ipHash)} && created >= ${quote(pbDate(sinceIso))}`);
+}
+
+/** Corridas ligadas a la cuenta (arrancadas con sesión o reclamadas) desde `sinceIso`. */
+export function countRunsByOwner(userId: string, sinceIso: string): Promise<number> {
+  return countRuns(`claimed_by = ${quote(userId)} && created >= ${quote(pbDate(sinceIso))}`);
 }
 
 const httpUrl = (value: string) => {
@@ -187,7 +200,9 @@ async function createRunWorkspace(record: RunRecord, leads: ExploreLead[], ids: 
 export async function claimRun(token: string, userId: string): Promise<{ batchId: string } | null> {
   const record = await findRecord(token);
   const leads = record?.leads ?? [];
-  if (!record || record.claimed_by || (leads.length === 0 && !record.product)) return null;
+  // Reclamable: sin dueño, o ligada a esta misma cuenta y todavía sin workspace.
+  const owner = record?.claimed_by ?? "";
+  if (!record || (owner && (owner !== userId || record.claimed_at)) || (leads.length === 0 && !record.product)) return null;
 
   const runPath = `/api/collections/${COLLECTION}/records/${encodeURIComponent(record.id)}`;
   // Marca primero: una segunda llamada concurrente ve claimed_by y no duplica nada.
@@ -205,7 +220,7 @@ export async function claimRun(token: string, userId: string): Promise<{ batchId
     return { batchId };
   } catch (error) {
     // Sin lote creado se libera la corrida para reintentar (el negocio se reusa); con lote creado queda reclamada (nunca dos lotes).
-    if (!batchId) await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: "", claimed_at: "" }) }).catch(() => {});
+    if (!batchId) await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: owner, claimed_at: "" }) }).catch(() => {});
     throw error;
   }
 }

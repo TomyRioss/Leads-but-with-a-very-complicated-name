@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { guardStart, parseExploreInput } from "@/lib/server/explore/guard";
 import { createRun } from "@/lib/server/explore/store";
+import { getCurrentUser } from "@/lib/server/auth";
 
 const COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
-/** POST /api/explore/start {input, turnstileToken}: public (no login). Creates a run and sets its token cookie. */
+/** POST /api/explore/start {input}: public. With a session the run is linked to the account (per-account daily quota). Creates a run and sets its token cookie. */
 export async function POST(request: Request) {
-  let body: { input?: unknown; turnstileToken?: unknown };
+  let body: { input?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -16,9 +17,11 @@ export async function POST(request: Request) {
   const input = parseExploreInput(body?.input);
   if (!input) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   try {
-    const guard = await guardStart(request, body.turnstileToken);
+    // Sesión opcional: si la cuenta no responde, sigue como visitante.
+    const userId = (await getCurrentUser(request).catch(() => null))?.user.id ?? "";
+    const guard = await guardStart(request, userId);
     if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
-    const { token } = await createRun(input, guard.ipHash);
+    const { token } = await createRun(input, guard.ipHash, userId);
     const response = NextResponse.json({ ok: true });
     response.cookies.set(EXPLORE_TOKEN_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: true, path: "/", maxAge: COOKIE_MAX_AGE });
     return response;

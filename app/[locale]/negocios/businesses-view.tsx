@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { ArrowRight, Building2, Check, Compass, MapPin, Plus, Search } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
+import { ExploreInput } from "@/app/landing/explore-input";
 import type { Business } from "@/lib/workspace/types";
 import { CARD, EmptyState, ErrorBanner, LABEL, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
 
@@ -90,6 +91,7 @@ export function BusinessesView() {
   const router = useRouter();
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
   const [error, setError] = useState("");
+  const [exploreOpen, setExploreOpen] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -107,13 +109,14 @@ export function BusinessesView() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length ? <Link href="/" className={SECONDARY_BUTTON}><Compass size={16} aria-hidden="true" />{t("emptyCta")}</Link> : null}
+        {businesses?.length ? <button type="button" className={SECONDARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Compass size={16} aria-hidden="true" />{t("emptyCta")}</button> : null}
         <Link href="/onboarding?new=1" className={PRIMARY_BUTTON}><Plus size={16} aria-hidden="true" />{tSwitcher("newBusiness")}</Link>
       </PageHeader>
+      {exploreOpen && businesses?.length ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {!businesses && !error ? <LoadingState label={t("loading")} /> : null}
       {businesses && businesses.length === 0 ? (
-        <EmptyState Icon={Building2} title={t("emptyTitle")} text={t("emptyText")} cta={{ href: "/", label: t("emptyCta"), Icon: Compass }} />
+        <EmptyState Icon={Building2} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}
       {businesses?.length ? (
         <ul className="space-y-5">

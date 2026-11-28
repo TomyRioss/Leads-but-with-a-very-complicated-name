@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { CircleCheck, Compass, Loader2, Lock, Mail, Save, Send } from "lucide-react";
+import { CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { Link, useRouter } from "@/i18n/navigation";
+import { ExploreInput } from "@/app/landing/explore-input";
 import type { Proposal, ProposalStatus, SalesCampaign } from "@/lib/workspace/types";
 import {
   EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
@@ -158,7 +159,7 @@ export function ProposalsView() {
       {proposals && proposals.length === 0 ? (
         filtered
           ? <EmptyState Icon={Send} title={t("emptyFilteredTitle")} text={t("emptyFilteredText")} cta={{ href: "/propuestas", label: t("title") }} />
-          : <EmptyState Icon={Send} title={t("emptyTitle")} text={t("emptyText")} cta={{ href: "/", label: t("emptyCta"), Icon: Compass }} />
+          : <EmptyState Icon={Send} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}
 
       {proposals?.length && active ? (

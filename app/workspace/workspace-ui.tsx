@@ -95,14 +95,15 @@ export function ErrorBanner({ message, onRetry, children }: { message: string; o
   );
 }
 
-export function EmptyState({ Icon, title, text, cta }: { Icon: ComponentType<LucideProps>; title: string; text: string; cta?: { href: string; label: string; Icon?: ComponentType<LucideProps> } }) {
+/** `children` reemplaza al botón (p. ej. el input para explorar un negocio). */
+export function EmptyState({ Icon, title, text, cta, children }: { Icon: ComponentType<LucideProps>; title: string; text: string; cta?: { href: string; label: string; Icon?: ComponentType<LucideProps> }; children?: ReactNode }) {
   const CtaIcon = cta?.Icon;
   return (
     <div className={`${CARD} flex flex-col items-center py-10 text-center`}>
       <span className="mb-3 grid size-11 place-items-center rounded-full bg-(--lime) text-(color:--ink)" aria-hidden="true"><Icon size={20} /></span>
       <h2 className="text-lg font-bold tracking-tight">{title}</h2>
       <p className="mt-1 max-w-md text-sm text-(color:--muted)">{text}</p>
-      {cta ? <Link href={cta.href} className={`${PRIMARY_BUTTON} mt-5`}>{CtaIcon ? <CtaIcon size={16} aria-hidden="true" /> : null}{cta.label}</Link> : null}
+      {children ? <div className="mt-5 w-full">{children}</div> : cta ? <Link href={cta.href} className={`${PRIMARY_BUTTON} mt-5`}>{CtaIcon ? <CtaIcon size={16} aria-hidden="true" /> : null}{cta.label}</Link> : null}
     </div>
   );
 }
