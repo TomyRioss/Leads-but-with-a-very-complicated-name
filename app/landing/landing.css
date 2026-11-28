@@ -43,6 +43,9 @@
 .lp-header-actions { display: flex; align-items: center; gap: 8px; }
 @media (min-width: 1100px) { .lp-header-links { display: flex; } }
 @media (max-width: 559px) { .lp-header { padding-block: 10px; } .lp-header-inner { min-height: 54px; padding-left: 16px; } }
+/* Móvil chico: idioma + modo oscuro + CTA entran sin cortarse. */
+@media (max-width: 419px) { .lp-header-inner { gap: 8px; padding-left: 14px; } .lp-header-actions { gap: 6px; } .lp-header .language-switcher { gap: 6px; } .lp-header .language-trigger:not(.theme-toggle) { padding: 0 10px; } .lp-header .language-chevron { display: none; } }
+@media (max-width: 359px) { .lp-header .language-code { display: none; } }
 
 /* Hero */
 .lp-hero { width: min(100% - var(--lp-gutter) * 2, 1400px); padding-top: clamp(40px, 7vw, 88px); padding-bottom: var(--lp-section-y); }

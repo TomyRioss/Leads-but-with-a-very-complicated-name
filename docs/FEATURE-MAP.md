@@ -6,6 +6,7 @@ IR A BLOG DESDE LANDING | "/" > Header > Link "Blog"
 IR A LOGIN DESDE LANDING | "/" > Header > Botón "Ingresar"
 IR A REGISTRO DESDE LANDING | "/" > Header > Botón "Crear cuenta"
 CAMBIAR IDIOMA | "/" > Selector de idioma > "English" ("/en")
+MODO OSCURO | Header público, sidebar y páginas con selector de idioma > Botón luna/sol a la derecha del idioma > data-theme="dark" en <html> (localStorage "leadta-theme")
 LINKS LEGALES DEL FOOTER | "/" > Footer > "Términos y condiciones" / "Política de privacidad"
 DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") > Flecha > POST "/api/explore/start" (sin Cloudflare Turnstile; cupo diario por IP) > "/explorar"
 EXPLORAR NEGOCIO DESDE LA APP | "/negocios" (estado vacío o botón "Explorar un negocio"), "/campanas" y "/propuestas" (estado vacío) > Mismo recuadro de la landing > POST "/api/explore/start" con sesión (corrida ligada a la cuenta; cupo diario por cuenta, sin mostrar el límite; error "Ya has analizado muchos negocios…") > "/explorar" > al terminar, POST "/api/explore/claim" > "Enviar" > "/propuestas"
@@ -36,7 +37,7 @@ CRÉDITOS EN NAVBAR MOBILE | Navbar mobile (<901px) > Pill "Créditos <n>" > "/p
 SCROLL ENCADENADO EN LISTAS DEL CHAT | "/leadtita" > Lista de resultados o revisión de lote > Al llegar al borde, el scroll sigue en el chat
 CHAT LEADTITA | "/leadtita" > Chat > POST "/api/lead-suite/chat"
 CONVERSACIONES DE LEADTITA | "/leadtita" > Historial de conversaciones > "/api/leadtita/conversations"
-LEAD SUITE DASHBOARD | "/lead-suite" > GET "/api/lead-suite/dashboard"
+LEAD SUITE DASHBOARD | "/lead-suite" > GET "/api/lead-suite/dashboard" (sin panel ni pestaña de Leadtita; el chat vive en "/leadtita")
 CONTACTOS DE LEAD SUITE | "/lead-suite" > Contactos > "/api/lead-suite/contacts"
 PROGRAMAR MENSAJES | "/lead-suite" > Diálogo "Programar" > "/api/scheduled"
 VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores; vacío > recuadro para explorar un negocio)

@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Check, ChevronDown } from "lucide-react";
 import { Popover, usePopover, type Placement } from "@/app/ui/popover";
+import { ThemeToggle } from "./theme-toggle";
 import "./language-switcher.css";
 
 const LOCALES = [
@@ -27,7 +28,7 @@ function switchLocale(nextLocale: string) {
   window.location.assign(url);
 }
 
-/** `placement`: bottom-end in top bars, top-start in the sidebar footer. */
+/** `placement`: bottom-end in top bars, top-start in the sidebar footer. The dark-mode toggle sits to its right. */
 export function LanguageSwitcher({ placement = "bottom-end" }: { placement?: Placement }) {
   const locale = useLocale();
   const t = useTranslations("LanguageSwitcher");
@@ -63,6 +64,7 @@ export function LanguageSwitcher({ placement = "bottom-end" }: { placement?: Pla
           </button>
         ))}
       </Popover>
+      <ThemeToggle />
     </div>
   );
 }

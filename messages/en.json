@@ -371,7 +371,9 @@
   },
   "LanguageSwitcher": {
     "label": "Switch language to Spanish",
-    "title": "Español"
+    "title": "Español",
+    "themeDark": "Turn on dark mode",
+    "themeLight": "Turn on light mode"
   },
   "CampaignBanner": {
     "label": "Current promotional campaign"

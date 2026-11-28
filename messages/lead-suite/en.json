@@ -80,8 +80,7 @@
       "summary": "Overview",
       "leads": "My leads",
       "metrics": "Metrics",
-      "report": "Weekly report",
-      "leadtita": "Leadtita"
+      "report": "Weekly report"
     },
     "goToLeads": "Go to My leads",
     "reportEmptyTitle": "Your first report arrives on Monday",
@@ -174,8 +173,6 @@
     "historyAria": "Contact history for {name}",
     "historyEmpty": "You haven't logged contacts with this lead yet.",
     "historyError": "The history couldn't be loaded.",
-    "chatCollapse": "Hide the Leadtita panel",
-    "chatExpand": "Show the Leadtita panel",
     "selectAll": "Select all",
     "selectedContacts": "{count, plural, one {# selected} other {# selected}}",
     "clearSelection": "Clear selection",

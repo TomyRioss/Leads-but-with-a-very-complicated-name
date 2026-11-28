@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { CalendarClock, CircleAlert, MessageSquareText, PanelRightClose, PanelRightOpen, RefreshCw, Send, Sparkles, TrendingUp, Users } from "lucide-react";
+import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import type { LeadContact, LeadSuiteMetrics, WeeklyReport } from "@/lib/lead-suite";
-import { LeadSuiteChat } from "./chat-panel";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
@@ -20,7 +19,7 @@ const rangeOptions = [7, 30, 90] as const;
 const dayMs = 86_400_000;
 
 // Pestañas: la activa vive en `?tab=` para refrescar o compartir sin perder la vista.
-const TABS = ["summary", "leads", "metrics", "report", "leadtita"] as const;
+const TABS = ["summary", "leads", "metrics", "report"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_EVENT = "ls-tab-change";
 const parseTab = (value: string | null): Tab => (TABS as readonly string[]).includes(value ?? "") ? value as Tab : "summary";
@@ -34,37 +33,6 @@ function subscribeTab(onChange: () => void) {
     window.removeEventListener(TAB_EVENT, onChange);
   };
 }
-// Panel de Leadtita colapsable en desktop; la preferencia vive en localStorage (puede fallar en modo privado).
-const CHAT_KEY = "leadta.leadSuite.chatCollapsed";
-const CHAT_EVENT = "ls-chat-collapse";
-function subscribeChat(onChange: () => void) {
-  window.addEventListener(CHAT_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(CHAT_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-// Copia en memoria: sin storage (modo privado) el panel igual se colapsa durante la visita.
-let chatMemory: boolean | null = null;
-function readChat() {
-  if (chatMemory !== null) return chatMemory;
-  try {
-    return window.localStorage.getItem(CHAT_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function writeChatCollapsed(collapsed: boolean) {
-  chatMemory = collapsed;
-  try {
-    window.localStorage.setItem(CHAT_KEY, collapsed ? "1" : "0");
-  } catch {
-    // Sin storage: el estado no persiste, pero el evento igual actualiza la vista.
-  }
-  window.dispatchEvent(new Event(CHAT_EVENT));
-}
-
 function writeTab(tab: Tab) {
   const url = new URL(window.location.href);
   if (tab === "summary") url.searchParams.delete("tab");
@@ -91,11 +59,8 @@ export function LeadSuiteDashboard() {
   const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(() => setReloadKey((key) => key + 1), []);
   const tab = useSyncExternalStore(subscribeTab, readTab, serverTab);
-  const chatCollapsed = useSyncExternalStore(subscribeChat, readChat, () => false);
   const [editingContact, setEditingContact] = useState<ContactFormTarget>(null);
   const [lastSaved, setLastSaved] = useState<LeadContact | null>(null);
-  // En desktop el chat siempre está al costado: la pestaña "Leadtita" solo se ve en móvil; ahí el contenido principal queda en el resumen.
-  const mainTab: Tab = tab === "leadtita" ? "summary" : tab;
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   // En móvil la barra de pestañas scrollea: mantiene la activa a la vista (también al entrar con ?tab=).
@@ -235,7 +200,7 @@ export function LeadSuiteDashboard() {
   const showRange = tab === "summary" || tab === "metrics";
 
   return (
-    <div className={`ls-shell${tab === "leadtita" ? " is-chat-tab" : ""}${chatCollapsed ? " is-chat-collapsed" : ""}`}>
+    <div className="ls-shell">
       <main className="ls-main">
         <header className="ls-header">
           <div>
@@ -268,7 +233,7 @@ export function LeadSuiteDashboard() {
               aria-selected={tab === item}
               aria-controls={`ls-panel-${item}`}
               tabIndex={tab === item ? 0 : -1}
-              className={`ls-tab${tab === item ? " is-selected" : ""}${item === "leadtita" ? " ls-tab-mobile" : ""}`}
+              className={`ls-tab${tab === item ? " is-selected" : ""}`}
               onClick={() => writeTab(item)}
             >
               {t(`tabs.${item}`)}
@@ -277,36 +242,16 @@ export function LeadSuiteDashboard() {
         </div>
 
         <div className="ls-panels">
-          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={mainTab !== "summary"} aria-live="polite">{summary}</section>
-          <section role="tabpanel" id="ls-panel-leads" aria-labelledby="ls-tab-leads" className="ls-panel" hidden={mainTab !== "leads"}>
+          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={tab !== "summary"} aria-live="polite">{summary}</section>
+          <section role="tabpanel" id="ls-panel-leads" aria-labelledby="ls-tab-leads" className="ls-panel" hidden={tab !== "leads"}>
             <LeadSuiteLeads refreshKey={reloadKey} onSaved={load} />
           </section>
-          <section role="tabpanel" id="ls-panel-metrics" aria-labelledby="ls-tab-metrics" className="ls-panel" hidden={mainTab !== "metrics"}>
-            <LeadSuiteMetricsTab days={days} reloadKey={reloadKey} active={mainTab === "metrics"} />
+          <section role="tabpanel" id="ls-panel-metrics" aria-labelledby="ls-tab-metrics" className="ls-panel" hidden={tab !== "metrics"}>
+            <LeadSuiteMetricsTab days={days} reloadKey={reloadKey} active={tab === "metrics"} />
           </section>
-          <section role="tabpanel" id="ls-panel-report" aria-labelledby="ls-tab-report" className="ls-panel" hidden={mainTab !== "report"}>{report}</section>
+          <section role="tabpanel" id="ls-panel-report" aria-labelledby="ls-tab-report" className="ls-panel" hidden={tab !== "report"}>{report}</section>
         </div>
       </main>
-      <aside id="ls-panel-leadtita" aria-labelledby="ls-tab-leadtita" className="ls-chat-slot">
-        <button
-          type="button"
-          className="ls-chat-toggle"
-          aria-expanded={!chatCollapsed}
-          aria-controls="ls-chat-body"
-          aria-label={chatCollapsed ? t("chatExpand") : t("chatCollapse")}
-          title={chatCollapsed ? t("chatExpand") : t("chatCollapse")}
-          onClick={() => writeChatCollapsed(!chatCollapsed)}
-        >
-          {chatCollapsed ? (
-            <>
-              <PanelRightOpen size={18} aria-hidden />
-              <BrandMark className="ls-chat-rail-mark" />
-              <span className="ls-chat-rail-label" aria-hidden>Leadtita</span>
-            </>
-          ) : <PanelRightClose size={18} aria-hidden />}
-        </button>
-        <div id="ls-chat-body" className="ls-chat-body"><LeadSuiteChat onActivity={load} /></div>
-      </aside>
       <ContactForm target={editingContact} onClose={() => setEditingContact(null)} onSaved={({ contact }) => { setLastSaved(contact); setEditingContact(null); load(); }} />
     </div>
   );

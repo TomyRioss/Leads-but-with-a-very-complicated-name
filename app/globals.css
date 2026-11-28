@@ -1,6 +1,249 @@
 @import "tailwindcss";
 
+/* Modo oscuro: el script de app/[locale]/layout.tsx pone data-theme="dark" en <html> (preferencia en localStorage "leadta-theme").
+   Las superficies lima u oscuras (ash-800..950) mantienen la paleta clara: su texto sigue legible sobre el mismo fondo.
+   ponytail: lista generada a mano de las reglas CSS con fondo lima/oscuro; una regla nueva así debe sumarse acá. */
 :root {
+  --ash-950: #171918;
+  --ash-900: #202320;
+  --ash-800: #303430;
+  --ash-700: #4c514c;
+  --ash-600: #666d66;
+  --ash-500: #808780;
+  --ash-400: #a2a8a0;
+  --ash-300: #c2c7c0;
+  --ash-200: #d8dcd6;
+  --ash-150: #e2e5e0;
+  --ash-100: #eaede8;
+  --ash-50: #f1f3ef;
+  --lime: #c9e94f;
+  --lime-dark: #abc934;
+  --paper: #fafbf8;
+  --ink: #202320;
+  --muted: #676e67;
+  --line: #d9ddd7;
+  /* WhatsApp: verde semántico para teléfonos/WhatsApp en la tabla (pedido explícito ORQ-1-0098). */
+  --whatsapp: #168a50;
+  --whatsapp-dark: #0c6538;
+
+  --canvas: var(--ash-100);
+  --surface: var(--paper);
+  --surface-muted: var(--ash-50);
+  --ink-soft: var(--ash-700);
+  --ink-muted: var(--muted);
+  --line-strong: var(--ash-300);
+  --accent: var(--lime);
+  --accent-hover: var(--lime-dark);
+  --accent-soft: var(--ash-50);
+  --success: var(--lime-dark);
+  --error: var(--ash-800);
+  --font-ui: Arial, Helvetica, sans-serif;
+  --font-data: ui-monospace, "Cascadia Code", "Segoe UI Mono", "Courier New", monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ash-950: #f1f3ef;
+  --ash-900: #eaede8;
+  --ash-800: #d8dcd6;
+  --ash-700: #c2c7c0;
+  --ash-600: #a2a8a0;
+  --ash-500: #8a918a;
+  --ash-400: #6f766f;
+  --ash-300: #4c514c;
+  --ash-200: #3a3e3a;
+  --ash-150: #2c302d;
+  --ash-100: #171918;
+  --ash-50: #1d201e;
+  --paper: #222523;
+  --ink: #eaede8;
+  --muted: #a2a8a0;
+  --line: #343834;
+}
+/* Superficies blancas fijas (bg-white) pasan a la superficie del tema. */
+:root[data-theme="dark"] :is(.bg-white, .bg-white\!) { background-color: var(--paper) !important; }
+
+:root[data-theme="dark"] :is(
+  [class^="bg-(--lime"],
+  [class*=" bg-(--lime"],
+  [class^="bg-(--ash-9"],
+  [class*=" bg-(--ash-9"],
+  [class^="bg-(--ash-800"],
+  [class*=" bg-(--ash-800"],
+  [class*=":bg-(--lime"]:is(:hover, [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current="page"]),
+  .auth-aside,
+  .auth-verify-icon,
+  .campaign-banner,
+  .credits-plan-badge,
+  .credits-plan-card-featured .price-button-dark,
+  .brand-mark-dot,
+  .credits-pill,
+  .credits-add-sign,
+  .connection-dot,
+  .status-indicator,
+  .pricing-hero,
+  .pricing-hero-rule,
+  .pricing-hero-button:hover,
+  .price-button-light:hover,
+  .price-button-dark,
+  .price-button-dark:hover,
+  .price-button-subscribe,
+  .price-button-subscribe:hover:not(:disabled),
+  .price-final,
+  .batch-option.is-selected span,
+  .batch-credit-discount,
+  .filter-panel:has(.filter-count) .filter-summary-icon,
+  .filter-count,
+  .filter-segment.is-selected span,
+  .primary-button,
+  .primary-button:hover:not(:disabled),
+  .status-message.is-success,
+  .landing-nav-cta,
+  .landing-nav-cta:hover,
+  .landing-hero,
+  .landing-button-primary,
+  .landing-window-dots i:first-child,
+  .landing-sheet-count,
+  .landing-sheet-footer span:first-child i,
+  .landing-mini-row.is-selected,
+  .landing-final-cta,
+  .landing-final-cta .landing-button-primary,
+  .landing-final-cta .landing-button-primary:hover,
+  .history-batch-tab.is-active,
+  .result-count,
+  .lead-save-button:hover:not(:disabled),
+  .lead-save-button.is-saved,
+  .ai-sparkle,
+  .analysis-cell-trigger.is-enrich:hover,
+  .pain-tag,
+  .proposal-pill,
+  .pain-tag-button:hover,
+  .pain-tag-button[aria-pressed="true"],
+  .proposal-pill:hover,
+  .whatsapp-contact-action-primary,
+  .whatsapp-contact-action-primary:hover,
+  .full-data-toggle input:checked + .full-data-track,
+  .side-nav-featured,
+  .side-nav-featured:hover,
+  .side-nav-featured[aria-current="page"],
+  .side-nav-chip,
+  .side-nav-credits,
+  .side-nav-credits:hover,
+  .side-nav-avatar,
+  .gdrive-logo,
+  .gdrive-badge,
+  .gdrive-primary,
+  .gdrive-primary:hover:not(:disabled),
+  .gdrive-danger,
+  .gdrive-danger:hover:not(:disabled),
+  .integrations-notice,
+  .lp-btn-ink,
+  .lp-btn-lime,
+  .lp-btn-lime:hover,
+  .lp-sheet-count,
+  .lp-pain-chip,
+  .lp-final,
+  .lp-signup-hero,
+  .lp-signup-text strong,
+  .lp-signup-submit,
+  .lp-signup-submit:hover,
+  .modal-icon,
+  .onboarding-counter,
+  .onboarding-card p.onboarding-hint,
+  .onboarding-button.is-primary,
+  .onboarding-button.is-primary:hover:not(:disabled),
+  .price-included svg,
+  .price-steps span,
+  .price-plan-badge,
+  .price-plan-featured .price-button-dark,
+  .price-plan-featured .price-button-dark:hover,
+  .blog-eyebrow,
+  .blog-filter a[aria-current="page"],
+  .blog-card-title a,
+  .blog-prose pre,
+  .history-view-switch button.is-active,
+  .history-page .history-kind-tag.is-person,
+  .history-empty-icon,
+  .ls-chat__examples button:hover .ls-chat__example-icon,
+  .ls-chat__error--context .ls-chat__error-primary,
+  .ls-chat__error--context .ls-chat__error-primary:hover,
+  .ls-chat__mention-status.is-replied,
+  .ls-chat__mention-status.is-meeting,
+  .ls-chat__mention-status.is-won,
+  .ls-chat__control--sales,
+  .ls-chat__control--sales:hover,
+  .ls-chat__control--sales.is-open,
+  .ls-chat__control--permission.is-danger,
+  .ls-chat__control--permission.is-danger:hover,
+  .ls-chat__control--permission.is-danger.is-open,
+  .ls-chat__mode-option.is-danger .ls-chat__mode-option-icon,
+  .ls-danger__icon,
+  .ls-danger__confirm,
+  .ls-danger__confirm:hover:not(:disabled),
+  .ls-chat__mode-option[aria-current="true"],
+  .ls-chat__mode-option[aria-current="true"] .ls-chat__mode-option-icon,
+  .ls-chat__sales-connect.is-danger,
+  .ls-chat__sales-connect.is-danger:hover:not(:disabled),
+  .ls-chat__send,
+  .ls-chat__send:hover:not(:disabled),
+  .ls-chat__send.is-stop,
+  .ls-chat__send.is-stop:hover,
+  .ls-chat__bubble,
+  .ls-chat__action:not(.is-done):not(.is-cancelled) .ls-chat__action-icon,
+  .ls-chat__cost,
+  .ls-chat__action-primary,
+  .ls-chat__action-primary:hover,
+  .ls-chat__action.is-destructive .ls-chat__action-primary:hover,
+  .ls-batch__tag.is-edited,
+  .ls-chat__draft header button.is-copied,
+  .ls-chat__draft-send,
+  .ls-chat__draft-send:hover:not(:disabled),
+  .ls-chat__draft-model-star:hover:not(:disabled),
+  .ls-chat__draft-model-star.is-saved,
+  .ls-chat__options button:hover:not(:disabled),
+  .ls-chat__action-icon.is-done,
+  .ls-chat__result-analyze:hover:not(:disabled),
+  .ls-chat__result-save:hover:not(:disabled),
+  .ls-chat__result-save.is-saved,
+  .ls-chat__pain-tags li,
+  .ls-chat__result-actions .ls-chat__result-primary,
+  .ls-chat__result-actions .ls-chat__result-primary:hover,
+  .ls-chat__history li.is-current,
+  .ls-chat__result-actions button.ls-chat__result-primary,
+  .ls-chat__result-actions button.ls-chat__result-primary:hover,
+  .ls-chat__proposal button.is-copied,
+  .ls-empty > svg:first-child,
+  .ls-bar-fill,
+  .ls-column-fill,
+  .ls-chip[data-status="replied"],
+  .ls-chip[data-status="meeting"],
+  .ls-chip[data-status="won"],
+  .ls-chip[data-status="lost"],
+  .ls-contact-channel.is-selected,
+  .ls-tab.is-selected,
+  .ls-contact-field.is-ai-changed input,
+  .ls-contact-field.is-ai-changed select,
+  .ls-contact-field.is-ai-changed textarea,
+  .lsm-delta.is-good,
+  .lsm-delta.is-bad,
+  .lsm-analysis-icon,
+  .lsm-swatch.is-main,
+  .lsm-heat td,
+  .lsm-ranking-bar span,
+  .ls-scheduled-button__count,
+  .is-scheduled .ls-scheduled__status,
+  .is-failed .ls-scheduled__status,
+  .ls-scheduled__primary,
+  .ls-scheduled__primary:hover:not(:disabled),
+  .ls-scheduled__danger,
+  .leads-sidebar__tab,
+  .leads-sidebar__tab:hover,
+  .leads-sidebar__default,
+  .leads-sidebar__model-form > div button[type="submit"],
+  .leads-sidebar__model-rename > div button[type="submit"],
+  .oauth-scope-icon,
+  .staff-chat__badge
+) {
   --ash-950: #171918;
   --ash-900: #202320;
   --ash-800: #303430;
@@ -1192,7 +1435,7 @@ td.analysis-cell:has(.has-pain-tags) { height: auto; padding-top: 8px; padding-b
   :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-trigger .profile-email, :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-chevron, :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-trigger .connection-dot { display: none; }
   :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-avatar { display: inline-grid; }
   :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-menu { width: 232px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-switcher { justify-self: center; }
+  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-switcher { justify-self: center; flex-direction: column; }
   :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-trigger { padding: 0 12px; }
   :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-code, :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-chevron { display: none; }
 }

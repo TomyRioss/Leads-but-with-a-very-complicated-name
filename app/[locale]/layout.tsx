@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { CampaignBanner } from "@/app/campaign-banner";
 import { TrialGate } from "@/app/trial-gate";
+import { THEME_SCRIPT } from "@/app/theme-toggle";
 import "react-phone-number-input/style.css";
 import "../globals.css";
 
@@ -45,11 +46,13 @@ export default async function RootLayout({ children, params }: { children: React
     <html
       lang={locale}
       translate="no"
+      suppressHydrationWarning
       className={`${geistSans.variable} notranslate h-full antialiased`}
     >
       <head>
         {/* Native locales own the UI text; browser translation can break React updates. */}
         <meta name="google" content="notranslate" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
         <NextIntlClientProvider

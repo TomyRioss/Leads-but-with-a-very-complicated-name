@@ -371,7 +371,9 @@
   },
   "LanguageSwitcher": {
     "label": "Cambiar idioma a inglés",
-    "title": "English"
+    "title": "English",
+    "themeDark": "Activar modo oscuro",
+    "themeLight": "Activar modo claro"
   },
   "CampaignBanner": {
     "label": "Campaña promocional vigente"

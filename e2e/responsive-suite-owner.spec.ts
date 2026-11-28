@@ -89,8 +89,8 @@ for (const width of WIDTHS) {
   test(`RESPONSIVE lead-suite chat con lote y borradores @${width}: sin desborde ni contadores encima`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await mockLeadSuite(page);
-    // En móvil y tablet el chat es la pestaña "Leadtita"; en desktop está al costado.
-    await page.goto(width > 1024 ? "/lead-suite" : "/lead-suite?tab=leadtita");
+    // El chat vive solo en /leadtita (Lead Suite ya no tiene panel de Leadtita).
+    await page.goto("/leadtita");
     const input = page.locator(".ls-chat textarea");
     await input.fill("Prepará mensajes de WhatsApp");
     await input.press("Enter");
@@ -122,12 +122,24 @@ test("RESPONSIVE lead-suite diálogos @360: cargar contacto y programados entran
   const dialog = await page.locator(".ls-contact-dialog[open]").boundingBox();
   expect(dialog && dialog.x >= 0 && dialog.x + dialog.width <= 361).toBeTruthy();
   await page.keyboard.press("Escape");
-  await page.goto("/lead-suite?tab=leadtita");
+  await page.goto("/leadtita");
   await page.locator(".ls-scheduled-button").click();
   await expect(page.locator(".ls-scheduled-dialog[open]")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   const scheduled = await page.locator(".ls-scheduled-dialog[open]").boundingBox();
   expect(scheduled && scheduled.x >= 0 && scheduled.x + scheduled.width <= 361).toBeTruthy();
+});
+
+test("LEAD SUITE SIN PANEL DE LEADTITA: ni al costado ni como pestaña", async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await mockLeadSuite(page);
+    await page.goto("/lead-suite?tab=leadtita");
+    await expect(page.locator(".ls-kpis")).toBeVisible();
+    await expect(page.locator(".ls-chat, #ls-panel-leadtita, .ls-chat-toggle")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Leadtita" })).toHaveCount(0);
+    await expect(page.getByRole("tab")).toHaveCount(4);
+  }
 });
 
 // ───────── /owner ─────────
