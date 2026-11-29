@@ -8,6 +8,7 @@ import { parseSendAt, SCHEDULABLE_KINDS, ScheduleError, scheduleFromCard, whatsA
 import { hasGmail } from "@/lib/server/google-connections";
 import { getTranslator } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
+import { markLeadtitaDraftsSent } from "@/lib/server/leadtita-drafts";
 
 const SKIP_NEEDS_CONFIRMATION = new Set<string>(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 const SKIP_CREDIT_SHARE = 0.3;
@@ -49,6 +50,17 @@ export async function confirmPendingChange(user: { id: string; credits: number }
       const whatsapp = payload.kind === "send_whatsapp_batch";
       if (!(whatsapp ? await isWhatsAppConnected(user.id) : await hasGmail(user.id))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
       const { scheduled, replayed } = await scheduleFromCard(user.id, payload, when);
+      // The card's Leadtita drafts are now owned by "Programados" (the dispatcher sends them): mark them sent so they
+      // aren't sent a second time from /propuestas.
+      if (scheduled > 0 || replayed > 0) {
+        // Final text (card edits / review included) so the proposal keeps what goes out.
+        const extra = payload.extra ?? {};
+        const sent = [
+          ...(typeof extra.proposalId === "string" ? [{ id: extra.proposalId, subject: String(extra.subject ?? ""), body: String(extra.body ?? "") }] : []),
+          ...(payload.rows ?? []).flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : [])),
+        ];
+        await markLeadtitaDraftsSent(user.id, sent);
+      }
       return { ok: true, result: { kind: payload.kind, leadName: payload.leadName, summary: { scheduled, sendAt: when, ...(replayed && !scheduled ? { replayed: true } : {}) } } };
     } catch (error) {
       if (error instanceof ScheduleError && (error.code === "schedule_limit" || error.code === "whatsapp_monthly_limit")) return fail(429, error.code);

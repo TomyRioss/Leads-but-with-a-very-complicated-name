@@ -37,7 +37,7 @@ export type ChangeData = { channel?: ContactChannel; message?: string; contacted
 /** What the UI shows on the Yes/No card (no internal ids). */
 export type ChangeExtra = Record<string, string | number>;
 /** One recipient of a batch send, shown in full on the review card (the signed token holds the same rows). */
-export type BatchReviewRow = { leadId: string; leadName: string; to: string; subject: string; text: string };
+export type BatchReviewRow = { leadId: string; leadName: string; to: string; subject: string; text: string; proposalId?: string };
 export type PendingChange = { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[] };
 export type LeadChoice = { name: string; category: string; city: string };
 export type LeadSuiteAction =
@@ -371,7 +371,7 @@ function pendingAction(userId: string, payload: ProposalInput): LeadSuiteAction 
   void _batchId;
   // Batch sends carry every recipient and full message so the user reviews them before anything goes out.
   const review = (payload.kind === "send_email_batch" || payload.kind === "send_whatsapp_batch") && payload.rows
-    ? payload.rows.map((row) => ({ leadId: row.leadId, leadName: row.leadName, to: row.to ?? row.phone ?? "", subject: row.subject ?? "", text: row.body ?? row.text ?? "" }))
+    ? payload.rows.map((row) => ({ leadId: row.leadId, leadName: row.leadName, to: row.to ?? row.phone ?? "", subject: row.subject ?? "", text: row.body ?? row.text ?? "", ...(row.proposalId ? { proposalId: row.proposalId } : {}) }))
     : null;
   return { type: "pending_change", token, change: { kind: payload.kind, leadName: payload.leadName, data: payload.data, ...(payload.before ? { before: payload.before } : {}), ...(payload.extra ? { extra: shownExtra } : {}), ...(review ? { review } : {}) } };
 }
@@ -585,6 +585,7 @@ async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise
     batchByRef: (ref) => (typeof ref === "string" ? ctx.batchRefs.get(ref) : undefined),
     refOf: (known) => leadRef(ctx, known),
     propose: (input) => propose(ctx, input),
+    canPropose: () => ctx.proposals < MAX_PROPOSALS_PER_TURN,
     push: (action) => {
       if (action.type === "google_connect" && ctx.actions.some((item) => item.type === "google_connect")) return;
       if (action.type === "google_feature_connect" && ctx.actions.some((item) => item.type === "google_feature_connect" && item.feature === action.feature)) return;

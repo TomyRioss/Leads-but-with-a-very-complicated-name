@@ -47,6 +47,7 @@ import { fetchPublicHtml } from "@/lib/server/contact-scrape";
 import { enqueueWhatsApp, getLeadWhatsApp, isWhatsAppConfigured, isWhatsAppConnected, WHATSAPP_BATCH_MAX, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { COMMERCIAL_SECTORS_MAX, SERVICE_OFFERING_MAX, updateCommercialProfile, type CommercialProfile } from "@/lib/server/user-profile";
 import { activeServiceOffering } from "@/lib/server/workspace/active";
+import { markLeadtitaDraftsSent, saveLeadtitaDrafts, type LeadtitaDraftItem, type LeadtitaSentDraft } from "@/lib/server/leadtita-drafts";
 import type { ChangeExtra, ConfirmedChange, LeadPreview, LeadSuiteAction, PendingPayload, ProposalInput } from "@/lib/server/lead-suite-agent";
 
 // Leadtita capabilities beyond logging contacts: feedback, message drafts, manual leads, analysis and lead generation.
@@ -58,6 +59,8 @@ export type LeadtitaHelpers = {
   leadByRef(ref: unknown): LeadMatch | undefined;
   refOf(lead: LeadMatch): string;
   propose(input: ProposalInput): unknown;
+  /** False when `propose` would refuse (per-turn limit): send cards skip saving their drafts then. */
+  canPropose?(): boolean;
   push(action: LeadSuiteAction): void;
   directory: LeadMatch[];
   timeZone: string;
@@ -1099,8 +1102,24 @@ export const googleActionTools = [
 
 export const GOOGLE_ACTIONS_PROMPT = "EMAIL & MEETINGS: when the user explicitly asks to send an email, use propose_send_email (use verified details already in context; call lead_brief only when needed details or contact history are missing; follow MESSAGES for initial sales outreach and keep the subject separate). Several leads → propose_send_email_batch. To schedule a meeting use propose_create_meeting (ask the date/time if missing; default 30 minutes). Nothing is sent or scheduled until the user confirms the card. To send LATER ('in 2 hours', 'tomorrow at 9'), pass sendAt on the send tool: the message goes to the user's 'Programados' queue and is sent at that time. If Gmail or Calendar isn't connected, say so in one line; the app shows the connect button. Include every lead the user asked for; if the result has skippedWithoutEmail, name each skipped lead in one line and say it has no valid email.";
 
-type GoogleHelpers = Pick<LeadtitaHelpers, "userId" | "leadByRef" | "propose" | "push" | "timeZone">;
+type GoogleHelpers = Pick<LeadtitaHelpers, "userId" | "leadByRef" | "propose" | "canPropose" | "push" | "timeZone">;
 const emailOk = (value: string) => isValidGmailAddress(value);
+
+/**
+ * Every message of a send card is also saved as a proposal (source "leadtita") so it shows in /propuestas; the ids
+ * travel in the signed card and are marked sent on confirm. Skipped when the card would be refused (no orphan drafts).
+ * Never throws: a failed save only leaves the card without ids.
+ */
+async function saveCardDrafts(h: Pick<LeadtitaHelpers, "userId" | "canPropose">, items: LeadtitaDraftItem[]): Promise<(string | null)[]> {
+  if (h.canPropose && !h.canPropose()) return items.map(() => null);
+  return saveLeadtitaDrafts(h.userId, items).catch(() => items.map(() => null));
+}
+
+/** Proposal ids carried by a send card (extra.proposalId or row.proposalId): optional, a record id when present. */
+const PROPOSAL_ID = /^[a-zA-Z0-9]{15}$/;
+const proposalIdOk = (value: unknown) => value === undefined || (typeof value === "string" && PROPOSAL_ID.test(value));
+/** Sent drafts of a card's rows with the final (possibly edited) text, so the proposal keeps what was actually sent. */
+const rowSentDrafts = (rows: Record<string, string>[]): LeadtitaSentDraft[] => rows.flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : []));
 
 async function requireFeature(h: GoogleHelpers, feature: "gmail" | "calendar") {
   const ok = feature === "gmail" ? await hasGmail(h.userId) : await hasCalendar(h.userId);
@@ -1127,7 +1146,8 @@ export async function proposeGoogleAction(h: GoogleHelpers, name: string, args: 
     const subject = str(args.subject, 200);
     const body = str(args.body, 5000);
     if (!subject || !body) return { error: "subject and body are required." };
-    const proposed = h.propose({ kind: "send_email", leadId: lead.id, leadName: lead.name, data: {}, extra: { to, subject, body, ...sendAtExtra(args.sendAt) } });
+    const [proposalId] = await saveCardDrafts(h, [{ leadId: lead.id, leadName: lead.name, channel: "gmail", to, subject, body }]);
+    const proposed = h.propose({ kind: "send_email", leadId: lead.id, leadName: lead.name, data: {}, extra: { to, subject, body, ...sendAtExtra(args.sendAt), ...(proposalId ? { proposalId } : {}) } });
     return connected ? proposed : { ...(proposed as object), note: "Gmail isn't connected: the card shows the draft and a connect button. Say so in one line." };
   }
 
@@ -1146,6 +1166,8 @@ export async function proposeGoogleAction(h: GoogleHelpers, name: string, args: 
       if (!rows.some((row) => row.leadId === lead.id)) rows.push({ leadId: lead.id, leadName: lead.name, to, subject, body });
     }
     if (!rows.length) return { error: "None of these leads has a valid email.", skipped };
+    const emailIds = await saveCardDrafts(h, rows.map((row) => ({ leadId: row.leadId, leadName: row.leadName, channel: "gmail", to: row.to, subject: row.subject, body: row.body })));
+    rows.forEach((row, index) => { const id = emailIds[index]; if (id) row.proposalId = id; });
     return {
       ...(h.propose({ kind: "send_email_batch", leadId: "", leadName: "", data: {}, extra: { count: rows.length, skipped: skipped.length, preview: rows.map((row) => `${row.leadName} · ${row.subject}`).join("\n"), ...skippedExtra(skipped), ...sendAtExtra(args.sendAt) }, rows }) as object),
       ...(skipped.length ? { skippedWithoutEmail: skipped } : {}),
@@ -1226,11 +1248,11 @@ export function withBatchReview(payload: PendingPayload, review: unknown): Pendi
 
 export function revalidateGoogleAction(payload: PendingPayload) {
   const extra = payload.extra ?? {};
-  if (payload.kind === "send_email") return /^[a-zA-Z0-9]{15}$/.test(payload.leadId) && emailOk(String(extra.to ?? "")) && Boolean(extra.subject) && Boolean(extra.body);
+  if (payload.kind === "send_email") return /^[a-zA-Z0-9]{15}$/.test(payload.leadId) && emailOk(String(extra.to ?? "")) && Boolean(extra.subject) && Boolean(extra.body) && proposalIdOk(extra.proposalId);
   if (payload.kind === "create_meeting") return /^[a-zA-Z0-9]{15}$/.test(payload.leadId) && meetingTimes(extra.start, extra.durationMinutes) !== null;
   if (payload.kind === "send_email_batch") {
     const rows = payload.rows ?? [];
-    return rows.length > 0 && rows.length <= EMAIL_BATCH_MAX && rows.every((row) => /^[a-zA-Z0-9]{15}$/.test(row.leadId ?? "") && emailOk(row.to ?? "") && row.subject && row.body);
+    return rows.length > 0 && rows.length <= EMAIL_BATCH_MAX && rows.every((row) => /^[a-zA-Z0-9]{15}$/.test(row.leadId ?? "") && emailOk(row.to ?? "") && row.subject && row.body && proposalIdOk(row.proposalId));
   }
   return true;
 }
@@ -1259,7 +1281,11 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
     const subject = String(extra.subject);
     const body = String(extra.body);
     const message = emailLog(subject, body);
-    if (await alreadyLogged(userId, payload.leadId, since, message)) return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 1, replayed: true } };
+    const proposalIds: LeadtitaSentDraft[] = typeof extra.proposalId === "string" ? [{ id: extra.proposalId, subject, body }] : [];
+    if (await alreadyLogged(userId, payload.leadId, since, message)) {
+      await markLeadtitaDraftsSent(userId, proposalIds);
+      return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 1, replayed: true } };
+    }
     const quota = await reserveGmailDailyUsage(userId, 1);
     if (!quota.granted) return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 0, skipped: 1, limitReached: true } };
     try {
@@ -1268,6 +1294,7 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
       await quota.settle(0).catch(() => undefined);
       throw error;
     }
+    await markLeadtitaDraftsSent(userId, proposalIds);
     const contact = await recordLeadContact(userId, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() });
     return { kind: payload.kind, leadName: payload.leadName, contact, summary: { delivered: 1 } };
   }
@@ -1297,6 +1324,8 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
       const row = pending[item.index];
       await recordLeadContact(userId, { leadId: row.leadId, channel: "email", message: emailLog(row.subject, row.body), contactedAt: new Date().toISOString() }).catch(() => undefined);
     }
+    // Only the rows Gmail accepted: failed or over-limit drafts stay pending in /propuestas.
+    await markLeadtitaDraftsSent(userId, rowSentDrafts(result.results.filter((item) => item.ok).map((item) => pending[item.index]).filter(Boolean)));
     const overLimit = pending.length - permitted.length;
     return { kind: payload.kind, leadName: "", summary: { delivered: result.sent, failed: result.failed, skipped: result.skipped + replayed + overLimit, ...(overLimit ? { limitReached: true } : {}), ...(result.stoppedBy ? { stoppedBy: result.stoppedBy } : {}) } };
   }
@@ -1353,6 +1382,8 @@ async function proposeWhatsApp(h: LeadtitaHelpers, args: Record<string, unknown>
     rows.push({ leadId: lead.id, leadName: lead.name, phone, text });
   }
   if (!rows.length) return { error: "None of these leads has a valid international phone number for WhatsApp.", skipped };
+  const ids = await saveCardDrafts(h, rows.map((row) => ({ leadId: row.leadId, leadName: row.leadName, channel: "whatsapp", to: row.phone, body: row.text })));
+  rows.forEach((row, index) => { const id = ids[index]; if (id) row.proposalId = id; });
   return {
     ...(h.propose({ kind: "send_whatsapp_batch", leadId: "", leadName: "", data: {}, extra: { count: rows.length, skipped: skipped.length, preview: rows.map((row) => `${row.leadName} · ${firstWords(row.text)}`).join("\n"), ...skippedExtra(skipped), ...sendAtExtra(args.sendAt) }, rows }) as object),
     ...(skipped.length ? { skippedWithoutPhone: skipped } : {}),
@@ -1362,7 +1393,7 @@ async function proposeWhatsApp(h: LeadtitaHelpers, args: Record<string, unknown>
 
 function revalidateWhatsApp(payload: PendingPayload) {
   const rows = payload.rows ?? [];
-  return rows.length > 0 && rows.length <= WHATSAPP_BATCH_MAX && rows.every((row) => /^[a-zA-Z0-9]{15}$/.test(row.leadId ?? "") && PHONE_DIGITS.test(row.phone ?? "") && Boolean(row.text) && row.text.length <= WHATSAPP_TEXT_MAX);
+  return rows.length > 0 && rows.length <= WHATSAPP_BATCH_MAX && rows.every((row) => /^[a-zA-Z0-9]{15}$/.test(row.leadId ?? "") && PHONE_DIGITS.test(row.phone ?? "") && Boolean(row.text) && row.text.length <= WHATSAPP_TEXT_MAX && proposalIdOk(row.proposalId));
 }
 
 /** Idempotent: one message per lead per signed card (text excluded, it can be edited on review), so a replay comes back as duplicates. */
@@ -1374,6 +1405,9 @@ async function applyWhatsApp(userId: string, payload: PendingPayload): Promise<C
     text: row.text,
   }));
   const result = await enqueueWhatsApp(userId, items);
+  // Queued (or already queued by a replay) messages leave /propuestas as sent; rejected ones stay as drafts.
+  const accepted = new Set([...result.queued, ...result.duplicates]);
+  await markLeadtitaDraftsSent(userId, rowSentDrafts((payload.rows ?? []).filter((_row, index) => accepted.has(items[index].ref))));
   return {
     kind: payload.kind,
     leadName: "",
