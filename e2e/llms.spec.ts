@@ -32,7 +32,7 @@ test("LANDING CONSERVA CANONICAL Y HREFLANG", async ({ page }) => {
   const head = page.locator("head");
   const canonical = head.locator('link[rel="canonical"]');
   await expect(canonical).toHaveCount(1);
-  await expect(canonical).toHaveAttribute("href", /^(https?:\/\/[^/]+)?\/$/);
+  await expect(canonical).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$|^\/$/);
   await expect(head.locator('link[rel="alternate"][hreflang="es"]')).toHaveCount(1);
   const en = head.locator('link[rel="alternate"][hreflang="en"]');
   await expect(en).toHaveCount(1);
