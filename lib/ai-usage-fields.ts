@@ -25,14 +25,16 @@ export function aiUsageFields(usage: unknown): AiUsageFields {
   const root = asRecord(usage);
   const prompt = asRecord(root.prompt_tokens_details);
   const completion = asRecord(root.completion_tokens_details);
+  // OpenRouter reports tool use under either name; read both but take each counter from one place (details first) so it is never summed twice.
   const tools = asRecord(root.server_tool_use_details);
+  const legacyTools = asRecord(root.server_tool_use);
   return {
     prompt_tokens: nonNegative(root.prompt_tokens, true),
     completion_tokens: nonNegative(root.completion_tokens, true),
     cost_usd: nonNegative(root.cost, false),
     cached_tokens: nonNegative(prompt.cached_tokens, true),
     reasoning_tokens: nonNegative(completion.reasoning_tokens, true),
-    web_search_requests: nonNegative(tools.web_search_requests, true),
-    web_fetch_requests: nonNegative(tools.web_fetch_requests, true),
+    web_search_requests: nonNegative(tools.web_search_requests ?? legacyTools.web_search_requests, true),
+    web_fetch_requests: nonNegative(tools.web_fetch_requests ?? legacyTools.web_fetch_requests, true),
   };
 }

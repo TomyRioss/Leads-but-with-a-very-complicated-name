@@ -5,6 +5,7 @@ const privateApis: [string, "GET" | "POST", string][] = [
   ["CHAT LEADTITA", "POST", "/api/lead-suite/chat"],
   ["CONVERSACIONES DE LEADTITA", "GET", "/api/leadtita/conversations"],
   ["LEAD SUITE DASHBOARD", "GET", "/api/lead-suite/dashboard"],
+  ["INSIGHTS DE LEAD SUITE", "GET", "/api/lead-suite/insights"],
   ["CONTACTOS DE LEAD SUITE", "GET", "/api/lead-suite/contacts"],
   ["PROGRAMAR MENSAJES", "GET", "/api/scheduled"],
   ["VER HISTORIAL DE LOTES", "GET", "/api/history"],

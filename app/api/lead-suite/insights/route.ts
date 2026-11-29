@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
-import { cacheLife } from "next/cache";
 import { getCurrentUser } from "@/lib/server/auth";
 import { listLeadDirectory } from "@/lib/server/lead-suite";
 import { loadContactsInRange as loadContacts } from "@/lib/server/lead-suite-range";
 import {
   computeInsightMetrics,
   fallbackAnalysis,
-  isValidTimeZone,
   localParts,
   MIN_CONTACTS_FOR_ANALYSIS,
   requestDailyAnalysis,
@@ -17,23 +15,40 @@ import { PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { errorTranslator, localeFrom } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
+import { readAiCache, writeAiCache } from "@/lib/server/ai-cache";
 
 const DAY_MS = 86_400_000;
 const MAX_RANGE_MS = 92 * DAY_MS;
 const ANALYSIS_WINDOW_DAYS = 30;
 const MAX_REFRESHES_PER_DAY = 2;
 
-// ponytail: contador en memoria por instancia; si hace falta un límite estricto entre instancias, moverlo a la base.
+// ponytail: contador en memoria por instancia solo para mostrar "refreshesLeft"; el tope real es aiRequestLimit (por usuario, en la base).
 const refreshSlots = new Map<string, number>();
 
+// Zonas válidas (lista IANA del runtime). La zona cruda nunca forma parte de la clave de caché: solo el día local resultante.
+const SUPPORTED_TIME_ZONES = new Set<string>([...Intl.supportedValuesOf("timeZone"), "UTC"]);
+
+const FALLBACK_TTL_DAYS = 1 / 24;
+const MODEL_FAILURE_TTL_DAYS = 1 / 144;
+
 /**
- * Análisis diario de Leadtita. Cacheado por usuario, día local, idioma, zona horaria y slot de "Actualizar"
- * (todos son argumentos, así que forman parte de la clave y nunca se comparte entre usuarios).
+ * Análisis diario de Leadtita, compartido entre instancias serverless en la colección `ai_cache` (PocketBase).
+ * Clave = usuario + día + idioma: nunca se comparte entre usuarios y el cliente no puede multiplicarla.
+ * El tope de IA (`aiRequestLimit`) corre siempre que haga falta llamar al modelo (sin acierto de caché o con "Actualizar").
  */
-async function dailyAnalysis(userId: string, day: string, locale: InsightLocale, timeZone: string, slot: number): Promise<DailyAnalysis> {
-  "use cache";
-  void day;
-  void slot;
+async function dailyAnalysis(
+  userId: string,
+  day: string,
+  locale: InsightLocale,
+  timeZone: string,
+  force: boolean,
+  beforeModel: () => Promise<Response | null>,
+): Promise<DailyAnalysis | Response> {
+  const cacheKey = `insights:v1:${userId}:${day}:${locale}`;
+  if (!force) {
+    const hit = await readAiCache<DailyAnalysis>("research", cacheKey);
+    if (hit) return hit;
+  }
   const now = new Date();
   const to = now.toISOString();
   const from = new Date(now.getTime() - ANALYSIS_WINDOW_DAYS * DAY_MS).toISOString();
@@ -42,18 +57,22 @@ async function dailyAnalysis(userId: string, day: string, locale: InsightLocale,
   const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone, now });
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (metrics.totalContacts < MIN_CONTACTS_FOR_ANALYSIS || !apiKey) {
-    cacheLife("hours");
-    return fallbackAnalysis(metrics, locale, now);
+    const fallback = fallbackAnalysis(metrics, locale, now);
+    await writeAiCache("research", cacheKey, fallback, FALLBACK_TTL_DAYS);
+    return fallback;
   }
+  const limited = await beforeModel();
+  if (limited) return limited;
   try {
     const analysis = await requestDailyAnalysis(apiKey, metrics, locale, now, userId);
-    cacheLife("days");
+    await writeAiCache("research", cacheKey, analysis, 1);
     return analysis;
   } catch (error) {
     // Un fallo del modelo no se fija por todo el día: el fallback dura minutos y se reintenta.
     console.error("Lead Suite insights model failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
-    cacheLife("minutes");
-    return fallbackAnalysis(metrics, locale, now);
+    const fallback = fallbackAnalysis(metrics, locale, now);
+    await writeAiCache("research", cacheKey, fallback, MODEL_FAILURE_TTL_DAYS);
+    return fallback;
   }
 }
 
@@ -71,17 +90,16 @@ export async function GET(request: Request) {
   const toMs = Date.parse(params.get("to") ?? "") || Date.now();
   const fromMs = Date.parse(params.get("from") ?? "") || toMs - 30 * DAY_MS;
   const timeZone = params.get("tz") ?? "UTC";
-  if (fromMs > toMs || toMs - fromMs > MAX_RANGE_MS || !isValidTimeZone(timeZone)) return NextResponse.json({ error: t("generic") }, { status: 400 });
+  if (fromMs > toMs || toMs - fromMs > MAX_RANGE_MS || !SUPPORTED_TIME_ZONES.has(timeZone)) return NextResponse.json({ error: t("generic") }, { status: 400 });
   const locale: InsightLocale = localeFrom(request, params.get("locale")) === "en" ? "en" : "es";
 
   const userId = session.user.id;
   const day = localParts(new Date().toISOString(), timeZone).date;
   const slotKey = `${userId}:${day}`;
   let slot = refreshSlots.get(slotKey) ?? 0;
-  if (params.get("refresh") === "1" && slot < MAX_REFRESHES_PER_DAY) {
-    // Only "Refresh" forces a model call; normal loads reuse the cached daily analysis and aren't AI requests.
-    const limited = await aiRequestLimit(session.user, t);
-    if (limited) return limited;
+  // Only "Refresh" (while slots remain) skips the shared cache; every model call still goes through aiRequestLimit.
+  const force = params.get("refresh") === "1" && slot < MAX_REFRESHES_PER_DAY;
+  if (force) {
     slot += 1;
     refreshSlots.set(slotKey, slot);
   }
@@ -93,8 +111,12 @@ export async function GET(request: Request) {
     const [contacts, leads, analysis] = await Promise.all([
       loadContacts(userId, previousFrom, to),
       listLeadDirectory(userId),
-      dailyAnalysis(userId, day, locale, timeZone, slot),
+      dailyAnalysis(userId, day, locale, timeZone, force, () => aiRequestLimit(session.user, t)),
     ]);
+    if (analysis instanceof Response) {
+      if (force) refreshSlots.set(slotKey, slot - 1);
+      return analysis;
+    }
     const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone });
     return NextResponse.json(
       { metrics, analysis, refreshesLeft: MAX_REFRESHES_PER_DAY - slot },

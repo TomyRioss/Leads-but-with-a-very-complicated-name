@@ -38,6 +38,15 @@ function city(address: string) {
   return parts.length >= 2 ? parts[parts.length - 2].replace(/^[A-Z]?\d{3,}[A-Z]{0,3}\s*/, "") : "";
 }
 
+/** Retry only parse/empty-output errors, 5xx and transient network failures; never a timeout, abort or exhausted deadline (each retry is a full paid call). */
+function isTransientDraftError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError" || error.name === "AbortError") return false;
+  if (error instanceof SyntaxError) return true;
+  if (error instanceof TypeError) return !(error.cause instanceof Error && (error.cause.name === "TimeoutError" || error.cause.name === "AbortError"));
+  return /^(OpenRouter responded 5\d\d|model response is not JSON|empty model response|proposals: empty body)/.test(error.message);
+}
+
 /** Step 5: EXPLORE_PROPOSAL_COUNT drafts on distinct leads. Channels are chosen in code (mix enforced); AI only writes. */
 export async function runProposals(product: ExploreProduct, campaign: ExploreCampaign, leads: ExploreLead[], locale: ExploreLocale, onItem?: (proposal: ExploreProposal) => void): Promise<ExploreProposal[]> {
   const picks = pickProposalChannels(leads, EXPLORE_PROPOSAL_COUNT, EXPLORE_MIN_MINORITY_CHANNEL);
@@ -50,7 +59,7 @@ export async function runProposals(product: ExploreProduct, campaign: ExploreCam
   const system = draftingRules(product, locale);
   // ponytail: one small call per lead, all in parallel (max EXPLORE_PROPOSAL_COUNT). A single 10-message call ran out of tokens.
   // Each draft is retried once; a failed one is dropped instead of failing the whole step (fails only with zero drafts).
-  const settled = await Promise.allSettled(picks.map((pick) => draft(pick).catch(() => draft(pick))));
+  const settled = await Promise.allSettled(picks.map((pick) => draft(pick).catch((error) => (isTransientDraftError(error) ? draft(pick) : Promise.reject(error)))));
   const proposals = settled.flatMap((item) => (item.status === "fulfilled" ? [item.value] : []));
   if (proposals.length === 0) throw new Error("proposals: every draft failed");
   return proposals;
