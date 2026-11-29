@@ -90,7 +90,7 @@
     },
     "channels": {
       "title": "How do we reach your customers?",
-      "intro": "Pick at least one channel. You can connect it now or later.",
+      "intro": "Pick at least one channel. WhatsApp and Gmail are connected for this business: do it now or later.",
       "whatsapp": "WhatsApp",
       "whatsappText": "Messages from your number, after you confirm.",
       "gmail": "Gmail",
@@ -100,7 +100,7 @@
       "gmailLoading": "Checking Gmail…",
       "gmailError": "We could not check Gmail.",
       "gmailNotConfigured": "The Google connection is not available right now.",
-      "later": "You can connect later from Integrations.",
+      "later": "You can connect them later from Integrations, with this business active.",
       "required": "Pick at least one channel."
     },
     "capacity": {

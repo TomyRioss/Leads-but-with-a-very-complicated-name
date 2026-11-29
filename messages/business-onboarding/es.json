@@ -90,7 +90,7 @@
     },
     "channels": {
       "title": "¿Por dónde contactamos a tus clientes?",
-      "intro": "Elegí al menos un canal. Podés conectarlo ahora o después.",
+      "intro": "Elegí al menos un canal. WhatsApp y Gmail se conectan para este negocio: podés hacerlo ahora o después.",
       "whatsapp": "WhatsApp",
       "whatsappText": "Mensajes desde tu número, con tu confirmación.",
       "gmail": "Gmail",
@@ -100,7 +100,7 @@
       "gmailLoading": "Revisando Gmail…",
       "gmailError": "No pudimos revisar Gmail.",
       "gmailNotConfigured": "La conexión con Google no está disponible por ahora.",
-      "later": "Podés conectar después desde Integraciones.",
+      "later": "Podés conectarlos después desde Integraciones, con este negocio activo.",
       "required": "Elegí al menos un canal."
     },
     "capacity": {

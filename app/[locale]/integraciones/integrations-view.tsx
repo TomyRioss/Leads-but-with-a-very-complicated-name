@@ -5,6 +5,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
+import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
+import type { Business } from "@/lib/workspace/types";
 import { useIntegrationFlash } from "@/lib/client/integration-flash";
 import { getSession } from "@/lib/client/session";
 import "@/app/google-drive-connect.css";
@@ -21,10 +23,18 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
   const t = useTranslations("integrations");
   const result = useIntegrationFlash("google")?.status ?? null;
   const key = result ? notices[result] : null;
+  const { business, generation } = useActiveBusiness();
   return (
     <>
       {key && <p className="integrations-notice" role="status" data-tone={result === "connected" ? "ok" : "error"}>{t(key)}</p>}
-      <div className="integrations-grid">
+      {returnTo === "/integraciones" && business && (
+        <div className="mb-4 grid gap-1">
+          <h2 data-testid="integrations-business" className="m-0 text-lg font-semibold text-(color:--ink)">{t("business.title", { name: business.name })}</h2>
+          <p className="m-0 text-sm text-(color:--muted)">{t("business.note")}</p>
+        </div>
+      )}
+      {/* key: al cambiar de negocio las tarjetas se remontan y piden su estado de nuevo (la primera carga no remonta). */}
+      <div className="integrations-grid" key={generation}>
         <GoogleDriveConnect returnTo={returnTo} />
         <GoogleFeatureCard feature="gmail" returnTo={returnTo} />
         <GoogleFeatureCard feature="calendar" returnTo={returnTo} />
@@ -33,6 +43,32 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
       </div>
     </>
   );
+}
+
+/** Negocio activo (GET /api/businesses); se vuelve a pedir con ACTIVE_BUSINESS_EVENT. `generation` sube solo cuando cambia. Los errores se ignoran. */
+function useActiveBusiness() {
+  const [state, setState] = useState<{ business: Business | null; generation: number }>({ business: null, generation: 0 });
+  useEffect(() => {
+    let seq = 0;
+    let alive = true;
+    const load = () => {
+      const current = ++seq;
+      fetch("/api/businesses", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+        .then((payload: { businesses?: Business[]; activeId?: string }) => {
+          // Solo la respuesta más reciente: un pedido viejo nunca pisa uno nuevo.
+          if (!alive || current !== seq) return;
+          const list = payload.businesses ?? [];
+          const next = list.find((item) => item.id === payload.activeId) ?? list[0] ?? null;
+          setState((prev) => ({ business: next, generation: prev.business && prev.business.id !== next?.id ? prev.generation + 1 : prev.generation }));
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener(ACTIVE_BUSINESS_EVENT, load);
+    return () => { alive = false; window.removeEventListener(ACTIVE_BUSINESS_EVENT, load); };
+  }, []);
+  return state;
 }
 
 type Grant = { id: string; clientName: string; scopes: string[]; createdAt: string; lastUsedAt: string | null };

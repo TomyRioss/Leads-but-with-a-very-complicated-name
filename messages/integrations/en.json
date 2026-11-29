@@ -95,6 +95,10 @@
       "done": "Go to Leadtita",
       "never": "Don't show this again"
     },
+    "business": {
+      "title": "{name} channels",
+      "note": "Each business connects its own WhatsApp and Gmail. What you connect here stays with this business."
+    },
     "dialogClose": "Close",
     "attachFromChat": "Drive files are attached to a single message from the Leadtita chat (+ → Google Drive). They aren't stored on your account.",
     "apps": {
