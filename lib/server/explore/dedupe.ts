@@ -5,8 +5,11 @@ import type { ExploreInput, ExploreProduct } from "@/lib/explore/types";
 
 /** Cached research/competitors/leads results live this long (days). */
 export const EXPLORE_CACHE_TTL_DAYS = 7;
-/** A step lease older than this is considered abandoned: a new request may take it over. */
-export const LEASE_STALE_MS = 4 * 60_000;
+/**
+ * A step lease older than this is considered abandoned: a new request may take it over. Longer than the step route's
+ * maxDuration (300 s): a lease still running is never taken over (that paid Apify/AI twice on a reload at minute 4).
+ */
+export const LEASE_STALE_MS = 330_000;
 
 /** Lowercase, NFKC, collapsed whitespace: "  Hola   Mundo " and "hola mundo" give the same key. */
 export function normalizeText(value: string) {

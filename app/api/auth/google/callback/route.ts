@@ -5,7 +5,7 @@ import { sendWelcomeEmail, updateEmailUser } from "@/lib/server/email";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { googleSigninTakeoverPatch } from "@/lib/server/google-signin-takeover";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
-import { claimRun } from "@/lib/server/explore/store";
+import { claimOnSignIn } from "@/lib/server/explore/store";
 import { pendingOnboardingBusinessId } from "@/lib/server/workspace/active";
 
 const stateCookie = "leadta_google_state";
@@ -141,13 +141,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Corrida anónima de /explorar: sus leads pasan al usuario. Nunca rompe el login; la cookie se borra al responder.
+    // Corrida anónima de /explorar: sus leads pasan al usuario. Nunca rompe el login; la cookie se borra al responder
+    // salvo que la corrida siga sin terminar (queda ligada a la cuenta y se completa al terminar).
     const exploreToken = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value;
-    if (exploreToken) {
-      await claimRun(exploreToken, user.id).catch((error) => {
-        console.error("Leadta explore claim failed:", error instanceof Error ? error.message : "unknown error");
-      });
-    }
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id) : false;
 
     const auth = await pocketBaseFetch<PocketBaseAuth>(`/api/collections/users/impersonate/${encodeURIComponent(user.id)}`, {
       method: "POST",
@@ -159,7 +156,7 @@ export async function GET(request: NextRequest) {
       setPendingPhoneCookie(response, auth.token);
       clearSessionCookie(response);
       clearOauthCookies(response);
-      if (exploreToken) clearExploreCookie(response);
+      if (clearExplore) clearExploreCookie(response);
       response.headers.set("Cache-Control", "no-store");
       return response;
     }
@@ -174,7 +171,7 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.redirect(back && back.origin === origin ? back : new URL(destination, origin));
     setSessionCookie(response, auth.token);
     clearOauthCookies(response);
-    if (exploreToken) clearExploreCookie(response);
+    if (clearExplore) clearExploreCookie(response);
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch {

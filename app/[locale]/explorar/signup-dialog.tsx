@@ -7,8 +7,11 @@ import { AuthForm } from "@/app/auth-form";
 import { afterAuthPath } from "@/app/auth-page";
 import "@/app/modal-dialog.css";
 
-/** Se abre al intentar enviar una propuesta: el envío exige cuenta. */
-export function SignupDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * Se abre al intentar enviar una propuesta: el envío exige cuenta. `beforeLeave` corre al entrar, antes de salir de la
+ * página (p. ej. reclamar la corrida con las ediciones); si falla, igual se sale.
+ */
+export function SignupDialog({ open, onClose, beforeLeave }: { open: boolean; onClose: () => void; beforeLeave?: () => Promise<unknown> }) {
   const t = useTranslations("Explore.signup");
   const tExplore = useTranslations("Explore");
   const locale = useLocale();
@@ -47,7 +50,7 @@ export function SignupDialog({ open, onClose }: { open: boolean; onClose: () => 
           <Gift size={16} className="shrink-0" aria-hidden="true" />{tExplore("trial")}
         </p>
         {/* Registro completo acá mismo: Google arriba, después email, teléfono y contraseña. Solo se monta abierto (Turnstile). */}
-        {open ? <AuthForm embedded initialMode="register" onAuthenticated={() => void afterAuthPath(locale).then((path) => window.location.assign(path))} /> : null}
+        {open ? <AuthForm embedded initialMode="register" onAuthenticated={() => void Promise.resolve(beforeLeave?.()).catch(() => {}).then(() => afterAuthPath(locale)).then((path) => window.location.assign(path))} /> : null}
       </div>
     </dialog>
   );

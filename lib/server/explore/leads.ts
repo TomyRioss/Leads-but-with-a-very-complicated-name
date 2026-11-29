@@ -35,6 +35,13 @@ export function probableWhatsApp(phone: string, links: string) {
   return parsed?.isValid() ? parsed.number.slice(1) : "";
 }
 
+/** The search found no business with WhatsApp or email: the visitor should pick another campaign (a retry repeats it). */
+export class NoLeadsError extends Error {
+  constructor() {
+    super("leads: no results with WhatsApp or email");
+  }
+}
+
 /**
  * Step 4: up to EXPLORE_LEAD_COUNT businesses for the chosen campaign, from the Apify Maps actor. No credits.
  * Cached across visitors for EXPLORE_CACHE_TTL_DAYS (same country, keywords and locale): a hit skips Apify and the
@@ -117,7 +124,8 @@ export async function runLeads(product: ExploreProduct, campaign: ExploreCampaig
     const second = await Promise.all(saturated.map((keyword, index) => search(keyword, shares[keywords.indexOf(keyword)] + extra[index])));
     for (const { places } of second) add(places);
   }
-  if (leads.size === 0) throw new Error("leads: no results with WhatsApp or email");
+  // Sin resultados por fallas de Apify es un error común (reintentable); sin resultados con búsquedas completas, otra campaña.
+  if (leads.size === 0) throw degraded ? new Error("leads: searches failed") : new NoLeadsError();
   const result = [...leads.values()];
   const described = await describeLeads(result, locale, BUDGET_MS - (Date.now() - startedAt));
   if (described && !degraded) await writeAiCache("leads", cacheKey, result, EXPLORE_CACHE_TTL_DAYS);

@@ -9,7 +9,7 @@ import { errorTranslator, localeFrom } from "@/lib/server/locale";
 import { sendStaffAlert, sendVerificationEmail, updateEmailUser } from "@/lib/server/email";
 import { PocketBaseAuthError, PocketBaseRequestError, isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
-import { claimRun } from "@/lib/server/explore/store";
+import { claimOnSignIn } from "@/lib/server/explore/store";
 
 const signupCredits = 50;
 const REGISTER_RATE = { max: 5, windowMs: 10 * 60_000 } as const;
@@ -111,14 +111,11 @@ export async function POST(request: Request) {
       console.error("Leadta verification email failed:", emailError instanceof Error ? emailError.message : "unknown error");
     }
     // Corrida anónima de /explorar: sus leads pasan al usuario nuevo. Nunca rompe el registro.
+    // Sin terminar, queda ligada a la cuenta y la cookie se conserva para completarla al terminar.
     const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
-    if (exploreToken) {
-      await claimRun(exploreToken, user.id).catch((claimError) => {
-        console.error("Leadta explore claim failed:", claimError instanceof Error ? claimError.message : "unknown error");
-      });
-    }
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id) : false;
     const response = NextResponse.json({ verificationRequired: true, verificationSent }, { status: 201 });
-    if (exploreToken) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
+    if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {
     console.error(

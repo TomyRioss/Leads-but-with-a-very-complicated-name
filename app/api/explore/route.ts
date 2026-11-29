@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
-import { getRun, updateRun } from "@/lib/server/explore/store";
+import { getRun, parseProposalEdits, saveProposalEdits, updateRun } from "@/lib/server/explore/store";
 import { canonicalCountry } from "@/lib/server/explore/research";
-import { editRateLimited } from "@/lib/server/explore/guard";
+import { editRateLimited, stepRateLimited } from "@/lib/server/explore/guard";
 
 /** GET /api/explore: the visitor's run (from the token cookie) without the token, or 404. */
 export async function GET(request: NextRequest) {
@@ -23,11 +23,25 @@ export async function GET(request: NextRequest) {
 const SUMMARY_MAX = 400;
 const LOCATION_MAX = 120;
 
-/** PATCH /api/explore: the visitor corrects the step 1 card by hand (summary and location). A real change clears steps 2-5 so the page regenerates them. */
+/**
+ * PATCH /api/explore: the visitor corrects the step 1 card by hand (summary and location). A real change clears steps 2-5 so the page regenerates them.
+ * PATCH {edits: {leadId: body}}: saves edited step 5 drafts on an unclaimed run (409 once claimed: use /api/explore/claim).
+ */
 export async function PATCH(request: NextRequest) {
   const token = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value ?? "";
   if (!token || token.length > 200) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  const body = (await request.json().catch(() => null)) as { summary?: unknown; location?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { summary?: unknown; location?: unknown; edits?: unknown } | null;
+  // {edits}: textos del paso 5 editados por el visitante, guardados antes de registrarse (el reclamo los usa).
+  if (body && "edits" in body) {
+    if (stepRateLimited(request)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+    try {
+      const saved = await saveProposalEdits(token, parseProposalEdits(body.edits));
+      return saved ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "not_editable" }, { status: 409 });
+    } catch (error) {
+      console.error("Explore proposal edits failed:", error instanceof Error ? error.message : "unknown");
+      return NextResponse.json({ error: "unavailable" }, { status: 503 });
+    }
+  }
   const summary = typeof body?.summary === "string" ? body.summary.trim() : "";
   const location = typeof body?.location === "string" ? body.location.trim() : "";
   if (!summary || summary.length > SUMMARY_MAX || location.length > LOCATION_MAX) {

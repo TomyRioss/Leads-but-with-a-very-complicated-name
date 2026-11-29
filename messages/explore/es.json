@@ -44,6 +44,15 @@
       "proposals": "Escribiendo propuestas personalizadas…"
     },
     "stepError": "No pudimos completar este paso.",
+    "noLeadsCampaign": "No encontramos negocios con WhatsApp o email para esta campaña. Elegí otra y volvé a buscar.",
+    "pickCampaign": "Elegí la campaña y buscamos clientes para ella.",
+    "searchWithCampaign": "Buscar clientes para {campaign}",
+    "sending": "Preparando tus propuestas…",
+    "sendError": {
+      "notReady": "Todavía estamos terminando tu exploración. Probá de nuevo en unos segundos.",
+      "foreign": "Esta exploración pertenece a otra cuenta. Entrá con esa cuenta o empezá una nueva.",
+      "failed": "No pudimos pasar las propuestas a tu cuenta. Probá de nuevo."
+    },
     "location": "Ubicación",
     "noLocation": "Sin ubicación",
     "edit": { "open": "¿Los datos están mal?", "summary": "Descripción", "save": "Guardar", "cancel": "Cancelar", "failed": "No pudimos guardar. Prueba de nuevo.", "rateLimited": "Hiciste muchos cambios seguidos. Espera unos minutos.", "regenerate": "Al guardar se vuelven a generar los pasos 2 a 5." },

@@ -44,6 +44,15 @@
       "proposals": "Writing personalized proposals…"
     },
     "stepError": "We couldn't complete this step.",
+    "noLeadsCampaign": "We found no businesses with WhatsApp or email for this campaign. Pick another one and search again.",
+    "pickCampaign": "Pick the campaign and we'll find clients for it.",
+    "searchWithCampaign": "Find clients for {campaign}",
+    "sending": "Preparing your proposals…",
+    "sendError": {
+      "notReady": "We're still finishing your exploration. Try again in a few seconds.",
+      "foreign": "This exploration belongs to another account. Sign in with that account or start a new one.",
+      "failed": "We couldn't move the proposals to your account. Try again."
+    },
     "location": "Location",
     "noLocation": "No location",
     "edit": { "open": "Is the data wrong?", "summary": "Description", "save": "Save", "cancel": "Cancel", "failed": "We couldn't save it. Try again.", "rateLimited": "Too many changes in a row. Wait a few minutes.", "regenerate": "Saving regenerates steps 2 to 5." },

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { checkBotId } from "botid/server";
+import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
+import { claimOnSignIn } from "@/lib/server/explore/store";
 import { setSessionCookie, toUserRole } from "@/lib/server/auth";
 import { PocketBaseRequestError, pocketBasePublicFetch } from "@/lib/server/pocketbase";
 import { findEmailUser } from "@/lib/server/email";
@@ -59,8 +62,12 @@ export async function POST(request: Request) {
     if (auth.record.verified !== true) {
       return NextResponse.json({ code: "EMAIL_NOT_VERIFIED", error: t("emailNotVerified") }, { status: 403 });
     }
+    // Corrida de /explorar del navegador: pasa a esta cuenta, igual que en registro y Google. Nunca rompe el login.
+    const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, auth.record.id) : false;
     const response = NextResponse.json({ user: { id: auth.record.id, email: auth.record.email, name: auth.record.name || "", credits: auth.record.credits ?? 0, role: toUserRole(auth.record.role) } });
     setSessionCookie(response, auth.token);
+    if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {
     if (error instanceof PocketBaseRequestError && [400, 401, 403].includes(error.status)) {

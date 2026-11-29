@@ -8,7 +8,7 @@ import { hasLiveLease } from "@/lib/server/explore/dedupe";
 import { runResearch } from "@/lib/server/explore/research";
 import { runCompetitors } from "@/lib/server/explore/competitors";
 import { runCampaigns } from "@/lib/server/explore/campaigns";
-import { runLeads } from "@/lib/server/explore/leads";
+import { NoLeadsError, runLeads } from "@/lib/server/explore/leads";
 import { runProposals } from "@/lib/server/explore/proposals";
 
 export const maxDuration = 300;
@@ -144,6 +144,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
         send({ data });
       } catch (error) {
         if (error instanceof PrerequisiteError) send({ error: error.message === "not_found" ? "not_found" : "prerequisite" });
+        else if (error instanceof NoLeadsError) send({ error: "no_leads" });
         else {
           console.error(`Explore step ${step} failed:`, error instanceof Error ? error.message : "unknown");
           send({ error: "step_failed" });

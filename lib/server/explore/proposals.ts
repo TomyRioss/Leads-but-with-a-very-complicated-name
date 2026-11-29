@@ -6,6 +6,10 @@ import { pickProposalChannels } from "@/lib/server/explore/channel-mix";
 // Emails are longer and carry a subject: more reasoning. WhatsApp drafts are short: low.
 const EMAIL_EFFORT: ReasoningEffort = "medium";
 const WHATSAPP_EFFORT: ReasoningEffort = "low";
+// Step budget under the route's maxDuration (300 s), with room to save the result.
+const BUDGET_MS = 240_000;
+const DRAFT_TIMEOUT_MS = 110_000;
+const RETRY_MIN_MS = 30_000;
 
 const schema = objectSchema({
   subject: { type: "string", maxLength: 80 },
@@ -58,13 +62,17 @@ export async function runProposals(product: ExploreProduct, campaign: ExploreCam
   ].join("\n");
   const system = draftingRules(product, locale);
   // ponytail: one small call per lead, all in parallel (max EXPLORE_PROPOSAL_COUNT). A single 10-message call ran out of tokens.
-  // Each draft is retried once; a failed one is dropped instead of failing the whole step (fails only with zero drafts).
-  const settled = await Promise.allSettled(picks.map((pick) => draft(pick).catch((error) => (isTransientDraftError(error) ? draft(pick) : Promise.reject(error)))));
+  // Each draft is retried once if time is left; a failed one is dropped instead of failing the whole step (fails only with zero drafts).
+  // Whole step inside BUDGET_MS so the route (maxDuration 300 s) answers instead of being cut mid-stream.
+  const startedAt = Date.now();
+  const left = () => BUDGET_MS - (Date.now() - startedAt);
+  const settled = await Promise.allSettled(picks.map((pick) => draft(pick, Math.min(DRAFT_TIMEOUT_MS, left()))
+    .catch((error) => (isTransientDraftError(error) && left() >= RETRY_MIN_MS ? draft(pick, Math.min(DRAFT_TIMEOUT_MS, left())) : Promise.reject(error)))));
   const proposals = settled.flatMap((item) => (item.status === "fulfilled" ? [item.value] : []));
   if (proposals.length === 0) throw new Error("proposals: every draft failed");
   return proposals;
 
-  async function draft({ lead, channel, to }: (typeof picks)[number]): Promise<ExploreProposal> {
+  async function draft({ lead, channel, to }: (typeof picks)[number], timeoutMs: number): Promise<ExploreProposal> {
     const user = `${context}\nLead: ${JSON.stringify({
       channel: channel === "gmail" ? "email" : "whatsapp",
       name: lead.name,
@@ -72,7 +80,7 @@ export async function runProposals(product: ExploreProduct, campaign: ExploreCam
       city: city(lead.address),
       website: lead.website ? "yes" : "no",
     })}`;
-    const result = await exploreJson({ name: "explore_proposal", schema, system, user, timeoutMs: 120_000, effort: channel === "gmail" ? EMAIL_EFFORT : WHATSAPP_EFFORT, step: "proposal" });
+    const result = await exploreJson({ name: "explore_proposal", schema, system, user, timeoutMs, effort: channel === "gmail" ? EMAIL_EFFORT : WHATSAPP_EFFORT, step: "proposal" });
     const body = typeof result.body === "string" ? result.body.trim().slice(0, 1200) : "";
     if (!body) throw new Error("proposals: empty body");
     const proposal: ExploreProposal = { leadId: lead.id, channel, to, subject: channel === "gmail" ? str(result.subject, 80) : "", body };

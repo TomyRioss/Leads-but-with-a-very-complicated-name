@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { ExploreInput, ExploreLead, ExploreRun } from "@/lib/explore/types";
+import { EXPLORE_PROPOSAL_COUNT, type ExploreInput, type ExploreLead, type ExploreRun } from "@/lib/explore/types";
 import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { businessRecord, campaignRecord, proposalRecord } from "@/lib/server/workspace/mapping";
-import { createBusinessForRun, createCampaign, createProposal } from "@/lib/server/workspace/repository";
+import { bodyLimit, businessRecord, campaignRecord, proposalRecord } from "@/lib/server/workspace/mapping";
+import { createBusinessForRun, createCampaign, createProposal, findBusinessIdForRun, listProposals, patchProposal } from "@/lib/server/workspace/repository";
+import { parseLeaseTime } from "@/lib/server/explore/dedupe";
 import { ensureActiveBusiness } from "@/lib/server/workspace/active";
 
 // Adaptador PocketBase de landing_runs (flujo público /explorar). Colección solo superuser: reglas en null.
@@ -193,34 +194,126 @@ async function createRunWorkspace(record: RunRecord, leads: ExploreLead[], ids: 
   if (failedCampaigns || failedProposals) console.error("Explore claim: workspace incomplete", { failedCampaigns, failedProposals });
 }
 
+/** Texto editado por el visitante en el paso 5: id de lead de /explorar → cuerpo nuevo. */
+export type ProposalEdits = ReadonlyMap<string, string>;
+
+const EDIT_BODY_MAX = 1200;
+const EDIT_LEAD_ID_MAX = 40;
+
+/** {leadId: body} del cliente, acotado: como mucho EXPLORE_PROPOSAL_COUNT entradas, cuerpos no vacíos. */
+export function parseProposalEdits(value: unknown): Map<string, string> {
+  const edits = new Map<string, string>();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return edits;
+  for (const [leadId, body] of Object.entries(value).slice(0, EXPLORE_PROPOSAL_COUNT)) {
+    const text = typeof body === "string" ? body.trim() : "";
+    if (leadId && leadId.length <= EDIT_LEAD_ID_MAX && text && text.length <= EDIT_BODY_MAX) edits.set(leadId, text);
+  }
+  return edits;
+}
+
+/** Guarda las ediciones en una corrida todavía sin reclamar (así el reclamo por registro/Google las usa). False si ya se reclamó. */
+export async function saveProposalEdits(token: string, edits: ProposalEdits): Promise<boolean> {
+  const record = await findRecord(token);
+  if (!record?.proposals || record.claimed_at) return false;
+  if (edits.size) await pocketBaseFetch(recordPath(record.id), { method: "PATCH", body: JSON.stringify({ proposals: withEdits(record.proposals, edits) }) });
+  return true;
+}
+
+/**
+ * claimed: el workspace se creó ahora. already: ya estaba en esta cuenta. pending: corrida sin terminar (queda ligada a la
+ * cuenta; el workspace se crea al terminar). foreign: es de otra cuenta. missing: no existe.
+ */
+export type ClaimResult = "claimed" | "already" | "pending" | "foreign" | "missing";
+
+/** Cuerpos editados aplicados a las propuestas (solo las que cambian). */
+function withEdits(proposals: ExploreRun["proposals"] | undefined, edits: ProposalEdits): NonNullable<ExploreRun["proposals"]> {
+  return (proposals ?? []).map((proposal) => {
+    const body = edits.get(proposal.leadId);
+    return body && body !== proposal.body ? { ...proposal, body } : proposal;
+  });
+}
+
+/** Corrida ya reclamada: pasa las ediciones a los borradores creados (solo status draft, emparejados por destinatario). */
+async function editClaimedProposals(record: RunRecord, userId: string, edits: ProposalEdits) {
+  const businessId = await findBusinessIdForRun(userId, record.id);
+  if (!businessId) return;
+  const byTo = new Map(withEdits(record.proposals, edits).filter((item) => edits.has(item.leadId)).map((item) => [item.to, item.body]));
+  const drafts = (await listProposals(userId, { businessId })).filter((item) => item.status === "draft" && byTo.has(item.to));
+  await Promise.all(drafts.map((item) => {
+    const body = (byTo.get(item.to) ?? "").slice(0, bodyLimit(item.channel));
+    return body && body !== item.body ? patchProposal(item.id, { body }) : null;
+  }));
+}
+
+// Un reclamo por corrida a la vez en esta instancia (reclamo automático + "Enviar" + login casi juntos).
+const claiming = new Map<string, Promise<ClaimResult>>();
+
 /**
  * Pasa la corrida a la cuenta: negocio (ficha + competidores), lote de leads, todas las campañas (la elegida con el lote)
- * y las propuestas como borradores ligados a los leads creados. Una sola vez por corrida; null si no hay nada que reclamar.
+ * y las propuestas como borradores ligados a los leads creados. El workspace se crea una sola vez y solo con la corrida
+ * terminada (paso 5 guardado); antes, la corrida queda ligada a la cuenta con su negocio y se completa al terminar.
  */
-export async function claimRun(token: string, userId: string): Promise<{ batchId: string } | null> {
+export function claimRun(token: string, userId: string, edits: ProposalEdits = new Map()): Promise<ClaimResult> {
+  const previous = claiming.get(token);
+  const next = (previous ?? Promise.resolve("missing" as ClaimResult)).catch(() => "missing" as ClaimResult).then(() => claimOnce(token, userId, edits));
+  claiming.set(token, next);
+  void next.catch(() => {}).finally(() => { if (claiming.get(token) === next) claiming.delete(token); });
+  return next;
+}
+
+/**
+ * Reclamo al entrar (registro, login, Google). Nunca lanza. True si la cookie de la corrida ya no hace falta
+ * (reclamada, de otra cuenta o inexistente); false si hay que conservarla (sin terminar o falló: se reintenta después).
+ */
+export async function claimOnSignIn(token: string, userId: string): Promise<boolean> {
+  const result = await claimRun(token, userId).catch((error) => {
+    console.error("Leadta explore claim failed:", error instanceof Error ? error.message : "unknown error");
+    return "error" as const;
+  });
+  return result !== "pending" && result !== "error";
+}
+
+async function claimOnce(token: string, userId: string, edits: ProposalEdits): Promise<ClaimResult> {
   const record = await findRecord(token);
-  const leads = record?.leads ?? [];
-  // Reclamable: sin dueño, o ligada a esta misma cuenta y todavía sin workspace.
-  const owner = record?.claimed_by ?? "";
-  if (!record || (owner && (owner !== userId || record.claimed_at)) || (leads.length === 0 && !record.product)) return null;
+  if (!record) return "missing";
+  const owner = record.claimed_by ?? "";
+  if (owner && owner !== userId) return "foreign";
+  if (record.claimed_at) {
+    if (edits.size) await editClaimedProposals(record, userId, edits);
+    return "already";
+  }
+  const runPath = recordPath(record.id);
+  const proposals = record.proposals ? withEdits(record.proposals, edits) : null;
+  if (!record.product || !proposals) {
+    // Sin terminar: queda ligada a la cuenta (el /explorar abierto la reclama al terminar) y, con ficha, el negocio ya existe.
+    if (!owner) await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: userId }) });
+    if (record.product) {
+      const businessId = await createBusinessForRun(businessRecord(userId, record.id, record.product, record.competitors ?? null, record.campaigns ?? []));
+      await ensureActiveBusiness(userId, businessId).catch(() => {});
+    }
+    return "pending";
+  }
 
-  const runPath = `/api/collections/${COLLECTION}/records/${encodeURIComponent(record.id)}`;
-  // Marca primero: una segunda llamada concurrente ve claimed_by y no duplica nada.
+  // Marca y relee: si otra instancia marcó después, gana la última marca y esta llamada no crea nada.
+  // ponytail: comparar-después-de-escribir, sin lock real; dos marcas casi simultáneas con relecturas cruzadas podrían duplicar. Índice único en lead_batches si pasa.
   const claimedAt = new Date().toISOString();
-  await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: userId, claimed_at: claimedAt }) });
+  await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: userId, claimed_at: claimedAt, ...(edits.size ? { proposals } : {}) }) });
+  const markedAt = parseLeaseTime((await findRecord(token))?.claimed_at);
+  if (Number.isFinite(markedAt) && markedAt !== Date.parse(claimedAt)) return "already";
 
+  const leads = record.leads ?? [];
   let batchId = "";
   try {
     // Índice único en businesses.landing_run: un reintento reusa el negocio en vez de crear otro.
-    const businessId = record.product ? await createBusinessForRun(businessRecord(userId, record.id, record.product, record.competitors ?? null, record.campaigns ?? [])) : "";
+    const businessId = await createBusinessForRun(businessRecord(userId, record.id, record.product, record.competitors ?? null, record.campaigns ?? []));
     // Best effort: el primer negocio de la cuenta queda activo; un fallo acá no corta el claim.
-    if (businessId) await ensureActiveBusiness(userId, businessId).catch(() => {});
+    await ensureActiveBusiness(userId, businessId).catch(() => {});
     const batch = leads.length ? await createRunBatch(record, leads, userId, claimedAt, (id) => { batchId = id; }) : null;
-    if (businessId) await createRunWorkspace(record, leads, { userId, businessId, batchId, leadIds: batch?.leadIds ?? new Map() });
-    return { batchId };
+    await createRunWorkspace({ ...record, proposals }, leads, { userId, businessId, batchId, leadIds: batch?.leadIds ?? new Map() });
+    return "claimed";
   } catch (error) {
     // Sin lote creado se libera la corrida para reintentar (el negocio se reusa); con lote creado queda reclamada (nunca dos lotes).
-    if (!batchId) await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: owner, claimed_at: "" }) }).catch(() => {});
+    if (!batchId) await pocketBaseFetch(runPath, { method: "PATCH", body: JSON.stringify({ claimed_by: userId, claimed_at: "" }) }).catch(() => {});
     throw error;
   }
 }

@@ -105,6 +105,7 @@ async function mockExplore(page: Page, run: unknown, status = 200) {
   await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/explore") return status === 200 ? json(route, run) : json(route, { error: "x" }, status);
+    if (pathname === "/api/explore/claim") return json(route, { error: "unauthorized" }, 401); // sin sesión: "Enviar" abre el registro
     if (pathname.startsWith("/api/explore/")) return hang(); // paso en curso: nunca termina
     if (pathname === "/api/auth/me") return json(route, { user: null }, 401);
     return json(route, {});
@@ -166,6 +167,8 @@ const EXPLORE_STATES: State[] = [
     open: async (page) => {
       await mockExplore(page, { ...fullRun, leads: null, proposals: null });
       await page.goto("/explorar");
+      // El paso 4 espera que se confirme la campaña.
+      await page.getByRole("button", { name: /^Buscar clientes para / }).click();
       await expect(page.getByRole("status").filter({ hasText: "Buscando negocios" })).toBeVisible();
     },
   },

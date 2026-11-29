@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, Circle, CircleAlert, Loader2, RotateCcw } from "lucide-react";
+import { Check, Circle, CircleAlert, Loader2, RotateCcw, Search } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { EXPLORE_STEPS, type ExploreCampaign, type ExploreCompetitors, type ExploreProduct, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
 import { parsePartialJson } from "@/lib/explore/partial-json";
@@ -90,15 +90,30 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const [pickedCampaign, setPickedCampaign] = useState("");
   const [signupOpen, setSignupOpen] = useState(false);
   const router = useRouter();
-  // Corrida ligada a la cuenta: se reclama una sola vez (sin registro) y el envío lleva a las propuestas de la cuenta.
-  const claimRef = useRef<Promise<boolean> | null>(null);
-  const claim = useCallback(() => {
-    claimRef.current ??= fetch("/api/explore/claim", { method: "POST" })
-      .then((response) => response.ok)
-      .catch(() => false)
-      .then((ok) => { if (!ok) claimRef.current = null; return ok; });
-    return claimRef.current;
+  // Reclamo de la corrida (pasa a la cuenta). Devuelve el status HTTP (0 sin red). Sin ediciones se reusa el reclamo en
+  // curso o ya hecho; con ediciones se encadena otro después (las aplica aunque la corrida ya esté en la cuenta).
+  const claimRef = useRef<Promise<number> | null>(null);
+  const claim = useCallback((edits: Record<string, string> = {}) => {
+    const hasEdits = Object.keys(edits).length > 0;
+    if (claimRef.current && !hasEdits) return claimRef.current;
+    const request = (claimRef.current ?? Promise.resolve(0)).then(() => fetch("/api/explore/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ edits }),
+    }).then((response) => response.status, () => 0));
+    const tracked: Promise<number> = request.then((status) => {
+      if (status !== 200 && claimRef.current === tracked) claimRef.current = null;
+      return status;
+    });
+    claimRef.current = tracked;
+    return tracked;
   }, []);
+  // Paso 4: espera que el usuario confirme la campaña (antes arrancaba solo con la de mayor afinidad).
+  const [campaignConfirmed, setCampaignConfirmed] = useState(false);
+  // Paso 5: textos editados (id de lead → cuerpo) y estado del botón "Enviar".
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [partials, setPartials] = useState<Partial<Record<ExploreStep, LivePartial>>>({});
   const inFlight = useRef(false);
   // Paso que la vista debe seguir (en curso o fallido) y si la ficha recién terminada todavía se está mostrando.
@@ -129,14 +144,17 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         const data = (await response.json()) as ExploreRun;
         if (ignore) return;
         setRun(data);
-        setView(nextStep(data) ?? "proposals");
+        const next = nextStep(data);
+        // Paso 4 sin correr: se muestra la elección de campaña.
+        setView(next === "leads" ? "campaigns" : next ?? "proposals");
         setLoad("ready");
       })
       .catch(() => { if (!ignore) setLoad("error"); });
     return () => { ignore = true; };
   }, [loadAttempt]);
 
-  const selectedCampaignId = pickedCampaign || run?.campaignId || topCampaign(run?.campaigns ?? null)?.id || "";
+  // Con leads ya buscados la campaña queda fija: es la de esos leads y propuestas.
+  const selectedCampaignId = (run?.leads ? run.campaignId : "") || pickedCampaign || run?.campaignId || topCampaign(run?.campaigns ?? null)?.id || "";
 
   const runStep = useCallback(async (step: ExploreStep, campaignId: string) => {
     inFlight.current = true;
@@ -188,9 +206,16 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         holding.current = false;
         if (active.current) setView(active.current);
       }, HOLD_MS);
-    } catch {
-      setErrors((prev) => ({ ...prev, [step]: t("stepError") }));
-      if (!holding.current) setView(step);
+    } catch (error) {
+      // Sin negocios contactables para esa campaña: reintentar repite lo mismo, se vuelve a elegir campaña.
+      if (step === "leads" && error instanceof Error && error.message === "no_leads") {
+        setErrors((prev) => ({ ...prev, leads: t("noLeadsCampaign") }));
+        setCampaignConfirmed(false);
+        if (!holding.current) setView("campaigns");
+      } else {
+        setErrors((prev) => ({ ...prev, [step]: t("stepError") }));
+        if (!holding.current) setView(step);
+      }
     } finally {
       inFlight.current = false;
       setPartials((prev) => ({ ...prev, [step]: undefined }));
@@ -202,12 +227,21 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const pending = run ? nextStep(run) : null;
   const pendingFailed = pending ? Boolean(errors[pending]) : false;
   const [released, setReleased] = useState<ExploreStep | null>(null);
-  const awaitingContinue = manualAdvance && pending !== null && pending !== "research" && pending !== released;
+  const awaitingCampaign = pending === "leads" && !campaignConfirmed;
+  // El paso 4 ya espera la confirmación de campaña: no suma además el "Continuar".
+  const awaitingContinue = manualAdvance && pending !== null && pending !== "research" && pending !== "leads" && pending !== released;
   useEffect(() => {
-    if (load !== "ready" || !run || !pending || pendingFailed || running || inFlight.current || awaitingContinue) return;
+    if (load !== "ready" || !run || !pending || pendingFailed || running || inFlight.current || awaitingContinue || awaitingCampaign) return;
     const campaignId = pending === "leads" ? selectedCampaignId : run.campaignId;
     void runStep(pending, campaignId);
-  }, [load, run, pending, pendingFailed, running, runStep, selectedCampaignId, awaitingContinue]);
+  }, [load, run, pending, pendingFailed, running, runStep, selectedCampaignId, awaitingContinue, awaitingCampaign]);
+
+  function onConfirmCampaign() {
+    clearTimeout(holdTimer.current);
+    holding.current = false;
+    setErrors((prev) => ({ ...prev, leads: undefined }));
+    setCampaignConfirmed(true);
+  }
 
   function onContinue() {
     clearTimeout(holdTimer.current);
@@ -219,10 +253,30 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   useEffect(() => {
     if (load === "ready" && linked && !pending && !running) void claim();
   }, [load, linked, pending, running, claim]);
-  const onSend = () => {
-    if (!linked) return setSignupOpen(true);
-    void claim().then((ok) => { if (ok) router.push("/propuestas"); });
-  };
+  // Solo los textos que cambiaron respecto del borrador generado.
+  const changedEdits = (): Record<string, string> => Object.fromEntries((run?.proposals ?? []).flatMap((proposal) => {
+    const body = edits[proposal.leadId]?.trim();
+    return body && body !== proposal.body ? [[proposal.leadId, body]] : [];
+  }));
+  // Enviar: reclama con las ediciones y va a las propuestas de la cuenta. Sin sesión guarda las ediciones en la corrida
+  // (el reclamo al registrarse o entrar las usa) y pide cuenta. Cualquier otro fallo se muestra, nunca queda mudo.
+  async function onSend() {
+    if (sending) return;
+    setSending(true);
+    setSendError("");
+    const changes = changedEdits();
+    const status = await claim(changes);
+    if (status === 200) return router.push("/propuestas");
+    if (status === 401) {
+      if (Object.keys(changes).length) {
+        await fetch("/api/explore", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits: changes }) }).catch(() => {});
+      }
+      setSending(false);
+      return setSignupOpen(true);
+    }
+    setSending(false);
+    setSendError(t(status === 409 ? "sendError.notReady" : status === 403 ? "sendError.foreign" : "sendError.failed"));
+  }
 
   // Datos del paso 1 corregidos: se vacían los pasos 2-5 y el avance automático los regenera.
   function onProductSaved(product: ExploreProduct, reset: boolean) {
@@ -231,11 +285,14 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     setErrors({});
     setReleased(null);
     setPickedCampaign("");
+    setCampaignConfirmed(false);
+    setEdits({});
     setView("competitors");
   }
 
   function retry(step: ExploreStep) {
     setErrors((prev) => ({ ...prev, [step]: undefined }));
+    if (step === "leads" && !campaignConfirmed) setView("campaigns");
   }
 
   function statusOf(step: ExploreStep): StepStatus {
@@ -278,6 +335,14 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       : lastDone ? t("live.done", { index: stepIndex(lastDone), step: t(`steps.${lastDone}`) }) : "";
 
   const leadsCampaign = run.campaigns?.find((item) => item.id === (run.campaignId || selectedCampaignId)) ?? null;
+  const selectedCampaign = run.campaigns?.find((item) => item.id === selectedCampaignId) ?? null;
+  const sendProps = {
+    edits,
+    onEdit: (leadId: string, body: string) => setEdits((prev) => ({ ...prev, [leadId]: body })),
+    onSend: () => void onSend(),
+    sending,
+    sendError,
+  };
   const viewStatus = statusOf(view);
   const partial = viewStatus === "running" ? partials[view] : undefined;
   const record = partial && !Array.isArray(partial) ? partial : null;
@@ -288,7 +353,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const liveCard = liveProductCard ? <ResearchStep product={liveProductCard} live />
     : liveCompetitorsCard ? <CompetitorsStep data={liveCompetitorsCard} />
     : liveCampaignsCard ? <CampaignsStep campaigns={liveCampaignsCard} selectedId="" onSelect={() => {}} />
-    : liveProposals ? <ProposalsStep proposals={liveProposals} leads={run.leads ?? []} onSend={onSend} />
+    : liveProposals ? <ProposalsStep proposals={liveProposals} leads={run.leads ?? []} {...sendProps} />
     : null;
 
   return (
@@ -350,6 +415,18 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
               <button type="button" onClick={onContinue} className="inline-flex min-h-10 items-center rounded-lg bg-(--lime) px-4 text-sm font-semibold hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t("continue")}</button>
             </div>
           ) : null}
+          {view === "campaigns" && awaitingCampaign && !running && run.campaigns ? (
+            <div className="mb-4 flex flex-col gap-3 rounded-xl border border-(color:--line) bg-(--paper) p-4 sm:flex-row sm:items-center sm:justify-between">
+              {errors.leads ? (
+                <p role="alert" className="flex items-center gap-2 text-sm text-(color:--ink)"><CircleAlert size={18} className="shrink-0 text-(color:--ash-700)" aria-hidden="true" />{errors.leads}</p>
+              ) : (
+                <p className="text-sm text-(color:--ash-800)">{t("pickCampaign")}</p>
+              )}
+              <button type="button" onClick={onConfirmCampaign} disabled={!selectedCampaign} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">
+                <Search size={15} aria-hidden="true" />{t("searchWithCampaign", { campaign: selectedCampaign?.name ?? "" })}
+              </button>
+            </div>
+          ) : null}
           <div>
             {viewStatus === "error" ? (
               <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-(color:--line) bg-(--paper) p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -372,16 +449,17 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
             ) : view === "competitors" && run.competitors ? (
               <CompetitorsStep data={run.competitors} />
             ) : view === "campaigns" && run.campaigns ? (
-              <CampaignsStep campaigns={run.campaigns} selectedId={selectedCampaignId} onSelect={setPickedCampaign} />
+              <CampaignsStep campaigns={run.campaigns} selectedId={selectedCampaignId} onSelect={run.leads ? () => {} : setPickedCampaign} />
             ) : view === "leads" ? (
               <LeadsStep leads={run.leads} campaign={leadsCampaign} loading={viewStatus === "running"} />
             ) : view === "proposals" && run.proposals ? (
-              <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} onSend={onSend} />
+              <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} {...sendProps} />
             ) : null}
           </div>
         </div>
       </main>
-      <SignupDialog open={signupOpen} onClose={() => setSignupOpen(false)} />
+      {/* Al entrar con una cuenta existente, reclamar con las ediciones antes de salir de la página. */}
+      <SignupDialog open={signupOpen} onClose={() => setSignupOpen(false)} beforeLeave={() => claim(changedEdits())} />
     </div>
   );
 }

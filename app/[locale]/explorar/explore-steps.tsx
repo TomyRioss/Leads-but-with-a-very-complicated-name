@@ -225,10 +225,22 @@ function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("") || "?";
 }
 
-export function ProposalsStep({ proposals, leads, onSend }: { proposals: ExploreProposal[]; leads: ExploreLead[]; onSend: () => void }) {
+type ProposalsStepProps = {
+  proposals: ExploreProposal[];
+  leads: ExploreLead[];
+  /** Textos editados (id de lead → cuerpo): viven en el shell para mandarlos al reclamar. */
+  edits: Record<string, string>;
+  onEdit: (leadId: string, body: string) => void;
+  onSend: () => void;
+  sending: boolean;
+  sendError: string;
+};
+
+export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending, sendError }: ProposalsStepProps) {
   const t = useTranslations("Explore");
   const [activeId, setActiveId] = useState(proposals[0]?.leadId ?? "");
-  const [edits, setEdits] = useState<Record<string, string>>({});
+  const sendButton = `inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) disabled:cursor-wait disabled:opacity-70 ${FOCUS}`;
+  const spinner = <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />;
   if (!proposals.length) return <p className={`${CARD} text-sm text-(color:--muted)`}>{t("noProposals")}</p>;
 
   const names = new Map(leads.map((lead) => [lead.id, lead.name]));
@@ -256,9 +268,12 @@ export function ProposalsStep({ proposals, leads, onSend }: { proposals: Explore
               ))}
             </ul>
           </div>
-          <button type="button" onClick={onSend} className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) ${FOCUS}`}>
-            {t("trialOffer.cta")}
-          </button>
+          <div className="flex shrink-0 flex-col items-stretch gap-1.5 @lg:items-end">
+            <button type="button" onClick={onSend} disabled={sending} aria-busy={sending || undefined} className={sendButton}>
+              {sending ? spinner : null}{sending ? t("sending") : t("trialOffer.cta")}
+            </button>
+            {sendError ? <p className="max-w-64 text-xs text-(color:--ash-800)">{sendError}</p> : null}
+          </div>
         </div>
         <div className="rounded-xl border border-(color:--line) bg-(--paper) p-5">
           <p className={LABEL}>{t("trialOffer.next")}</p>
@@ -321,14 +336,15 @@ export function ProposalsStep({ proposals, leads, onSend }: { proposals: Explore
           <textarea
             id="explore-proposal-body"
             value={body}
-            onChange={(event) => setEdits((prev) => ({ ...prev, [active.leadId]: event.target.value }))}
+            onChange={(event) => onEdit(active.leadId, event.target.value)}
             rows={12}
             className="mt-4 min-h-64 w-full flex-1 resize-y rounded-lg border border-(color:--line) bg-(--ash-50) p-4 text-sm leading-relaxed whitespace-pre-wrap text-(color:--ash-900) focus-visible:outline-2 focus-visible:outline-(color:--ink)"
           />
-          <div className="mt-4 flex justify-end">
-            <button type="button" onClick={onSend} className={`inline-flex min-h-11 items-center gap-2 rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) ${FOCUS}`}>
-              <Lock size={15} aria-hidden="true" />{t("send")}
+          <div className="mt-4 flex flex-col items-end gap-2">
+            <button type="button" onClick={onSend} disabled={sending} aria-busy={sending || undefined} className={sendButton}>
+              {sending ? spinner : <Lock size={15} aria-hidden="true" />}{sending ? t("sending") : t("send")}
             </button>
+            {sendError ? <p role="alert" className="text-sm text-(color:--ink)">{sendError}</p> : null}
           </div>
         </div>
       </div>

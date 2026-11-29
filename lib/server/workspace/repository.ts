@@ -52,10 +52,16 @@ export async function createBusinessForRun(record: { user: string; landing_run: 
     return (await pocketBaseFetch<{ id: string }>(records("businesses"), { method: "POST", body: JSON.stringify(record) })).id;
   } catch (error) {
     if (!(error instanceof PocketBaseRequestError) || error.status !== 400) throw error;
-    const existing = await pocketBaseFetch<List<{ id: string }>>(listPath("businesses", { filter: own(record.user, `landing_run = ${quote(record.landing_run)}`), perPage: "1", fields: "id" }));
-    if (existing.items[0]) return existing.items[0].id;
+    const existing = await findBusinessIdForRun(record.user, record.landing_run);
+    if (existing) return existing;
     throw error;
   }
+}
+
+/** Id del negocio del usuario creado desde la corrida `runId`, o "". */
+export async function findBusinessIdForRun(userId: string, runId: string): Promise<string> {
+  const list = await pocketBaseFetch<List<{ id: string }>>(listPath("businesses", { filter: own(userId, `landing_run = ${quote(runId)}`), perPage: "1", fields: "id" }));
+  return list.items[0]?.id ?? "";
 }
 
 /** Crea un negocio del usuario (onboarding). `user` siempre sale de la sesión, nunca de `fields`. */
