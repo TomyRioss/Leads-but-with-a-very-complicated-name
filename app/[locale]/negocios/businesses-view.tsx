@@ -1,14 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Building2, Check, Compass, MapPin, Plus, Search } from "lucide-react";
+import { ArrowRight, Building2, Check, CircleCheck, Compass, LoaderCircle, MapPin, MoreHorizontal, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
+import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
+import { Popover, usePopover } from "@/app/ui/popover";
 import { splitCompetitors } from "@/lib/explore/types";
 import type { Business } from "@/lib/workspace/types";
-import { CARD, EmptyState, ErrorBanner, LABEL, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
+import { CARD, EmptyState, ErrorBanner, FOCUS, LABEL, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
+import { BusinessEditDialog, DIALOG, DIALOG_ERROR, useModalDialog } from "./business-edit-dialog";
+
+const MENU_ITEM = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-(color:--ink) hover:bg-(--ash-50) disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(color:--ink)";
+const DANGER_BUTTON = `inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#8a1c12] px-5 text-sm font-semibold text-(color:--paper) hover:bg-[#6f160e] disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`;
 
 function cleanDomain(value: string) {
   return value.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/.*$/, "");
@@ -42,7 +48,48 @@ function CompetitorGroup({ title, items }: { title: string; items: readonly Comp
   );
 }
 
-function BusinessCard({ business }: { business: Business }) {
+type CardActions = { onManage: () => void; onActivate: () => void; onDelete: () => void };
+// El último negocio no se puede borrar (el servidor responde 409 last_business).
+
+function BusinessActions({ business, active, busy, canDelete, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; actions: CardActions }) {
+  const t = useTranslations("Workspace.businesses");
+  const menu = usePopover({ menu: true });
+  const label = t("actionsLabel", { name: business.name });
+  const run = (action: () => void) => { menu.close(); action(); };
+  return (
+    <>
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={label} data-business-actions="" disabled={busy}
+        className={`${SECONDARY_BUTTON} w-11 px-0`}>
+        {busy ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <MoreHorizontal size={18} aria-hidden="true" />}
+      </button>
+      <Popover {...menu.popoverProps} role="menu" aria-label={label} placement="bottom-end" className="min-w-60 rounded-xl border border-(color:--line) bg-(--paper) p-1 shadow-[0_18px_40px_-20px_rgb(23_25_24/0.35)]">
+        <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => run(actions.onManage)}>
+          <Settings2 size={16} aria-hidden="true" />{t("manage")}
+        </button>
+        {active ? null : (
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => run(actions.onActivate)}>
+            <CircleCheck size={16} aria-hidden="true" />{t("makeActive")}
+          </button>
+        )}
+        {canDelete ? (
+          <button type="button" role="menuitem" className={`${MENU_ITEM} text-[#8a1c12] hover:bg-[#fff6f5]`} onClick={() => run(actions.onDelete)}>
+            <Trash2 size={16} aria-hidden="true" />{t("delete")}
+          </button>
+        ) : (
+          <div role="menuitem" aria-disabled="true" aria-describedby={`${menu.popoverProps.id}-last`} className="flex w-full cursor-not-allowed items-start gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-(color:--muted)">
+            <Trash2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span className="grid gap-0.5">
+              <span className="font-medium">{t("delete")}</span>
+              <span id={`${menu.popoverProps.id}-last`} className="text-xs">{t("deleteLastHint")}</span>
+            </span>
+          </div>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+function BusinessCard({ business, active, busy, canDelete, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; actions: CardActions }) {
   const t = useTranslations("Workspace.businesses");
   const titleId = `business-${business.id}`;
   const groups = splitCompetitors(business.competitors);
@@ -51,12 +98,18 @@ function BusinessCard({ business }: { business: Business }) {
       <div className="flex flex-wrap items-center gap-4">
         <Favicon domain={business.domain} size={48} />
         <div className="min-w-0 flex-1">
-          <h2 id={titleId} className="truncate text-lg font-semibold tracking-tight">{business.name}</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 id={titleId} className="truncate text-lg font-semibold tracking-tight">{business.name}</h2>
+            {active ? <span className="shrink-0 rounded-full bg-(--lime) px-2.5 py-0.5 text-[11px] font-semibold text-(color:--ink)">{t("activeChip")}</span> : null}
+          </div>
           {business.domain ? <p className="truncate text-sm text-(color:--muted)">{cleanDomain(business.domain)}</p> : null}
         </div>
-        <Link href={`/campanas?business=${encodeURIComponent(business.id)}`} className={SECONDARY_BUTTON}>
-          {t("viewCampaigns")}<ArrowRight size={16} aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/campanas?business=${encodeURIComponent(business.id)}`} className={SECONDARY_BUTTON}>
+            {t("viewCampaigns")}<ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <BusinessActions business={business} active={active} busy={busy} canDelete={canDelete} actions={actions} />
+        </div>
       </div>
       {business.summary ? <p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-(color:--ash-800)">{business.summary}</p> : null}
       <p className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-(color:--line) bg-(--ash-50) px-3 py-1 text-xs text-(color:--ash-700)">
@@ -109,27 +162,106 @@ function BusinessCard({ business }: { business: Business }) {
   );
 }
 
+/** Confirmación de "Eliminar": DELETE /api/businesses/<id>. */
+function DeleteBusinessDialog({ business, onClose, onDeleted }: { business: Business; onClose: () => void; onDeleted: (activeId: string) => void }) {
+  const t = useTranslations("Workspace.businesses");
+  const errorMessage = useErrorMessage();
+  const id = useId();
+  const dialogRef = useModalDialog(onClose);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    if (deleting) return;
+    setDeleting(true);
+    setError("");
+    const result = await requestJson<{ deletedId: string; activeId: string }>(`/api/businesses/${encodeURIComponent(business.id)}`, { method: "DELETE" });
+    setDeleting(false);
+    if (result.ok) onDeleted(result.data.activeId ?? "");
+    else setError(result.error === "last_business" ? t("errLastBusiness") : errorMessage(result.error, result.status, t("errDelete")));
+  }
+
+  return (
+    <dialog ref={dialogRef} aria-labelledby={`${id}-title`} aria-describedby={`${id}-text`} className={DIALOG} onCancel={(event) => { if (deleting) event.preventDefault(); }}>
+      <div className="grid grid-cols-1 gap-4 p-5 sm:p-6">
+        <h2 id={`${id}-title`} className="text-xl font-semibold tracking-tight wrap-anywhere">{t("deleteTitle", { name: business.name })}</h2>
+        <p id={`${id}-text`} className="text-sm leading-relaxed text-(color:--ash-800)">{t("deleteText")}</p>
+        {error ? <p role="alert" className={DIALOG_ERROR}>{error}</p> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={SECONDARY_BUTTON} disabled={deleting} autoFocus onClick={() => dialogRef.current?.close()}>{t("cancel")}</button>
+          <button type="button" className={DANGER_BUTTON} disabled={deleting} aria-busy={deleting || undefined} onClick={() => void confirm()}>
+            {deleting ? <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}{t("deleteConfirm")}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 export function BusinessesView() {
   const t = useTranslations("Workspace.businesses");
   const tSwitcher = useTranslations("BusinessSwitcher");
   const errorMessage = useErrorMessage();
   const router = useRouter();
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
+  const [activeId, setActiveId] = useState("");
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [activating, setActivating] = useState("");
+  const [editing, setEditing] = useState<Business | null>(null);
+  const [deleting, setDeleting] = useState<Business | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
+  const selfDispatch = useRef(false);
 
   const load = useCallback(async () => {
     setError("");
-    const result = await requestJson<{ businesses: Business[] }>("/api/businesses");
-    if (result.ok) setBusinesses(result.data.businesses ?? []);
-    else if (result.status === 401) router.replace("/");
+    const result = await requestJson<{ businesses: Business[]; activeId?: string }>("/api/businesses");
+    if (result.ok) {
+      setBusinesses(result.data.businesses ?? []);
+      setActiveId(result.data.activeId ?? "");
+    } else if (result.status === 401) router.replace("/");
     else setError(errorMessage(result.error, result.status, t("errLoad")));
   }, [errorMessage, router, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
-    return () => window.clearTimeout(timer);
+    // El selector del sidebar también cambia el activo: recargar salvo cuando el aviso salió de esta vista.
+    const onChange = () => { if (!selfDispatch.current) void load(); };
+    window.addEventListener(ACTIVE_BUSINESS_EVENT, onChange);
+    return () => { window.clearTimeout(timer); window.removeEventListener(ACTIVE_BUSINESS_EVENT, onChange); };
   }, [load]);
+
+  /** Avisa al sidebar (y a otras vistas) que la lista o el activo cambiaron. */
+  function notifyBusinesses() {
+    selfDispatch.current = true;
+    try { window.dispatchEvent(new Event(ACTIVE_BUSINESS_EVENT)); } finally { selfDispatch.current = false; }
+  }
+
+  async function activate(business: Business) {
+    if (activating) return;
+    setActivating(business.id);
+    setActionError("");
+    const result = await requestJson<{ activeId: string }>("/api/businesses/active", { method: "PATCH", body: JSON.stringify({ businessId: business.id }) });
+    setActivating("");
+    if (!result.ok) { setActionError(errorMessage(result.error, result.status, t("errActivate"))); return; }
+    setActiveId(result.data.activeId || business.id);
+    notifyBusinesses();
+  }
+
+  function saved(business: Business) {
+    setBusinesses((current) => current?.map((item) => (item.id === business.id ? business : item)) ?? current);
+    setEditing(null);
+    notifyBusinesses();
+  }
+
+  function deleted(business: Business, nextActiveId: string) {
+    setBusinesses((current) => current?.filter((item) => item.id !== business.id) ?? current);
+    setActiveId(nextActiveId);
+    setDeleting(null);
+    notifyBusinesses();
+    // La tarjeta ya no existe: el foco pasa a las acciones de la primera tarjeta que queda.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-business-actions]")?.focus());
+  }
 
   return (
     <section aria-labelledby="businesses-title">
@@ -139,15 +271,32 @@ export function BusinessesView() {
       </PageHeader>
       {exploreOpen && businesses?.length ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+      {actionError ? <ErrorBanner message={actionError} /> : null}
       {!businesses && !error ? <LoadingState label={t("loading")} /> : null}
       {businesses && businesses.length === 0 ? (
         <EmptyState Icon={Building2} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}
       {businesses?.length ? (
         <ul className="space-y-5">
-          {businesses.map((business) => <li key={business.id}><BusinessCard business={business} /></li>)}
+          {businesses.map((business) => (
+            <li key={business.id}>
+              <BusinessCard
+                business={business}
+                active={business.id === activeId}
+                busy={activating === business.id}
+                canDelete={businesses.length > 1}
+                actions={{
+                  onManage: () => { setActionError(""); setEditing(business); },
+                  onActivate: () => void activate(business),
+                  onDelete: () => { setActionError(""); setDeleting(business); },
+                }}
+              />
+            </li>
+          ))}
         </ul>
       ) : null}
+      {editing ? <BusinessEditDialog key={editing.id} business={editing} onClose={() => setEditing(null)} onSaved={saved} /> : null}
+      {deleting ? <DeleteBusinessDialog key={deleting.id} business={deleting} onClose={() => setDeleting(null)} onDeleted={(next) => deleted(deleting, next)} /> : null}
     </section>
   );
 }

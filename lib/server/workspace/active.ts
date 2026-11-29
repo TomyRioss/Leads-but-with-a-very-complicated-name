@@ -45,6 +45,14 @@ export async function setActiveBusiness(userId: string, businessId: string): Pro
   return true;
 }
 
+/** Activa el negocio más reciente del usuario (listBusinesses va por -created) o deja active_business vacío. Devuelve el nuevo id ("" si no hay). */
+export async function activateLatestBusiness(userId: string): Promise<string> {
+  // listBusinesses ya filtra por user: no hace falta re-chequear la propiedad.
+  const id = (await listBusinesses(userId))[0]?.id ?? "";
+  await pocketBaseFetch(userPath(userId), { method: "PATCH", body: JSON.stringify({ active_business: id }) });
+  return id;
+}
+
 /** Deja el negocio como activo solo si el usuario todavía no tiene uno válido. */
 export async function ensureActiveBusiness(userId: string, businessId: string): Promise<void> {
   if (await getActiveBusinessId(userId)) return;

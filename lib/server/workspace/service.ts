@@ -3,16 +3,18 @@ import { createHash } from "node:crypto";
 import type { AppUser } from "@/lib/server/auth";
 import type { ApiResult } from "@/lib/server/api-result";
 import type { Locale } from "@/lib/server/locale";
-import type { Proposal } from "@/lib/workspace/types";
+import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
+import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
 import { hasGmail } from "@/lib/server/google-connections";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { recordLeadContact } from "@/lib/server/lead-suite";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
-import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConnected, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
+import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
-import { appendCampaignBatch, getBusiness, getCampaign, getLeadEmail, getProposal, patchProposal } from "@/lib/server/workspace/repository";
+import { appendCampaignBatch, getBusiness, getCampaign, getLeadEmail, getProposal, listBusinesses, patchProposal, updateBusiness } from "@/lib/server/workspace/repository";
 
 // Casos de uso de "Mis campañas / Mis propuestas" que coordinan otros módulos (búsqueda, Gmail, WhatsApp).
 
@@ -35,6 +37,60 @@ export async function searchCampaignLeads(user: Pick<AppUser, "id">, campaignId:
   await appendCampaignBatch(campaign.id, batchId);
   const created = Array.isArray(result.body.leads) ? result.body.leads.length : 0;
   return { status: 200, body: { batchId, created, credits: result.body.credits }, refreshSession: true };
+}
+
+// ---------- Administrar negocios ----------
+
+// Mismos topes que toBusiness/businessRecord (mapping.ts).
+const BUSINESS_EDIT = { name: 200, domain: 255, summary: 2000, location: 200, headline: 300, items: 20, item: 300 } as const;
+export type BusinessEdit = { name: string; domain: string; summary: string; location: string; headline: string; value_props: string[]; buyer_searches: string[] };
+
+/** Body de PATCH /api/businesses/<id> → campos persistibles; null si no es objeto, un tipo no coincide o el nombre queda vacío. Faltante = "" / []. */
+export function parseBusinessEdit(raw: unknown): BusinessEdit | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const body = raw as Record<string, unknown>;
+  const text = (key: keyof typeof BUSINESS_EDIT): string | null => {
+    const value = body[key] ?? "";
+    return typeof value === "string" ? value.trim().slice(0, BUSINESS_EDIT[key]).trim() : null;
+  };
+  const list = (key: string): string[] | null => {
+    const value = body[key] ?? [];
+    if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return null;
+    return (value as string[]).map((item) => item.trim().slice(0, BUSINESS_EDIT.item).trim()).filter(Boolean).slice(0, BUSINESS_EDIT.items);
+  };
+  const [name, domain, summary, location, headline] = (["name", "domain", "summary", "location", "headline"] as const).map(text);
+  const valueProps = list("valueProps");
+  const buyerSearches = list("buyerSearches");
+  if (!name || domain === null || summary === null || location === null || headline === null || !valueProps || !buyerSearches) return null;
+  return { name, domain, summary, location, headline, value_props: valueProps, buyer_searches: buyerSearches };
+}
+
+/** Edita la ficha de un negocio propio. Solo los 7 campos de parseBusinessEdit llegan a PocketBase. */
+export async function editBusiness(userId: string, id: string, rawBody: unknown): Promise<Outcome<Business>> {
+  if (!isRecordId(id)) return fail(404, "not_found");
+  const patch = parseBusinessEdit(rawBody);
+  if (!patch) return fail(400, "invalid_request");
+  // updateBusiness verifica la propiedad antes del PATCH.
+  const business = await updateBusiness(userId, id, patch);
+  return business ? { ok: true, value: business } : fail(404, "not_found");
+}
+
+/**
+ * Elimina un negocio propio (PocketBase borra en cascada sus campañas, propuestas y conexión Google).
+ * Si era el activo (o el usuario no tenía uno válido), activa el más reciente que quede o deja active_business vacío.
+ */
+export async function deleteBusiness(userId: string, id: string): Promise<Outcome<{ deletedId: string; activeId: string }>> {
+  if (!isRecordId(id)) return fail(404, "not_found");
+  // El activo se lee antes de borrar: después ya no se puede distinguir "era este" de "no había".
+  const [business, activeBefore, owned] = await Promise.all([getBusiness(userId, id), getActiveBusinessId(userId), listBusinesses(userId)]);
+  if (!business) return fail(404, "not_found");
+  // El último no se borra: listBusinessesWithProfile lo recrearía desde el perfil comercial en el próximo GET.
+  if (owned.length <= 1) return fail(409, "last_business");
+  // Best-effort: si el worker no responde, el negocio se borra igual (sus callbacks se ignoran por negocio inexistente).
+  if (isWhatsAppConfigured()) await stopBusinessWhatsAppSession(business.id, userId).catch(() => undefined);
+  await pocketBaseFetch(`/api/collections/businesses/records/${encodeURIComponent(business.id)}`, { method: "DELETE" });
+  const activeId = activeBefore && activeBefore !== business.id ? activeBefore : await activateLatestBusiness(userId);
+  return { ok: true, value: { deletedId: business.id, activeId } };
 }
 
 export async function editProposal(userId: string, id: string, rawBody: unknown): Promise<Outcome<Proposal>> {

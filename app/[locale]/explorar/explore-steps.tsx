@@ -134,7 +134,7 @@ export function CompetitorsStep({ data }: { data: ExploreCompetitors }) {
   );
 }
 
-function CompetitorList({ items }: { items: readonly ExploreCompetitor[] }) {
+export function CompetitorList({ items }: { items: readonly ExploreCompetitor[] }) {
   return (
     <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
       {items.map((item) => (
@@ -151,7 +151,7 @@ function CompetitorList({ items }: { items: readonly ExploreCompetitor[] }) {
 }
 
 /** Subtítulo + tarjetas de un alcance; sin competidores no se muestra. */
-function CompetitorGroup({ title, items }: { title: string; items: readonly ExploreCompetitor[] }) {
+export function CompetitorGroup({ title, items }: { title: string; items: readonly ExploreCompetitor[] }) {
   if (!items.length) return null;
   return (
     <section aria-label={title} className="mt-4">
