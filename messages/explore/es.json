@@ -9,6 +9,7 @@
     },
     "loadError": "No pudimos cargar tu exploración.",
     "retry": "Reintentar",
+    "continue": "Continuar",
     "stepsAria": "Pasos de la exploración",
     "steps": {
       "research": "Investigar tu empresa",

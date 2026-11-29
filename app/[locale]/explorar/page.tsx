@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
+import { isDevEnvironment } from "@/lib/env-features";
 import { ExploreShell } from "./explore-shell";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
@@ -12,5 +13,5 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 export default async function ExplorePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  return <ExploreShell />;
+  return <ExploreShell manualAdvance={isDevEnvironment()} />;
 }

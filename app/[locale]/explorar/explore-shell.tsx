@@ -77,7 +77,8 @@ function topCampaign(campaigns: ExploreCampaign[] | null) {
   return campaigns?.reduce<ExploreCampaign | null>((best, item) => (!best || item.fit > best.fit ? item : best), null) ?? null;
 }
 
-export function ExploreShell() {
+// manualAdvance (solo ENVIROMENT=dev): desde el paso 2, cada paso espera el botón "Continuar".
+export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolean }) {
   const t = useTranslations("Explore");
   const locale = useLocale();
   const [run, setRun] = useState<ExploreRun | null>(null);
@@ -200,11 +201,19 @@ export function ExploreShell() {
   // Avanza solo: corre el primer paso sin datos, salvo que esté corriendo o haya fallado.
   const pending = run ? nextStep(run) : null;
   const pendingFailed = pending ? Boolean(errors[pending]) : false;
+  const [released, setReleased] = useState<ExploreStep | null>(null);
+  const awaitingContinue = manualAdvance && pending !== null && pending !== "research" && pending !== released;
   useEffect(() => {
-    if (load !== "ready" || !run || !pending || pendingFailed || running || inFlight.current) return;
+    if (load !== "ready" || !run || !pending || pendingFailed || running || inFlight.current || awaitingContinue) return;
     const campaignId = pending === "leads" ? selectedCampaignId : run.campaignId;
     void runStep(pending, campaignId);
-  }, [load, run, pending, pendingFailed, running, runStep, selectedCampaignId]);
+  }, [load, run, pending, pendingFailed, running, runStep, selectedCampaignId, awaitingContinue]);
+
+  function onContinue() {
+    clearTimeout(holdTimer.current);
+    holding.current = false;
+    setReleased(pending);
+  }
 
   const linked = Boolean(run?.linked);
   useEffect(() => {
@@ -220,6 +229,7 @@ export function ExploreShell() {
     setRun((prev) => (prev ? { ...prev, product, ...(reset ? { competitors: null, campaigns: null, leads: null, proposals: null, campaignId: "" } : {}) } : prev));
     if (!reset) return;
     setErrors({});
+    setReleased(null);
     setPickedCampaign("");
     setView("competitors");
   }
@@ -335,6 +345,11 @@ export function ExploreShell() {
       <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-[1560px]">
           <h1 className="sr-only">{t(`titles.${view}`)}</h1>
+          {awaitingContinue && !running && !pendingFailed ? (
+            <div className="mb-4 flex justify-end">
+              <button type="button" onClick={onContinue} className="inline-flex min-h-10 items-center rounded-lg bg-(--lime) px-4 text-sm font-semibold hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t("continue")}</button>
+            </div>
+          ) : null}
           <div>
             {viewStatus === "error" ? (
               <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-(color:--line) bg-(--paper) p-6 sm:flex-row sm:items-center sm:justify-between">

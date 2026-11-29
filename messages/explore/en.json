@@ -9,6 +9,7 @@
     },
     "loadError": "We couldn't load your exploration.",
     "retry": "Retry",
+    "continue": "Continue",
     "stepsAria": "Exploration steps",
     "steps": {
       "research": "Research your company",
