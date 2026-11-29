@@ -42,3 +42,24 @@ for (const screen of screens) {
     });
   }
 }
+
+// Escritorio bajo: login y registro entran sin scroll vertical y el panel oscuro conserva su margen inferior.
+for (const screen of screens.slice(0, 2)) {
+  test(`${screen.name} sin scroll vertical a 1280x720`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await mockApis(page, false);
+    await page.goto(screen.path);
+    await expect(page.locator("main h1").first()).toHaveText(screen.heading);
+    const m = await page.evaluate(() => {
+      const workspace = document.querySelector(".auth-workspace")!;
+      return {
+        page: document.documentElement.scrollHeight - window.innerHeight,
+        panel: workspace.scrollHeight - workspace.clientHeight,
+        asideGap: window.innerHeight - document.querySelector(".auth-aside")!.getBoundingClientRect().bottom,
+      };
+    });
+    expect(m.page).toBeLessThanOrEqual(0);
+    expect(m.panel).toBeLessThanOrEqual(0);
+    expect(m.asideGap).toBeGreaterThanOrEqual(12);
+  });
+}

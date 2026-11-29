@@ -28,11 +28,31 @@
 
 @media (min-width: 901px) {
   /* Exactly the viewport minus the campaign strip: the page never scrolls; a tall form (registro) scrolls inside its panel. */
-  .auth-bare { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: calc(100vh - var(--campaign-banner-h, 0px)); height: calc(100dvh - var(--campaign-banner-h, 0px)); min-height: 0; padding: 12px; gap: 12px; }
+  /* Fixed to the viewport (under the campaign strip): the page itself can never scroll and the aside always keeps its 12px bottom margin. */
+  .auth-bare { position: fixed; inset: var(--campaign-banner-h, 0px) 0 0 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; padding: 12px; gap: 12px; }
   .auth-aside { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 0; padding: 36px 40px 44px; border-radius: 20px; }
   .auth-aside-copy { display: block; max-width: 520px; }
   .auth-aside-eyebrow { margin: 0 0 14px; color: var(--lime); font-size: 14px; font-weight: 650; }
   .auth-aside-title { margin: 0; color: var(--paper); font-size: clamp(34px, 3.6vw, 52px); font-weight: 650; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
   .auth-aside-text { max-width: 440px; margin: 18px 0 0; color: var(--ash-300); font-size: 16px; line-height: 1.55; }
   .auth-bare .auth-workspace { min-height: 0; padding: 24px; overflow-y: auto; }
+}
+
+/* Short desktop windows: tighter spacing so login and registro fit without scrolling. */
+@media (min-width: 901px) and (max-height: 940px) {
+  .auth-bare .auth-workspace { padding-block: 12px; }
+  .auth-bare .auth-panel h1 { font-size: 26px; }
+  .auth-bare .google-auth-button { margin-top: 14px; }
+  .auth-bare .auth-divider { margin-top: 10px; }
+  .auth-bare .auth-fields { gap: 10px; margin-top: 14px; }
+  .auth-bare .auth-switch { margin-top: 8px; }
+}
+@media (min-width: 901px) and (max-height: 800px) {
+  .auth-bare .auth-workspace { padding-block: 8px; }
+  .auth-bare .auth-intro { margin-top: 6px; }
+  .auth-bare .auth-fields { gap: 8px; }
+  .auth-bare .auth-fields .field { gap: 4px; }
+  .auth-bare .auth-fields input, .auth-bare .auth-fields .PhoneInput, .auth-bare .google-auth-button, .auth-bare .auth-submit { height: 40px; min-height: 40px; }
+  .auth-bare .auth-fields .PhoneInputInput { height: 38px; min-height: 0; }
+  .auth-bare .password-requirements { grid-auto-flow: column; justify-content: start; column-gap: 16px; }
 }
