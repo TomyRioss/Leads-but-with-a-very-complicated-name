@@ -29,10 +29,12 @@
 - Todas las terminales y agentes trabajan bajo ese mismo worktree. No edites desde el worktree principal.
 - Cierre de tarea: cuando la tarea pasa la verificación ("Verificación de cada funcionalidad nueva"):
   1. Commit en `dev` solo con los archivos de la tarea (+ `docs/FEATURE-MAP.md`, `e2e/`).
-  2. Desde el worktree principal: `git merge --ff-only dev`.
-  3. `git push origin main dev`.
+  2. `git push origin dev`.
+  Una tarea commiteada y pusheada en `dev` está terminada.
+- Deploy a producción (`main`): solo por orden explícita del usuario en ese mensaje ("deployá", "pasá a main"). Nunca mergear ni pushear `main` por iniciativa propia ni como cierre de tarea. Con la orden:
+  1. Desde el worktree principal: `git merge --ff-only dev`.
+  2. `git push origin main`.
   Si el fast-forward falla: `git -C ../<proyecto>-dev merge main`, volver a verificar y repetir. Sin force ni reset.
-  Una tarea que no está en main no está terminada.
 
 ### Testing e2e con Playwright
 
