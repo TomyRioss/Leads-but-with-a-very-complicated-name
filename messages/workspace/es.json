@@ -54,6 +54,7 @@
       "emptyFilteredText": "Probá con otro negocio o quitá el filtro.",
       "emptyCta": "Explorar un negocio",
       "leadCount": "{count, plural, =0 {Sin leads} one {# lead} other {# leads}}",
+      "proposalCount": "{count, plural, =0 {Sin propuestas} one {# propuesta} other {# propuestas}}",
       "leadsTitle": "Leads de {campaign}",
       "loadingLeads": "Cargando leads…",
       "errLeads": "No pudimos cargar los leads de esta campaña.",

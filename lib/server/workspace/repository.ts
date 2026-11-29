@@ -13,6 +13,7 @@ import {
   type BusinessRow,
   type CampaignRow,
   type ProposalRow,
+  type ProposalCounts,
 } from "@/lib/server/workspace/mapping";
 
 // Adaptador PocketBase de businesses / sales_campaigns / proposals. Colecciones solo superuser:
@@ -92,13 +93,39 @@ async function batchResultCounts(userId: string, batchIds: string[]): Promise<Ma
   return counts;
 }
 
-export async function listCampaigns(userId: string, businessId?: string): Promise<SalesCampaign[]> {
-  const filter = own(userId, businessId ? `business = ${quote(businessId)}` : "");
-  const list = await pocketBaseFetch<List<CampaignRow>>(listPath("sales_campaigns", { filter, sort: "-fit,-created", perPage: String(WORKSPACE_LIMITS.campaigns) }));
-  const counts = await batchResultCounts(userId, list.items.flatMap(campaignBatchIds));
-  return list.items.map((row) => toSalesCampaign(row, counts));
+const PROPOSAL_PAGE = 500; // perPage máx. de PocketBase
+const PROPOSAL_MAX_PAGES = 10;
+
+/**
+ * Propuestas por campaña del usuario, contadas en memoria (solo el campo campaign, sin N+1): la página 1 trae totalItems
+ * y las demás (hasta PROPOSAL_MAX_PAGES) van en paralelo. Más de 5000 propuestas: complete = false (conteo desconocido).
+ */
+async function proposalCounts(userId: string, businessId?: string): Promise<ProposalCounts> {
+  const page = (n: number) => pocketBaseFetch<List<{ campaign?: string }> & { totalItems?: number }>(listPath("proposals", {
+    filter: own(userId, businessId ? `business = ${quote(businessId)}` : ""), sort: "-created,id", fields: "campaign", perPage: String(PROPOSAL_PAGE), page: String(n), ...(n === 1 ? { skipTotal: "0" } : {}),
+  }));
+  const first = await page(1);
+  // Sin totalItems válido (-1 con skipTotal): se asume completo solo si la página 1 no se llenó.
+  const reported = Number(first.totalItems);
+  const total = Number.isFinite(reported) && reported >= 0 ? reported : first.items.length < PROPOSAL_PAGE ? first.items.length : Infinity;
+  const pages = Number.isFinite(total) ? Math.min(PROPOSAL_MAX_PAGES, Math.ceil(total / PROPOSAL_PAGE)) : 1;
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => page(index + 2)));
+  const rows = [first, ...rest].flatMap((list) => list.items);
+  const counts = new Map<string, number>();
+  for (const row of rows) if (row.campaign) counts.set(row.campaign, (counts.get(row.campaign) ?? 0) + 1);
+  return { counts, complete: rows.length >= total };
 }
 
+export async function listCampaigns(userId: string, businessId?: string): Promise<SalesCampaign[]> {
+  const filter = own(userId, businessId ? `business = ${quote(businessId)}` : "");
+  const proposalsPending = proposalCounts(userId, businessId);
+  proposalsPending.catch(() => undefined);
+  const list = await pocketBaseFetch<List<CampaignRow>>(listPath("sales_campaigns", { filter, sort: "-fit,-created", perPage: String(WORKSPACE_LIMITS.campaigns) }));
+  const [counts, proposals] = await Promise.all([batchResultCounts(userId, list.items.flatMap(campaignBatchIds)), proposalsPending]);
+  return list.items.map((row) => toSalesCampaign(row, counts, proposals));
+}
+
+// Solo server-side (leads, búsqueda): sin conteo de propuestas (proposalCount null).
 export async function getCampaign(userId: string, id: string): Promise<SalesCampaign | null> {
   const row = await findOwn<CampaignRow>("sales_campaigns", userId, id);
   if (!row) return null;

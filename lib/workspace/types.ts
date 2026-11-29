@@ -61,6 +61,7 @@ export type SalesCampaign = {
   keywords: string[]; // búsqueda en Google Maps
   batchIds: string[]; // lotes de leads (lead_batches) de esta campaña
   leadCount: number; // suma de result_count de sus lotes
+  proposalCount: number | null; // propuestas de la campaña (cualquier estado); null = sin contar (cuenta con muchas propuestas)
   created: string;
 };
 

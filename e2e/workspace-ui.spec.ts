@@ -11,8 +11,8 @@ const business = {
   created: "2026-11-20T10:00:00.000Z",
 };
 const campaigns = [
-  { id: "c1", businessId: "b1", name: "Cafeterías", icon: "utensils", fit: 92, pitch: "Menú **digital** con pedidos", pain: "Cartas de papel desactualizadas", criteria: ["Tiene Instagram", "Atiende en mesa"], examples: ["Cafés de especialidad"], keywords: ["cafetería"], batchIds: ["bt1"], leadCount: 2, created: "2026-11-20T10:00:00.000Z" },
-  { id: "c2", businessId: "b1", name: "Ferreterías", icon: "wrench", fit: 71, pitch: "Catálogo con **stock**", pain: "Consultas repetidas por WhatsApp", criteria: ["Vende al público"], examples: [], keywords: ["ferretería"], batchIds: [], leadCount: 0, created: "2026-11-20T10:00:00.000Z" },
+  { id: "c1", businessId: "b1", name: "Cafeterías", icon: "utensils", fit: 92, pitch: "Menú **digital** con pedidos", pain: "Cartas de papel desactualizadas", criteria: ["Tiene Instagram", "Atiende en mesa"], examples: ["Cafés de especialidad"], keywords: ["cafetería"], batchIds: ["bt1"], leadCount: 2, proposalCount: 2, created: "2026-11-20T10:00:00.000Z" },
+  { id: "c2", businessId: "b1", name: "Ferreterías", icon: "wrench", fit: 71, pitch: "Catálogo con **stock**", pain: "Consultas repetidas por WhatsApp", criteria: ["Vende al público"], examples: [], keywords: ["ferretería"], batchIds: [], leadCount: 0, proposalCount: 0, created: "2026-11-20T10:00:00.000Z" },
 ];
 const lead = (id: string, name: string) => ({ id, batch: "bt1", name, maps_url: "", address: "Calle 1, Bogotá", review_count: "10", average_rating: "4.6", phone: "+57 300 000 0000", email: `${id}@example.com`, website: "", social_profiles: "", category: "Cafetería", source_reviews: [], source_context: {}, pain_points: "", enrichment: "", pain_points_detail: null, enrichment_detail: null, created_at: "", created: "", whatsapp: "573000000000" });
 const proposals = [

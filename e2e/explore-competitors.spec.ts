@@ -74,6 +74,23 @@ test("COMPETIDORES LOCALES E INTERNACIONALES: /explorar agrupa con subtítulos y
   await expect(international.getByText("Wix", { exact: true })).toBeVisible();
 });
 
+// ORQ-1-0192: el paso pide entre 10 y 16; con el máximo (8 + 8) la grilla no se desborda a 390 ni a 1440.
+const many = (scope: "local" | "international", count: number): Competitor[] =>
+  Array.from({ length: count }, (_, i) => ({ name: `${scope === "local" ? "Local" : "Global"} ${i + 1}`, domain: `${scope}${i + 1}.com`, scope }));
+
+for (const width of [390, 1440]) {
+  test(`COMPETIDORES 10 A 16: /explorar con 16 (8 + 8) muestra ambos grupos y "16 encontrados" a ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockExplore(page, fullRun([...many("local", 8), ...many("international", 8)]));
+    const block = await openCompetitorsStep(page);
+    await expect(block.getByText("16 encontrados", { exact: true })).toBeVisible();
+    await expect(block.getByRole("region", { name: "Locales", exact: true }).getByRole("listitem")).toHaveCount(8);
+    await expect(block.getByRole("region", { name: "Internacionales", exact: true }).getByRole("listitem")).toHaveCount(8);
+    await expect(block.getByText("Global 8", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
 test("COMPETIDORES LOCALES E INTERNACIONALES: /explorar sin locales no muestra el subtítulo Locales", async ({ page }) => {
   await mockExplore(page, fullRun(INTERNATIONAL));
   const block = await openCompetitorsStep(page);

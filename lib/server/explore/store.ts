@@ -4,7 +4,7 @@ import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { bodyLimit, businessRecord, campaignRecord, proposalRecord } from "@/lib/server/workspace/mapping";
 import { createBusinessForRun, createCampaign, createProposal, findBusinessIdForRun, listProposals, patchProposal } from "@/lib/server/workspace/repository";
 import { parseLeaseTime } from "@/lib/server/explore/dedupe";
-import { ensureActiveBusiness } from "@/lib/server/workspace/active";
+import { ensureActiveBusiness, setActiveBusiness } from "@/lib/server/workspace/active";
 
 // Adaptador PocketBase de landing_runs (flujo público /explorar). Colección solo superuser: reglas en null.
 const COLLECTION = "landing_runs";
@@ -306,8 +306,8 @@ async function claimOnce(token: string, userId: string, edits: ProposalEdits): P
   try {
     // Índice único en businesses.landing_run: un reintento reusa el negocio en vez de crear otro.
     const businessId = await createBusinessForRun(businessRecord(userId, record.id, record.product, record.competitors ?? null, record.campaigns ?? []));
-    // Best effort: el primer negocio de la cuenta queda activo; un fallo acá no corta el claim.
-    await ensureActiveBusiness(userId, businessId).catch(() => {});
+    // Best effort: el negocio de la corrida queda activo aunque la cuenta ya tuviera otro; un fallo acá no corta el claim.
+    await setActiveBusiness(userId, businessId).catch(() => {});
     const batch = leads.length ? await createRunBatch(record, leads, userId, claimedAt, (id) => { batchId = id; }) : null;
     await createRunWorkspace({ ...record, proposals }, leads, { userId, businessId, batchId, leadIds: batch?.leadIds ?? new Map() });
     return "claimed";

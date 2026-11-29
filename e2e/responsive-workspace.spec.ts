@@ -18,7 +18,7 @@ const businesses = Array.from({ length: 3 }, (_, index) => ({
 const campaigns = Array.from({ length: 5 }, (_, index) => ({
   id: `c${index + 1}`, businessId: "b1", name: index ? `Campaña ${index + 1} ferreterías` : "Cafeterías de especialidad y panaderías artesanales del conurbano bonaerense",
   icon: "utensils", fit: 90 - index * 8, pitch: "Menú **digital** con pedidos por WhatsApp", pain: "Cartas de papel desactualizadas", criteria: ["Tiene Instagram activo"],
-  examples: ["Cafés de especialidad"], keywords: ["cafetería de especialidad", "panadería artesanal", "rotisería con delivery"], batchIds: ["bt1"], leadCount: 1234, created: "2026-11-20T10:00:00.000Z",
+  examples: ["Cafés de especialidad"], keywords: ["cafetería de especialidad", "panadería artesanal", "rotisería con delivery"], batchIds: ["bt1"], leadCount: 1234, proposalCount: 10, created: "2026-11-20T10:00:00.000Z",
 }));
 const leads = Array.from({ length: 12 }, (_, index) => ({
   id: `l${index + 1}`, batch: "bt1", name: index ? `Café ${index + 1} de especialidad` : LONG, maps_url: "", address: "Avenida Presidente Figueroa Alcorta 3415, Palermo Chico, CABA",

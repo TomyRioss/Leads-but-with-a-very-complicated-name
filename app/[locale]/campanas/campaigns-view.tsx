@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, CircleCheck, Loader2, Megaphone, Search, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, Loader2, Megaphone, Search, Send, Users } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { CampaignsStep, LeadsStep } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
@@ -34,11 +34,27 @@ function toExploreLead(lead: Lead): ExploreLead {
 
 type LeadsState = { campaignId: string; leads: ExploreLead[] | null; error: string };
 
+// Preselección inicial: ?campaign= de la URL, luego la campaña con propuestas más reciente, luego la primera.
+function pickInitialCampaign(list: SalesCampaign[], urlId: string): string {
+  if (urlId && list.some((item) => item.id === urlId)) return urlId;
+  let best: SalesCampaign | null = null;
+  let bestTime = -Infinity;
+  for (const item of list) {
+    if (!item.proposalCount) continue; // 0 o null (sin contar)
+    const time = Date.parse(item.created);
+    const value = Number.isNaN(time) ? -Infinity : time;
+    if (!best || value > bestTime) { best = item; bestTime = value; }
+  }
+  return best?.id ?? list[0]?.id ?? "";
+}
+
 export function CampaignsView() {
   const t = useTranslations("Workspace.campaigns");
   const errorMessage = useErrorMessage();
   const router = useRouter();
-  const businessId = useSearchParams().get("business") ?? "";
+  const searchParams = useSearchParams();
+  const businessId = searchParams.get("business") ?? "";
+  const campaignParam = searchParams.get("campaign") ?? "";
   const [campaigns, setCampaigns] = useState<SalesCampaign[] | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [error, setError] = useState("");
@@ -63,8 +79,8 @@ export function CampaignsView() {
     if (!campaignsResult.ok) return setError(errorMessage(campaignsResult.error, campaignsResult.status, t("errLoad")));
     const list = campaignsResult.data.campaigns ?? [];
     setCampaigns(list);
-    setSelectedId((current) => (list.some((item) => item.id === current) ? current : list[0]?.id ?? ""));
-  }, [businessId, errorMessage, router, t]);
+    setSelectedId((current) => (list.some((item) => item.id === current) ? current : pickInitialCampaign(list, campaignParam)));
+  }, [businessId, campaignParam, errorMessage, router, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -148,6 +164,7 @@ export function CampaignsView() {
                 <span className="mt-auto block pt-4">
                   <span className="flex flex-wrap items-center gap-2 border-t border-(color:--ash-150) pt-3 text-xs text-(color:--ash-700)">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-(color:--ink)"><Users size={14} aria-hidden="true" />{t("leadCount", { count: item.leadCount })}</span>
+                    {item.proposalCount !== null ? <span className="inline-flex items-center gap-1.5 font-semibold text-(color:--ink)"><Send size={14} aria-hidden="true" />{t("proposalCount", { count: item.proposalCount })}</span> : null}
                     {business ? <span className="min-w-0 truncate">· {business}</span> : null}
                   </span>
                 </span>
@@ -163,9 +180,12 @@ export function CampaignsView() {
                   {selected.keywords.length ? <p className="mt-0.5 text-xs text-(color:--muted)">{t("keywords", { keywords: selected.keywords.join(", ") })}</p> : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Link href={`/propuestas?campaign=${encodeURIComponent(selected.id)}`} className={SECONDARY_BUTTON}>
-                    {t("viewProposals")}<ArrowRight size={16} aria-hidden="true" />
-                  </Link>
+                  {/* null = sin contar (cuenta con muchas propuestas): se ofrece igual. */}
+                  {selected.proposalCount !== 0 ? (
+                    <Link href={`/propuestas?campaign=${encodeURIComponent(selected.id)}`} className={SECONDARY_BUTTON}>
+                      {t("viewProposals")}<ArrowRight size={16} aria-hidden="true" />
+                    </Link>
+                  ) : null}
                   <button type="button" className={PRIMARY_BUTTON} disabled={searching} aria-busy={searching} onClick={() => void searchMore(selected)}>
                     {searching
                       ? <><Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("searching")}</>

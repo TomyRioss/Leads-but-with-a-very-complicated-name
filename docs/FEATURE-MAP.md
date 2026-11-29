@@ -13,12 +13,12 @@ DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") >
 EXPLORAR NEGOCIO DESDE LA APP | "/negocios" (estado vacío o botón "Explorar un negocio"), "/campanas" y "/propuestas" (estado vacío) > Mismo recuadro de la landing > POST "/api/explore/start" con sesión (corrida ligada a la cuenta; cupo diario por cuenta, sin mostrar el límite; error "Ya has analizado muchos negocios…") > "/explorar" > al terminar, POST "/api/explore/claim" > "Enviar" > "/propuestas"
 VENDO SERVICIOS | "/" > Hero > Link "Vendo servicios" > Popup 3 preguntas > "Generar mis campañas"
 AVANCE MANUAL EN /explorar (SOLO ENVIROMENT=dev) | "/explorar" > paso 1 corre solo > pasos 2, 3 y 5 esperan botón "Continuar" (el 4 espera "Buscar clientes para …")
-EXPLORAR 5 PASOS | "/explorar" > Investigar > Competidores (locales e internacionales, con subtítulo por grupo; "Regenerar" a la izquierda de "Continuar", solo dev: recalcula sin caché) > Campañas > elegir campaña + "Buscar clientes para …" > 50 clientes (Apify) > 10 propuestas WhatsApp/Gmail (POST "/api/explore/[step]", stream NDJSON: ficha en vivo; ficha terminada 5 s antes de avanzar). Sin clientes con WhatsApp/email: aviso y volver a elegir campaña
+EXPLORAR 5 PASOS | "/explorar" > Investigar > Competidores (10 a 16, locales e internacionales, con subtítulo por grupo; "Regenerar" a la izquierda de "Continuar", solo dev: recalcula sin caché) > Campañas > elegir campaña + "Buscar clientes para …" > 50 clientes (Apify) > 10 propuestas WhatsApp/Gmail (POST "/api/explore/[step]", stream NDJSON: ficha en vivo; ficha terminada 5 s antes de avanzar). Sin clientes con WhatsApp/email: aviso y volver a elegir campaña
 EXPLORAR SIN CORRIDA | "/explorar" sin cookie > Estado vacío > "Empezar desde el inicio"
 CORREGIR DATOS DEL PASO 1 | "/explorar" > Barra lateral > Paso 1 > "¿Los datos están mal?" > Descripción / Ubicación > "Guardar" (PATCH "/api/explore") > Regenera pasos 2-5 (máx. 3 cambios / 10 min por IP)
 ENVIAR PROPUESTA BLOQUEADO | "/explorar" > Paso 5 > editar texto (opcional) > "Enviar" ("Preparando tus propuestas…") > POST "/api/explore/claim" con las ediciones > con sesión: "/propuestas"; sin sesión: ediciones guardadas (PATCH "/api/explore" {edits}) + Popup "Crea tu cuenta para enviar" (con aviso "Probá 7 días gratis con el Plan Free"); otro fallo: mensaje de error
 PRUEBA 7 DÍAS PLAN FREE | Cuentas creadas desde 2026-11-26 (lib/trial.ts): 7 días sin plan; vencida > páginas privadas redirigen a "/pricing" con aviso; APIs privadas 401 (salvo auth, subscriptions, mercadopago)
-PASAR LEADS DE EXPLORAR A LA CUENTA | Registro / Login con email / Google con cookie "leadta_explore" (o corrida ligada al terminar en "/explorar") > Lote nuevo en "/lead-suite?tab=leads&view=lotes" + negocio, campañas y propuestas con las ediciones. Corrida sin terminar: queda ligada a la cuenta y se completa al terminar
+PASAR LEADS DE EXPLORAR A LA CUENTA | Registro / Login con email / Google con cookie "leadta_explore" (o corrida ligada al terminar en "/explorar") > Lote nuevo en "/lead-suite?tab=leads&view=lotes" + negocio (el negocio de la corrida queda activo), campañas y propuestas con las ediciones. Corrida sin terminar: queda ligada a la cuenta y se completa al terminar
 VER PLANES Y PRECIOS | "/pricing"
 CAMBIAR MONEDA DE PRECIOS | "/pricing" > Cards de planes: ARS principal + "aprox. USD" secundario (sin toggle)
 SUSCRIBIRSE A PLAN | "/pricing" > Botón "Suscribirme" > POST "/api/subscriptions"
@@ -49,10 +49,10 @@ IR AL ONBOARDING DESPUÉS DE /explorar | "/explorar" > "Crear cuenta Gratis" > m
 CAMBIAR NEGOCIO ACTIVO | Sidebar > Label "Negocio activo" (oculto con sidebar colapsado) > Selector de negocio > Elegir negocio > PATCH "/api/businesses/active" (Leadtita y análisis usan el negocio activo)
 NEGOCIO DESDE PERFIL COMERCIAL | Sidebar > Selector de negocio (GET "/api/businesses") > Cuenta sin negocios con perfil comercial > Se crea el negocio desde el perfil y queda activo (una vez)
 VER CAMPAÑAS DE UN NEGOCIO | "/negocios" > Botón "Ver campañas" > "/campanas?business=<id>" (chip "Quitar filtro")
-VER MIS CAMPAÑAS | Sidebar > "Mis campañas" ("/campanas") > GET "/api/sales-campaigns"
+VER MIS CAMPAÑAS | Sidebar > "Mis campañas" ("/campanas") > GET "/api/sales-campaigns" > Tarjetas con "N leads" y "N propuestas" / "Sin propuestas"; abre la campaña de "?campaign=<id>" o, si no, la más reciente con propuestas
 VER LEADS DE UNA CAMPAÑA | "/campanas" > Tarjeta de campaña > GET "/api/sales-campaigns/<id>/leads"
 BUSCAR MÁS LEADS DE UNA CAMPAÑA | "/campanas" > Botón "Buscar más leads" > POST "/api/sales-campaigns/<id>/search"
-VER MIS PROPUESTAS | Sidebar > "Mis propuestas" ("/propuestas") o "/campanas" > "Ver propuestas" ("/propuestas?campaign=<id>") > GET "/api/proposals"
+VER MIS PROPUESTAS | Sidebar > "Mis propuestas" ("/propuestas") o "/campanas" > "Ver propuestas" (solo si la campaña tiene propuestas; "/propuestas?campaign=<id>") > GET "/api/proposals"
 EDITAR PROPUESTA | "/propuestas" > Asunto / Mensaje > Botón "Guardar" > PATCH "/api/proposals/<id>" (enviadas: solo lectura)
 ENVIAR PROPUESTA | "/propuestas" > Botón "Enviar" > POST "/api/proposals/<id>/send" (sin WhatsApp/Gmail > link "Ir a Integraciones")
 EXPORTAR LEADS CSV/XLSX | "/lead-suite?tab=leads" > "Exportar CSV" / "Exportar Excel" > "Todos": GET "/api/export/{csv,xlsx}?status=&q=" (todos los leads de la cuenta con búsqueda y filtro, tope 5000 filas) · Lote abierto: "?batchId=<id>"

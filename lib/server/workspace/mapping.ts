@@ -209,7 +209,10 @@ export function parseOnboardingStep(step: unknown, data: unknown, now = new Date
 
 export const campaignBatchIds = (row: Pick<CampaignRow, "batches">) => (Array.isArray(row.batches) ? row.batches.filter(isRecordId) : []);
 
-export function toSalesCampaign(row: CampaignRow, resultCounts: ReadonlyMap<string, number>): SalesCampaign {
+/** Conteo de propuestas por campaña; `complete` = se leyeron todas las propuestas del usuario (si no, una campaña sin conteo es desconocida). */
+export type ProposalCounts = { counts: ReadonlyMap<string, number>; complete: boolean };
+
+export function toSalesCampaign(row: CampaignRow, resultCounts: ReadonlyMap<string, number>, proposals?: ProposalCounts): SalesCampaign {
   const batchIds = campaignBatchIds(row);
   const icon = ICONS.has(row.icon as ExploreCampaign["icon"]) ? (row.icon as ExploreCampaign["icon"]) : "sparkles";
   return {
@@ -225,6 +228,7 @@ export function toSalesCampaign(row: CampaignRow, resultCounts: ReadonlyMap<stri
     keywords: strings(row.keywords, WORKSPACE_LIMITS.keywords, WORKSPACE_LIMITS.keyword),
     batchIds,
     leadCount: batchIds.reduce((sum, id) => sum + (resultCounts.get(id) ?? 0), 0),
+    proposalCount: proposals ? proposals.counts.get(row.id) ?? (proposals.complete ? 0 : null) : null,
     created: pbToIso(row.created),
   };
 }

@@ -29,7 +29,7 @@ export type ExploreCompetitors = {
   headline: string; // "No-code small business pages"
   valueProps: string[]; // 3
   buyerSearches: string[]; // 3 búsquedas típicas del comprador
-  competitors: ExploreCompetitor[]; // máx. 8: ~4 locales + ~4 internacionales
+  competitors: ExploreCompetitor[]; // 10–16 (máx. 16): 5–8 locales + 5–8 internacionales; menos si el mercado no tiene más
 };
 
 /**
