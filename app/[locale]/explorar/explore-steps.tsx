@@ -4,7 +4,7 @@ import { Fragment, useState, type ComponentType, type ReactNode } from "react";
 import { preconnect } from "react-dom";
 import { useTranslations } from "next-intl";
 import {
-  Briefcase, Building, Building2, Check, Gift, GraduationCap, Handshake, HeartPulse, Loader2, Lock, Mail, MapPin, MessagesSquare, Search,
+  ArrowRight, Briefcase, Building, Building2, Check, Gift, GraduationCap, Handshake, HeartPulse, Loader2, Lock, Mail, MapPin, MessagesSquare, Search,
   Send, ShoppingCart, Sparkles, Store, Utensils, Wrench, type LucideProps,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -257,9 +257,11 @@ type ProposalsStepProps = {
   onSend: () => void;
   sending: boolean;
   sendError: string;
+  /** Sesión del visitante: true sin banner de prueba y "Continuar"; false con banner y "Crear cuenta Gratis"; null mientras carga. */
+  signedIn: boolean | null;
 };
 
-export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending, sendError }: ProposalsStepProps) {
+export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending, sendError, signedIn }: ProposalsStepProps) {
   const t = useTranslations("Explore");
   const [activeId, setActiveId] = useState(proposals[0]?.leadId ?? "");
   const sendButton = `inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) disabled:cursor-wait disabled:opacity-70 ${FOCUS}`;
@@ -280,8 +282,8 @@ export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending
           {t("proposalsSummary", { whatsapp, gmail: proposals.length - whatsapp })}
         </li>
       </ul>
-      <div className="mb-4 grid gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className="flex flex-col gap-4 rounded-xl border border-(color:--line) bg-(--paper) p-5 @lg:flex-row @lg:items-center">
+      <div className={`mb-4 grid gap-3 ${signedIn === false ? "@4xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]" : ""}`}>
+        {signedIn === false ? <div className="flex flex-col gap-4 rounded-xl border border-(color:--line) bg-(--paper) p-5 @lg:flex-row @lg:items-center">
           <Gift size={26} aria-hidden="true" className="shrink-0 text-(color:--lime-dark)" />
           <div className="min-w-0 flex-1">
             <p className="text-base font-semibold tracking-tight">{t("trialOffer.title", { days: TRIAL_DAYS })}</p>
@@ -297,7 +299,7 @@ export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending
             </button>
             {sendError ? <p className="max-w-64 text-xs text-(color:--ash-800)">{sendError}</p> : null}
           </div>
-        </div>
+        </div> : null}
         <div className="rounded-xl border border-(color:--line) bg-(--paper) p-5">
           <p className={LABEL}>{t("trialOffer.next")}</p>
           <ol className="mt-3 flex flex-wrap gap-x-4 gap-y-3">
@@ -365,7 +367,9 @@ export function ProposalsStep({ proposals, leads, edits, onEdit, onSend, sending
           />
           <div className="mt-4 flex flex-col items-end gap-2">
             <button type="button" onClick={onSend} disabled={sending} aria-busy={sending || undefined} className={sendButton}>
-              {sending ? spinner : <Lock size={15} aria-hidden="true" />}{sending ? t("sending") : t("send")}
+              {signedIn
+                ? <>{sending ? spinner : null}{sending ? t("sending") : t("continue")}{sending ? null : <ArrowRight size={15} aria-hidden="true" />}</>
+                : <>{sending ? spinner : <Lock size={15} aria-hidden="true" />}{sending ? t("sending") : t("send")}</>}
             </button>
             {sendError ? <p role="alert" className="text-sm text-(color:--ink)">{sendError}</p> : null}
           </div>

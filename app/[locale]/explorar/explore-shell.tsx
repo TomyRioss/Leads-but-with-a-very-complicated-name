@@ -9,6 +9,7 @@ import { parsePartialJson } from "@/lib/explore/partial-json";
 import { CampaignsStep, CompetitorsStep, Favicon, LeadsStep, ProposalsStep, ResearchStep } from "./explore-steps";
 import { SignupDialog } from "./signup-dialog";
 import { ProductSummary } from "./product-edit";
+import { getSession } from "@/lib/client/session";
 
 const FIELD = {
   research: "product",
@@ -114,6 +115,13 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   // Paso 5: textos editados (id de lead → cuerpo) y estado del botón "Enviar".
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
+  // Sesión del visitante para el paso 5: null mientras carga (sin banner de prueba hasta saber que no hay sesión).
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getSession().then((result) => { if (alive) setSignedIn(Boolean(result.user)); }, () => { if (alive) setSignedIn(false); });
+    return () => { alive = false; };
+  }, []);
   const [sendError, setSendError] = useState("");
   const [partials, setPartials] = useState<Partial<Record<ExploreStep, LivePartial>>>({});
   const inFlight = useRef(false);
@@ -356,6 +364,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     onSend: () => void onSend(),
     sending,
     sendError,
+    signedIn,
   };
   const viewStatus = statusOf(view);
   const partial = viewStatus === "running" ? partials[view] : undefined;
