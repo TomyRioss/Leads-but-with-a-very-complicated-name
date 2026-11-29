@@ -6,7 +6,7 @@ import { HeaderCta } from "./header-cta";
 
 type Current = "home" | "blog" | "pricing" | "other";
 
-/** Header público compartido. Navbar: solo el link a planes (más idioma, tema y CTA). */
+/** Header público compartido. Navbar: links a planes y blog (más idioma, tema y CTA). */
 export async function LandingHeader({ current = "home" }: { current?: Current }) {
   const t = await getTranslations("Landing.nav");
   return (
@@ -15,6 +15,7 @@ export async function LandingHeader({ current = "home" }: { current?: Current })
         <BrandLogo />
         <ul className="lp-header-links">
           <li><Link href="/pricing" aria-current={current === "pricing" ? "page" : undefined}>{t("plans")}</Link></li>
+          <li><Link href="/blog" aria-current={current === "blog" ? "page" : undefined}>{t("blog")}</Link></li>
         </ul>
         <div className="lp-header-actions">
           <LanguageSwitcher />

@@ -1,7 +1,8 @@
 FEATURE | ROUTE
 --- | ---
 VER LANDING | "/"
-IR A PLANES DESDE LANDING | "/" > Header > Link "Precios" (en "/en": "Pricing"); navbar sin "Producto" ni "Blog"
+IR A PLANES DESDE LANDING | "/" > Header > Link "Precios" (en "/en": "Pricing"); navbar sin "Producto"
+IR A BLOG DESDE LANDING | "/" > Header > Link "Blog"
 IR A BLOG DESDE LANDING | "/" > Footer > "Blog"
 IR A LOGIN DESDE LANDING | "/" > Header > Botón "Ingresar"
 IR A REGISTRO DESDE LANDING | "/" > Header > Botón "Crear cuenta"

@@ -14,6 +14,7 @@
     "nav": {
       "aria": "Navegación principal",
       "plans": "Precios",
+      "blog": "Blog",
       "login": "Ingresar",
       "signup": "Crear cuenta"
     },

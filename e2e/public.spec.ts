@@ -23,7 +23,7 @@ test("IR A PLANES DESDE LANDING", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("banner");
   await expect(nav.getByRole("link", { name: "Producto" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Blog" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Blog" })).toHaveAttribute("href", /\/blog$/);
   await nav.getByRole("link", { name: "Precios" }).click();
   await expect(page).toHaveURL(/\/pricing$/);
   await page.goto("/en");
