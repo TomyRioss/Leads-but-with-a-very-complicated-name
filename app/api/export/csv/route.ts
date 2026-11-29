@@ -3,9 +3,9 @@ import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
-import { loadExportTable, toCsv } from "@/lib/server/export-rows";
+import { exportErrorResponse, resolveExport, toCsv } from "@/lib/server/export-rows";
 
-/** Same columns, auth and ownership check as /api/export/xlsx, as CSV. */
+/** Same columns, auth, filters and ownership check as /api/export/xlsx, as CSV. */
 export async function GET(request: Request) {
   const t = errorTranslator(request);
   await connection();
@@ -20,18 +20,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: uiError(t("pocketbaseNotConfigured"), t("generic")) }, { status: 503 });
   }
 
-  const batchId = new URL(request.url).searchParams.get("batchId");
-  if (!batchId || !/^[a-zA-Z0-9]{15}$/.test(batchId)) {
-    return NextResponse.json({ error: t("selectValidBatch") }, { status: 400 });
-  }
-
   try {
-    const table = await loadExportTable(request, session.user.id, batchId);
-    if (!table) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
-    return withRefreshedSession(new NextResponse(toCsv(table), {
+    const result = await resolveExport(request, session.user.id);
+    if ("error" in result) return exportErrorResponse(t, result.error);
+    return withRefreshedSession(new NextResponse(toCsv(result.table), {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="leadta-${batchId}.csv"`,
+        "Content-Disposition": `attachment; filename="${result.baseName}.csv"`,
         "Cache-Control": "private, no-store",
       },
     }), session.token);

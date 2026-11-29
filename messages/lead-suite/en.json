@@ -39,6 +39,12 @@
     "prevPage": "Previous page",
     "nextPage": "Next page",
     "pageOf": "Page {page} of {total}",
+    "viewLabel": "Leads view",
+    "viewAll": "All",
+    "viewBatches": "Batches",
+    "exportCsv": "Export CSV",
+    "exportXlsx": "Export Excel",
+    "backToBatches": "Back to batches",
     "hourLabel": "{hour}:00",
     "barLabel": "{label}: {count}",
     "channels": {

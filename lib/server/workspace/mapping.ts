@@ -1,6 +1,6 @@
 // Reglas puras de "Mis negocios / Mis campañas / Mis propuestas": registro PocketBase ↔ contrato, validación y límites.
 // Sin imports con costo en runtime: el selfcheck lo corre con node plano.
-import type { ExploreCampaign, ExploreCompetitors, ExploreProduct, ExploreProposal } from "@/lib/explore/types";
+import type { CompetitorScope, ExploreCampaign, ExploreCompetitor, ExploreCompetitors, ExploreProduct, ExploreProposal } from "@/lib/explore/types";
 import type { Business, BusinessMarket, ONBOARDING_STEPS, OnboardingStep, Proposal, ProposalChannel, ProposalStatus, SalesCampaign } from "@/lib/workspace/types";
 
 export const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
@@ -27,9 +27,15 @@ export const quote = (value: string) => JSON.stringify(value);
 const text = (value: unknown, max = 5000) => (typeof value === "string" ? value.slice(0, max) : "");
 const strings = (value: unknown, maxItems = 20, maxLength = 300) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map((item) => item.slice(0, maxLength)).slice(0, maxItems) : [];
-const competitorList = (value: unknown) =>
+/** `{ scope }` solo si es "local" o "international"; si no, sin la clave (filas viejas mapean igual que antes). */
+const scopeOf = (value: unknown): { scope?: CompetitorScope } => (value === "local" || value === "international" ? { scope: value } : {});
+const competitorList = (value: unknown): ExploreCompetitor[] =>
   Array.isArray(value)
-    ? value.flatMap((item) => (item && typeof item === "object" ? [{ name: text((item as { name?: unknown }).name, 200), domain: text((item as { domain?: unknown }).domain, 255) }] : [])).slice(0, 20)
+    ? value.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const record = item as { name?: unknown; domain?: unknown; scope?: unknown };
+        return [{ name: text(record.name, 200), domain: text(record.domain, 255), ...scopeOf(record.scope) }];
+      }).slice(0, 20)
     : [];
 
 /** "YYYY-MM-DD HH:MM:SS.sssZ" de PocketBase → ISO; "" si vacío o inválido. */
@@ -142,7 +148,7 @@ function parseCompetitor(item: unknown) {
   if (!isPlainObject(item)) return null;
   const name = requiredText(item.name, ONBOARDING_LIMITS.name);
   const domain = optionalText(item.domain, ONBOARDING_LIMITS.competitorDomain);
-  return name !== null && domain !== null ? { name, domain } : null;
+  return name !== null && domain !== null ? { name, domain, ...scopeOf(item.scope) } : null;
 }
 
 function parseMarket(item: unknown): BusinessMarket | null {

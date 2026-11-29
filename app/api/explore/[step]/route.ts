@@ -6,7 +6,7 @@ import { once, stepRateLimited } from "@/lib/server/explore/guard";
 import { getRunState, releaseLease, takeLease, updateRun } from "@/lib/server/explore/store";
 import { hasLiveLease } from "@/lib/server/explore/dedupe";
 import { runResearch } from "@/lib/server/explore/research";
-import { runCompetitors } from "@/lib/server/explore/competitors";
+import { canRegenerate, runCompetitors } from "@/lib/server/explore/competitors";
 import { runCampaigns } from "@/lib/server/explore/campaigns";
 import { NoLeadsError, runLeads } from "@/lib/server/explore/leads";
 import { runProposals } from "@/lib/server/explore/proposals";
@@ -33,11 +33,12 @@ const savedOutput = (run: ExploreRun, step: ExploreStep): unknown => run[OUTPUT_
  * Runs one step from the run's previous outputs, saves it and returns it. Idempotent: a filled step is returned as is.
  * While it runs the run holds a lease (running_step/running_since); a concurrent request waits for the saved result.
  */
-async function runStep(token: string, step: ExploreStep, campaignId: string, locale: ExploreLocale, live: Live): Promise<unknown> {
+async function runStep(token: string, step: ExploreStep, campaignId: string, locale: ExploreLocale, live: Live, regenerate = false): Promise<unknown> {
   const state = await getRunState(token);
   if (!state) throw new PrerequisiteError("not_found");
   const { id, run } = state;
-  const saved = savedOutput(run, step);
+  // Regenerar (solo dev): el paso 2 se recalcula aunque ya esté guardado.
+  const saved = regenerate && step === "competitors" ? null : savedOutput(run, step);
   if (saved) return saved;
   if (hasLiveLease(state.lease, step, Date.now())) return waitForStep(token, step);
 
@@ -53,7 +54,10 @@ async function runStep(token: string, step: ExploreStep, campaignId: string, loc
       break;
     case "competitors": {
       const product = need(run.product);
-      work = async () => ({ competitors: await runCompetitors(product, locale, live) });
+      // Regenerar vacía solo los pasos 3-5 de esta corrida (la del token); el negocio guardado no se toca.
+      work = async () => regenerate
+        ? { competitors: await runCompetitors(product, locale, live, { regenerate }), campaigns: null, leads: null, proposals: null, campaignId: "" }
+        : { competitors: await runCompetitors(product, locale, live) };
       break;
     }
     case "campaigns": {
@@ -104,7 +108,8 @@ async function waitForStep(token: string, step: ExploreStep): Promise<unknown> {
 }
 
 /**
- * POST /api/explore/{research|competitors|campaigns|leads|proposals} {campaignId?, locale?}: public, token cookie required.
+ * POST /api/explore/{research|competitors|campaigns|leads|proposals} {campaignId?, locale?, regenerate?}: public, token cookie required.
+ * regenerate (competitors, dev only) recomputes the step skipping the saved output and the AI cache.
  * Answers NDJSON so the card builds live: {"t":delta} raw model JSON text, {"reset":true} drop the text so far,
  * {"item":proposal} one finished proposal, then {"data":result} or {"error":code}.
  */
@@ -115,7 +120,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
   if (!token || token.length > 200) return fail("not_found", 404);
   if (stepRateLimited(request)) return fail("rate_limited", 429);
 
-  let body: { campaignId?: unknown; locale?: unknown } = {};
+  let body: { campaignId?: unknown; locale?: unknown; regenerate?: unknown } = {};
   try {
     body = await request.json();
   } catch {
@@ -124,6 +129,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
   const locale: ExploreLocale = body?.locale === "en" ? "en" : "es";
   const campaignId = typeof body?.campaignId === "string" ? body.campaignId.slice(0, 60) : "";
   if (step === "leads" && !campaignId) return fail("prerequisite", 400);
+  // Solo NODE_ENV=development; en producción se ignora.
+  const regenerate = step === "competitors" && canRegenerate(body?.regenerate);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -140,7 +147,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
       const live: Live = { text: (t) => send({ t }), reset: () => send({ reset: true }), item: (item) => send({ item }) };
       try {
         // A duplicate call while the step runs (same instance via once(), other instances via the lease) gets only the final result.
-        const data = await once(`${token}:${step}`, () => runStep(token, step as ExploreStep, campaignId, locale, live));
+        const data = await once(`${token}:${step}`, () => runStep(token, step as ExploreStep, campaignId, locale, live, regenerate));
         send({ data });
       } catch (error) {
         if (error instanceof PrerequisiteError) send({ error: error.message === "not_found" ? "not_found" : "prerequisite" });

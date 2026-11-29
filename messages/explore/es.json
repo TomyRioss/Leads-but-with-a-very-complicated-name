@@ -10,6 +10,7 @@
     "loadError": "No pudimos cargar tu exploración.",
     "retry": "Reintentar",
     "continue": "Continuar",
+    "regenerate": "Regenerar",
     "stepsAria": "Pasos de la exploración",
     "steps": {
       "research": "Investigar tu empresa",
@@ -61,6 +62,8 @@
     "buyerSearches": "Cómo buscan los compradores",
     "competitorsLabel": "Competidores",
     "competitorsFound": "{count, plural, one {# encontrado} other {# encontrados}}",
+    "competitorsLocal": "Locales",
+    "competitorsInternational": "Internacionales",
     "fitLabel": "afinidad con tu mercado",
     "pain": "Dolor",
     "criteria": "Criterios",

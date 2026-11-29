@@ -18,13 +18,34 @@ export type ExploreProduct = {
   country: string; // nombre de país compatible con resolveLocation, "" si no se sabe
 };
 
+/** Alcance de un competidor: mismo país/mercado del producto o de otros países / global. */
+export type CompetitorScope = "local" | "international";
+
+/** Competidor. `scope` opcional: los datos guardados antes del cambio no lo tienen. */
+export type ExploreCompetitor = { name: string; domain: string; scope?: CompetitorScope };
+
 /** Paso 2: competidores. */
 export type ExploreCompetitors = {
   headline: string; // "No-code small business pages"
   valueProps: string[]; // 3
   buyerSearches: string[]; // 3 búsquedas típicas del comprador
-  competitors: { name: string; domain: string }[]; // 4–8
+  competitors: ExploreCompetitor[]; // máx. 8: ~4 locales + ~4 internacionales
 };
+
+/**
+ * Agrupa competidores para la UI. `scoped`: al menos uno trae scope (si no, la UI no muestra subtítulos).
+ * Internacional = scope "international"; local = el resto (los viejos sin scope caen en local).
+ */
+export function splitCompetitors<T extends { scope?: CompetitorScope }>(list: readonly T[]): { scoped: boolean; local: T[]; international: T[] } {
+  const local: T[] = [];
+  const international: T[] = [];
+  let scoped = false;
+  for (const item of list) {
+    if (item.scope) scoped = true;
+    (item.scope === "international" ? international : local).push(item);
+  }
+  return { scoped, local, international };
+}
 
 /** Paso 3: campañas (rubros objetivo). Sin cantidad de empresas: solo afinidad. */
 export type ExploreCampaign = {

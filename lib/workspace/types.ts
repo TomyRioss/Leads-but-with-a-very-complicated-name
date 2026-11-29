@@ -1,6 +1,6 @@
 // Contrato de "Mis negocios / Mis campañas / Mis propuestas": lo que una corrida de /explorar deja en la cuenta.
 // Servidor (lib/server/workspace, app/api/{businesses,sales-campaigns,proposals}) y cliente (app/[locale]/{negocios,campanas,propuestas}) usan solo estos tipos.
-import type { ExploreCampaign } from "@/lib/explore/types";
+import type { ExploreCampaign, ExploreCompetitor } from "@/lib/explore/types";
 
 /** Un negocio del usuario: ficha del producto (paso 1) + mercado y competidores (paso 2). */
 export type Business = {
@@ -13,7 +13,7 @@ export type Business = {
   headline: string;
   valueProps: string[];
   buyerSearches: string[];
-  competitors: { name: string; domain: string }[];
+  competitors: ExploreCompetitor[];
   created: string; // ISO
   // Onboarding (migración 1795500000). Opcionales: negocios viejos o de /explorar no los tienen.
   markets?: BusinessMarket[]; // paso 2

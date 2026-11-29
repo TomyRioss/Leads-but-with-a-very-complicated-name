@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, Circle, CircleAlert, Loader2, RotateCcw, Search } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
-import { EXPLORE_STEPS, type ExploreCampaign, type ExploreCompetitors, type ExploreProduct, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
+import { EXPLORE_STEPS, type CompetitorScope, type ExploreCampaign, type ExploreCompetitors, type ExploreProduct, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
 import { parsePartialJson } from "@/lib/explore/partial-json";
 import { CampaignsStep, CompetitorsStep, Favicon, LeadsStep, ProposalsStep, ResearchStep } from "./explore-steps";
 import { SignupDialog } from "./signup-dialog";
@@ -53,7 +53,8 @@ function liveCompetitors(raw: Record<string, unknown>): ExploreCompetitors | nul
     competitors: (Array.isArray(raw.competitors) ? raw.competitors : []).map((item) => {
       const record = typeof item === "string" ? { domain: item } : item && typeof item === "object" ? item as Record<string, unknown> : {};
       const domain = /\.[a-z]{2,}$/i.test(text(record.domain)) ? text(record.domain) : "";
-      return { name: text(record.name) || domain.split(".")[0], domain };
+      const scope: { scope?: CompetitorScope } = record.scope === "local" || record.scope === "international" ? { scope: record.scope } : {};
+      return { name: text(record.name) || domain.split(".")[0], domain, ...scope };
     }).filter((item) => item.name),
   };
 }
@@ -156,7 +157,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   // Con leads ya buscados la campaña queda fija: es la de esos leads y propuestas.
   const selectedCampaignId = (run?.leads ? run.campaignId : "") || pickedCampaign || run?.campaignId || topCampaign(run?.campaigns ?? null)?.id || "";
 
-  const runStep = useCallback(async (step: ExploreStep, campaignId: string) => {
+  const runStep = useCallback(async (step: ExploreStep, campaignId: string, regenerate = false) => {
     inFlight.current = true;
     active.current = step;
     if (!holding.current) setView(step);
@@ -165,7 +166,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       const response = await fetch(`/api/explore/${step}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId: campaignId || undefined, locale }),
+        body: JSON.stringify({ campaignId: campaignId || undefined, locale, regenerate: regenerate || undefined }),
       });
       if (!response.ok || !response.body) throw new Error("step_failed");
       // NDJSON: {"t"} texto del modelo, {"reset"} descarta lo recibido, {"item"} propuesta lista, {"data"} o {"error"} al final.
@@ -241,6 +242,19 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     holding.current = false;
     setErrors((prev) => ({ ...prev, leads: undefined }));
     setCampaignConfirmed(true);
+  }
+
+  // Regenerar (solo dev): recalcula competidores sin caché y vacía los pasos 3-5 de esta corrida.
+  function onRegenerate() {
+    clearTimeout(holdTimer.current);
+    holding.current = false;
+    setRun((prev) => (prev ? { ...prev, campaigns: null, leads: null, proposals: null, campaignId: "" } : prev));
+    setErrors({});
+    setReleased(null);
+    setPickedCampaign("");
+    setCampaignConfirmed(false);
+    setEdits({});
+    void runStep("competitors", "", true);
   }
 
   function onContinue() {
@@ -350,6 +364,9 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const liveCompetitorsCard = view === "competitors" && record ? liveCompetitors(record) : null;
   const liveCampaignsCard = view === "campaigns" && record ? liveCampaigns(record) : null;
   const liveProposals = view === "proposals" && Array.isArray(partial) && partial.length ? partial : null;
+  const showContinue = awaitingContinue && !running && !pendingFailed;
+  // Regenerar: solo en desarrollo (NODE_ENV se fija en build; en producción el botón no existe).
+  const showRegenerate = process.env.NODE_ENV === "development" && view === "competitors" && Boolean(run.competitors) && !running;
   const liveCard = liveProductCard ? <ResearchStep product={liveProductCard} live />
     : liveCompetitorsCard ? <CompetitorsStep data={liveCompetitorsCard} />
     : liveCampaignsCard ? <CampaignsStep campaigns={liveCampaignsCard} selectedId="" onSelect={() => {}} />
@@ -410,9 +427,16 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       <main className="min-w-0 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
         <div className="mx-auto max-w-[1560px]">
           <h1 className="sr-only">{t(`titles.${view}`)}</h1>
-          {awaitingContinue && !running && !pendingFailed ? (
-            <div className="mb-4 flex justify-end">
-              <button type="button" onClick={onContinue} className="inline-flex min-h-10 items-center rounded-lg bg-(--lime) px-4 text-sm font-semibold hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t("continue")}</button>
+          {showContinue || showRegenerate ? (
+            <div className="mb-4 flex justify-end gap-2">
+              {showRegenerate ? (
+                <button type="button" onClick={onRegenerate} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-(color:--line) bg-(--paper) px-4 text-sm font-semibold text-(color:--ink) hover:bg-(--ash-50) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">
+                  <RotateCcw size={15} aria-hidden="true" />{t("regenerate")}
+                </button>
+              ) : null}
+              {showContinue ? (
+                <button type="button" onClick={onContinue} className="inline-flex min-h-10 items-center rounded-lg bg-(--lime) px-4 text-sm font-semibold hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t("continue")}</button>
+              ) : null}
             </div>
           ) : null}
           {view === "campaigns" && awaitingCampaign && !running && run.campaigns ? (

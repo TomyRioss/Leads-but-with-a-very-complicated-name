@@ -6,6 +6,7 @@ import { ArrowRight, Building2, Check, Compass, MapPin, Plus, Search } from "luc
 import { Link, useRouter } from "@/i18n/navigation";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
+import { splitCompetitors } from "@/lib/explore/types";
 import type { Business } from "@/lib/workspace/types";
 import { CARD, EmptyState, ErrorBanner, LABEL, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
 
@@ -13,9 +14,38 @@ function cleanDomain(value: string) {
   return value.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/.*$/, "");
 }
 
+type Competitor = Business["competitors"][number];
+
+function CompetitorList({ items }: { items: readonly Competitor[] }) {
+  return (
+    <ul className="mt-3 grid grid-cols-1 gap-3 @md:grid-cols-2 @4xl:grid-cols-4">
+      {items.map((item) => (
+        <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
+          <Favicon domain={item.domain} size={32} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{item.name}</p>
+            {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CompetitorGroup({ title, items }: { title: string; items: readonly Competitor[] }) {
+  if (!items.length) return null;
+  return (
+    <section aria-label={title} className="mt-4">
+      <h4 className="text-xs font-semibold text-(color:--ash-700)">{title}</h4>
+      <CompetitorList items={items} />
+    </section>
+  );
+}
+
 function BusinessCard({ business }: { business: Business }) {
   const t = useTranslations("Workspace.businesses");
   const titleId = `business-${business.id}`;
+  const groups = splitCompetitors(business.competitors);
   return (
     <article className={`${CARD} @container`} aria-labelledby={titleId}>
       <div className="flex flex-wrap items-center gap-4">
@@ -66,18 +96,13 @@ function BusinessCard({ business }: { business: Business }) {
           <h3 className={LABEL}>{t("competitors")}</h3>
           <span className="rounded-full bg-(--ash-150) px-2 py-0.5 text-[11px] font-semibold text-(color:--ash-700)">{t("competitorsCount", { count: business.competitors.length })}</span>
         </div>
-        {business.competitors.length ? (
-          <ul className="mt-3 grid grid-cols-1 gap-3 @md:grid-cols-2 @4xl:grid-cols-4">
-            {business.competitors.map((item) => (
-              <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
-                <Favicon domain={item.domain} size={32} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{item.name}</p>
-                  {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+        {groups.scoped ? (
+          <>
+            <CompetitorGroup title={t("competitorsLocal")} items={groups.local} />
+            <CompetitorGroup title={t("competitorsInternational")} items={groups.international} />
+          </>
+        ) : business.competitors.length ? (
+          <CompetitorList items={business.competitors} />
         ) : null}
       </div>
     </article>

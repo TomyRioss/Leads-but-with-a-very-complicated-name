@@ -8,7 +8,7 @@ const privateApis: [string, "GET" | "POST", string][] = [
   ["INSIGHTS DE LEAD SUITE", "GET", "/api/lead-suite/insights"],
   ["CONTACTOS DE LEAD SUITE", "GET", "/api/lead-suite/contacts"],
   ["PROGRAMAR MENSAJES", "GET", "/api/scheduled"],
-  ["VER HISTORIAL DE LOTES", "GET", "/api/history"],
+  ["VER LEADS POR LOTE", "GET", "/api/batches"],
   ["PANEL OWNER", "GET", "/api/owner/me"],
   ["ENVIAR FEEDBACK", "POST", "/api/feedback"],
   ["SERVIDOR MCP", "POST", "/api/mcp"],

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Responsive de las páginas con sesión (/negocios, /campanas, /propuestas, /historial) y del sidebar.
+// Responsive de las páginas con sesión (/negocios, /campanas, /propuestas, Lead Suite > Mis leads > Lotes) y del sidebar.
 // Sesión y API simuladas en el navegador: ningún request toca PocketBase (e2e corre contra producción).
 // Datos largos a propósito: nombres, dominios y mails sin cortes son los que rompen el layout.
 const LONG = "Distribuidora Integral de Insumos Gastronómicos y Ferreteros del Litoral Sociedad Anónima";
@@ -47,7 +47,6 @@ async function mockApi(page: Page, empty = false) {
   await page.route(/\/api\/sales-campaigns(\?|$)/, (route) => route.fulfill({ json: { campaigns: empty ? [] : campaigns } }));
   await page.route(/\/api\/sales-campaigns\/[^/]+\/leads/, (route) => route.fulfill({ json: { leads } }));
   await page.route(/\/api\/proposals(\?|$)/, (route) => route.fulfill({ json: { proposals: empty ? [] : proposals } }));
-  await page.route(/\/api\/history/, (route) => route.fulfill({ json: { leads: empty ? [] : leads, page: 1, totalItems: empty ? 0 : 1200, totalPages: empty ? 1 : 12 } }));
   await page.route(/\/api\/batches/, (route) => route.fulfill({ json: { batches: empty ? [] : batches, totalPages: 1 } }));
   await page.route(/\/api\/leads\?/, (route) => route.fulfill({ json: { leads } }));
 }
@@ -61,7 +60,7 @@ const PAGES = [
   { name: "MIS NEGOCIOS", path: "/negocios", ready: (page: Page) => page.getByRole("article", { name: LONG }) },
   { name: "MIS CAMPAÑAS", path: "/campanas", ready: (page: Page) => page.locator("#campaign-leads-title") },
   { name: "MIS PROPUESTAS", path: "/propuestas", ready: (page: Page) => page.getByLabel("Mensaje") },
-  { name: "HISTORIAL", path: "/historial", ready: (page: Page) => page.locator(".history-sheet") },
+  { name: "LEADS POR LOTE", path: "/lead-suite?tab=leads&view=lotes&batch=bt1", ready: (page: Page) => page.getByRole("radiogroup", { name: "Vista de leads" }) },
 ];
 
 for (const width of [360, 768, 1280]) {

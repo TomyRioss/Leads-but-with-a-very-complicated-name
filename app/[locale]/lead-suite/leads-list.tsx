@@ -2,16 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronLeft, ChevronRight, History, Search, UserRoundPlus } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
 import type { LeadContact, LeadContactStatus, LeadMatch } from "@/lib/lead-suite";
 import { BrandMark } from "@/app/brand-logo";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
+import { LeadSuiteBatches, useLeadsView, writeLeadsView, type LeadsView } from "./batches-view";
 
 type Filter = "" | LeadContactStatus;
 type LeadsPage = { items: LeadMatch[]; page: number; totalPages: number };
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; data: LeadsPage };
 
 const filters: Filter[] = ["", "not_contacted", "contacted", "replied", "meeting", "won", "lost"];
+const views: LeadsView[] = ["all", "lotes"];
+const exportLinkClass = "auth-secondary-button ls-button min-h-10! px-3! text-[13px]!";
 
 type HistoryState = { leadId: string; key: number; items?: LeadContact[]; error?: boolean };
 
@@ -54,7 +57,9 @@ function LeadHistory({ leadId, reloadKey, saved, onEdit, onChanged }: { leadId: 
 /** Todos los leads del usuario; "Cargar contacto" abre un formulario directo para ese lead. */
 export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; refreshKey: number }) {
   const t = useTranslations("leadSuite");
-  const [filter, setFilter] = useState<Filter>("not_contacted");
+  const view = useLeadsView();
+  const isAll = view === "all";
+  const [filter, setFilter] = useState<Filter>("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -73,6 +78,8 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   }, [query]);
 
   useEffect(() => {
+    // En Lotes no se pide la lista; al volver a Todos se recarga.
+    if (!isAll) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ page: String(page) });
     if (filter) params.set("status", filter);
@@ -88,9 +95,14 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
       }
     })();
     return () => controller.abort();
-  }, [filter, search, page, refreshKey]);
+  }, [isAll, filter, search, page, refreshKey]);
 
   const data = state.status === "ready" ? state.data : null;
+  // Export de Todos: mismo filtro y búsqueda (debounced) que la lista; sin parámetros = ruta pelada.
+  const exportParams = new URLSearchParams();
+  if (filter) exportParams.set("status", filter);
+  if (search) exportParams.set("q", search);
+  const exportQuery = exportParams.toString() ? `?${exportParams}` : "";
 
   // Actualiza la fila al instante; el refresco del dashboard la reordena o filtra después.
   function updateRow(lead: LeadMatch) {
@@ -102,6 +114,24 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   return (
     <section className="ls-card" aria-label={t("myLeads")}>
       <h2 className="ls-card-title">{t("myLeads")}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div role="radiogroup" aria-label={t("viewLabel")} className="filter-segments">
+          {views.map((option) => (
+            <label key={option} className={`filter-segment${view === option ? " is-selected" : ""}`}>
+              <input type="radio" name="ls-leads-view" value={option} checked={view === option} onChange={() => writeLeadsView(option)} />
+              <span>{option === "all" ? t("viewAll") : t("viewBatches")}</span>
+            </label>
+          ))}
+        </div>
+        {isAll && (
+          <div className="flex flex-wrap gap-2">
+            <a className={exportLinkClass} href={`/api/export/csv${exportQuery}`} download><Download size={15} aria-hidden />{t("exportCsv")}</a>
+            <a className={exportLinkClass} href={`/api/export/xlsx${exportQuery}`} download><Download size={15} aria-hidden />{t("exportXlsx")}</a>
+          </div>
+        )}
+      </div>
+
+      {!isAll ? <LeadSuiteBatches /> : <>
       <div className="ls-leads-toolbar">
         <label className="ls-leads-search">
           <Search size={15} aria-hidden />
@@ -175,6 +205,7 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
           <button type="button" className="auth-secondary-button ls-icon-button" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)} aria-label={t("nextPage")}><ChevronRight size={15} aria-hidden /></button>
         </nav>
       )}
+      </>}
       <ContactForm
         target={editing}
         onClose={() => { setEditing(null); returnFocus.current?.focus(); }}

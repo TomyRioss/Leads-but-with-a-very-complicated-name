@@ -36,6 +36,8 @@
       "buyerSearches": "What its buyers search",
       "competitors": "Competitors",
       "competitorsCount": "{count, plural, =0 {No competitors} one {# competitor} other {# competitors}}",
+      "competitorsLocal": "Local",
+      "competitorsInternational": "International",
       "viewCampaigns": "View campaigns"
     },
     "campaigns": {

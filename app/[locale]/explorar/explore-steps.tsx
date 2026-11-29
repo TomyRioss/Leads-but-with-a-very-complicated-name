@@ -14,7 +14,7 @@ import "@/app/[locale]/lead-suite/chat-panel.css";
 import { FREE_LIMITS } from "@/lib/plans";
 import { TRIAL_DAYS } from "@/lib/trial";
 import {
-  EXPLORE_LEAD_COUNT, type ExploreCampaign, type ExploreCompetitors, type ExploreLead, type ExploreProduct, type ExploreProposal,
+  EXPLORE_LEAD_COUNT, splitCompetitors, type ExploreCampaign, type ExploreCompetitor, type ExploreCompetitors, type ExploreLead, type ExploreProduct, type ExploreProposal,
 } from "@/lib/explore/types";
 
 const CARD = "rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-7";
@@ -94,6 +94,7 @@ export function ResearchStep({ product, live = false }: { product: ExploreProduc
 
 export function CompetitorsStep({ data }: { data: ExploreCompetitors }) {
   const t = useTranslations("Explore");
+  const groups = splitCompetitors(data.competitors);
   return (
     <section className={`${CARD} space-y-8`} aria-label={t("titles.competitors")}>
       <div>
@@ -122,18 +123,40 @@ export function CompetitorsStep({ data }: { data: ExploreCompetitors }) {
           <h2 className={LABEL}>{t("competitorsLabel")}</h2>
           <span className="rounded-full bg-(--ash-150) px-2 py-0.5 text-[11px] font-semibold text-(color:--ash-700)">{t("competitorsFound", { count: data.competitors.length })}</span>
         </div>
-        <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
-          {data.competitors.map((item) => (
-            <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
-              <Favicon domain={item.domain} size={32} />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{item.name}</p>
-                {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
-              </div>
-            </li>
-          ))}
-        </ul>
+        {groups.scoped ? (
+          <>
+            <CompetitorGroup title={t("competitorsLocal")} items={groups.local} />
+            <CompetitorGroup title={t("competitorsInternational")} items={groups.international} />
+          </>
+        ) : <CompetitorList items={data.competitors} />}
       </div>
+    </section>
+  );
+}
+
+function CompetitorList({ items }: { items: readonly ExploreCompetitor[] }) {
+  return (
+    <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
+      {items.map((item) => (
+        <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
+          <Favicon domain={item.domain} size={32} />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{item.name}</p>
+            {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Subtítulo + tarjetas de un alcance; sin competidores no se muestra. */
+function CompetitorGroup({ title, items }: { title: string; items: readonly ExploreCompetitor[] }) {
+  if (!items.length) return null;
+  return (
+    <section aria-label={title} className="mt-4">
+      <h3 className="text-xs font-semibold text-(color:--ash-700)">{title}</h3>
+      <CompetitorList items={items} />
     </section>
   );
 }

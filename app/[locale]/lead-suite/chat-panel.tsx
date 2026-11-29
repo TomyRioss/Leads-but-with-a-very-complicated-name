@@ -329,8 +329,8 @@ async function readAnalysisPayload<T>(response: Response, onProgress?: (event: A
   return payload;
 }
 
-/** Batch table for a batch id: people batches open in /personas, the rest in /historial. */
-const batchHref = (_kind: PendingKind, batchId: string) => `/historial?batch=${encodeURIComponent(batchId)}`;
+/** Batch table for a batch id: opens the batch in Lead Suite > Leads > Lotes. */
+const batchHref = (_kind: PendingKind, batchId: string) => `/lead-suite?tab=leads&view=lotes&batch=${encodeURIComponent(batchId)}`;
 /** WhatsAppContact expects an international number; a wa.me link carries the digits. */
 const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.phone || (lead.whatsapp.match(/(\d{8,15})/)?.[1] ? `+${lead.whatsapp.match(/(\d{8,15})/)![1]}` : "");
 const RESULT_KINDS: PendingKind[] = ["search_businesses", "search_people", "import_leads", "topup_batch"];
@@ -1418,7 +1418,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         discarded: summary.discarded ?? 0,
         unsaved: summary.unsaved ?? 0,
         refunded: summary.refunded ?? 0,
-        href: summary.batchId ? batchHref(kind, summary.batchId) : "/historial",
+        href: summary.batchId ? batchHref(kind, summary.batchId) : "/lead-suite?tab=leads&view=lotes",
       }), resultCard);
       if (kind === "send_email_batch" && summary.limitReached) appendAssistant(t("gmailDailyLimitReached"));
       onActivity?.();

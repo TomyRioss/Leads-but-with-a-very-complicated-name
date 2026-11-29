@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Building2, Check, ChevronDown, Headset, History, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, X } from "lucide-react";
+import { Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -16,7 +16,7 @@ import type { Business } from "@/lib/workspace/types";
 import { LEADTA_WHATSAPP } from "@/lib/plans";
 
 type AppSidebarProps = {
-  active: "history" | "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals";
+  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -142,10 +142,12 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
   }
   const active = list.businesses.find((item) => item.id === list.activeId) ?? list.businesses[0];
   return (
-    <div className="side-nav-business">
-      <button {...menu.triggerProps} type="button" aria-haspopup="menu" title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item border border-(color:--line) bg-(--paper)">
+    <div className="side-nav-business grid grid-cols-1 gap-1.5">
+      {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
+      <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--line) bg-(--paper)">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
-        <span className="min-w-0 flex-1 truncate"><span className="sr-only">{t("label")}: </span>{active.name}</span>
+        <span className="min-w-0 flex-1 truncate">{active.name}</span>
         <ChevronDown className="side-nav-account-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
       </button>
       <Popover {...menu.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu max-h-[60dvh] min-w-64 overflow-y-auto" aria-label={t("menuLabel")}>
@@ -320,10 +322,6 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
             {user && (
               <Popover {...account.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu" aria-label={user.email}>
-                <Link role="menuitem" className="side-nav-item" href="/historial" aria-current={active === "history" ? "page" : undefined} onClick={close}>
-                  <History className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{t("t_302027905c")}</span>
-                </Link>
                 <button type="button" role="menuitem" className="side-nav-item" aria-haspopup="dialog" aria-current={active === "integrations" ? "page" : undefined} onClick={() => { close(); setIntegrationsOpen(true); }}>
                   <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s("navIntegrations")}</span>

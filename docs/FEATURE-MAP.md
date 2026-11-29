@@ -13,7 +13,7 @@ DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") >
 EXPLORAR NEGOCIO DESDE LA APP | "/negocios" (estado vacío o botón "Explorar un negocio"), "/campanas" y "/propuestas" (estado vacío) > Mismo recuadro de la landing > POST "/api/explore/start" con sesión (corrida ligada a la cuenta; cupo diario por cuenta, sin mostrar el límite; error "Ya has analizado muchos negocios…") > "/explorar" > al terminar, POST "/api/explore/claim" > "Enviar" > "/propuestas"
 VENDO SERVICIOS | "/" > Hero > Link "Vendo servicios" > Popup 3 preguntas > "Generar mis campañas"
 AVANCE MANUAL EN /explorar (SOLO ENVIROMENT=dev) | "/explorar" > paso 1 corre solo > pasos 2, 3 y 5 esperan botón "Continuar" (el 4 espera "Buscar clientes para …")
-EXPLORAR 5 PASOS | "/explorar" > Investigar > Competidores > Campañas > elegir campaña + "Buscar clientes para …" > 50 clientes (Apify) > 10 propuestas WhatsApp/Gmail (POST "/api/explore/[step]", stream NDJSON: ficha en vivo; ficha terminada 5 s antes de avanzar). Sin clientes con WhatsApp/email: aviso y volver a elegir campaña
+EXPLORAR 5 PASOS | "/explorar" > Investigar > Competidores (locales e internacionales, con subtítulo por grupo; "Regenerar" a la izquierda de "Continuar", solo dev: recalcula sin caché) > Campañas > elegir campaña + "Buscar clientes para …" > 50 clientes (Apify) > 10 propuestas WhatsApp/Gmail (POST "/api/explore/[step]", stream NDJSON: ficha en vivo; ficha terminada 5 s antes de avanzar). Sin clientes con WhatsApp/email: aviso y volver a elegir campaña
 EXPLORAR SIN CORRIDA | "/explorar" sin cookie > Estado vacío > "Empezar desde el inicio"
 CORREGIR DATOS DEL PASO 1 | "/explorar" > Barra lateral > Paso 1 > "¿Los datos están mal?" > Descripción / Ubicación > "Guardar" (PATCH "/api/explore") > Regenera pasos 2-5 (máx. 3 cambios / 10 min por IP)
 ENVIAR PROPUESTA BLOQUEADO | "/explorar" > Paso 5 > editar texto (opcional) > "Enviar" ("Preparando tus propuestas…") > POST "/api/explore/claim" con las ediciones > con sesión: "/propuestas"; sin sesión: ediciones guardadas (PATCH "/api/explore" {edits}) + Popup "Crea tu cuenta para enviar" (con aviso "Probá 7 días gratis con el Plan Free"); otro fallo: mensaje de error
@@ -42,11 +42,11 @@ CONVERSACIONES DE LEADTITA | "/leadtita" > Historial de conversaciones > "/api/l
 LEAD SUITE DASHBOARD | "/lead-suite" > Pestañas "Resumen" (?tab=metrics, primera) | "Contactados" (por defecto, sin ?tab) | "Mis leads" | "Reporte semanal" > GET "/api/lead-suite/dashboard" (sin panel ni pestaña de Leadtita; el chat vive en "/leadtita")
 CONTACTOS DE LEAD SUITE | "/lead-suite" > Contactos > "/api/lead-suite/contacts"
 PROGRAMAR MENSAJES | "/lead-suite" > Diálogo "Programar" > "/api/scheduled"
-VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores; vacío > recuadro para explorar un negocio)
+VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores locales e internacionales; vacío > recuadro para explorar un negocio)
 CREAR NEGOCIO (ONBOARDING) | Sidebar > Selector de negocio > "+ Nuevo negocio" o "/negocios" > "Nuevo negocio" > "/onboarding?new=1" > Sitio web o descripción > POST "/api/onboarding"
 COMPLETAR ONBOARDING DE UN NEGOCIO | "/onboarding?business=<id>" > Pasos 1-6 (empresa, clientes, confirmación, plan, canales, capacidad) > PATCH "/api/onboarding/<id>" por paso > "Empezar" > "/leadtita"
 IR AL ONBOARDING DESPUÉS DE /explorar | "/explorar" > "Crear cuenta Gratis" > modal con registro completo (Google arriba, email, teléfono, contraseña) > al entrar, negocio activo sin terminar > GET "/api/onboarding/pending" > "/onboarding?business=<id>" (paso 3) > "Empezar" > "/propuestas?business=<id>"
-CAMBIAR NEGOCIO ACTIVO | Sidebar > Selector de negocio > Elegir negocio > PATCH "/api/businesses/active" (Leadtita y análisis usan el negocio activo)
+CAMBIAR NEGOCIO ACTIVO | Sidebar > Label "Negocio activo" (oculto con sidebar colapsado) > Selector de negocio > Elegir negocio > PATCH "/api/businesses/active" (Leadtita y análisis usan el negocio activo)
 NEGOCIO DESDE PERFIL COMERCIAL | Sidebar > Selector de negocio (GET "/api/businesses") > Cuenta sin negocios con perfil comercial > Se crea el negocio desde el perfil y queda activo (una vez)
 VER CAMPAÑAS DE UN NEGOCIO | "/negocios" > Botón "Ver campañas" > "/campanas?business=<id>" (chip "Quitar filtro")
 VER MIS CAMPAÑAS | Sidebar > "Mis campañas" ("/campanas") > GET "/api/sales-campaigns"
@@ -55,8 +55,9 @@ BUSCAR MÁS LEADS DE UNA CAMPAÑA | "/campanas" > Botón "Buscar más leads" > P
 VER MIS PROPUESTAS | Sidebar > "Mis propuestas" ("/propuestas") o "/campanas" > "Ver propuestas" ("/propuestas?campaign=<id>") > GET "/api/proposals"
 EDITAR PROPUESTA | "/propuestas" > Asunto / Mensaje > Botón "Guardar" > PATCH "/api/proposals/<id>" (enviadas: solo lectura)
 ENVIAR PROPUESTA | "/propuestas" > Botón "Enviar" > POST "/api/proposals/<id>/send" (sin WhatsApp/Gmail > link "Ir a Integraciones")
-EXPORTAR LEADS CSV/XLSX | "/historial" > Vista por lote > "Descargar CSV" / "Descargar XLSX" ("/api/export/xlsx")
-VER HISTORIAL DE LOTES | "/historial" > GET "/api/history"
+EXPORTAR LEADS CSV/XLSX | "/lead-suite?tab=leads" > "Exportar CSV" / "Exportar Excel" > "Todos": GET "/api/export/{csv,xlsx}?status=&q=" (todos los leads de la cuenta con búsqueda y filtro, tope 5000 filas) · Lote abierto: "?batchId=<id>"
+VER LEADS (TODOS / LOTES) | "/lead-suite?tab=leads" > Selector "Todos | Lotes" ("?view=lotes"; "Todos" = todos los leads con búsqueda y filtro de estado)
+VER LEADS POR LOTE | "/lead-suite?tab=leads&view=lotes" > Lote ("&batch=<id>") > GET "/api/batches" + "/api/leads?batchId=<id>" · "/historial?batch=<id>" redirige acá
 CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP) | "/integraciones" > Botones "Conectar" (Gmail/Calendar/Drive y WhatsApp quedan conectados al negocio activo; plan y topes son por cuenta)
 AUTORIZAR CLIENTE OAUTH (MCP) | "/oauth/authorize"
 SERVIDOR MCP | POST "/api/mcp" + "/.well-known/oauth-authorization-server"

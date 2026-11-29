@@ -10,6 +10,7 @@
     "loadError": "We couldn't load your exploration.",
     "retry": "Retry",
     "continue": "Continue",
+    "regenerate": "Regenerate",
     "stepsAria": "Exploration steps",
     "steps": {
       "research": "Research your company",
@@ -61,6 +62,8 @@
     "buyerSearches": "How buyers search",
     "competitorsLabel": "Competitors",
     "competitorsFound": "{count, plural, one {# found} other {# found}}",
+    "competitorsLocal": "Local",
+    "competitorsInternational": "International",
     "fitLabel": "fit with your market",
     "pain": "Pain",
     "criteria": "Criteria",

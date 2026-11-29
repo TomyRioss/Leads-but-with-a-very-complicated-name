@@ -5,7 +5,7 @@ import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
-import { loadExportTable } from "@/lib/server/export-rows";
+import { exportErrorResponse, resolveExport } from "@/lib/server/export-rows";
 
 export async function GET(request: Request) {
   const t = errorTranslator(request);
@@ -21,15 +21,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: uiError(t("pocketbaseNotConfigured"), t("generic")) }, { status: 503 });
   }
 
-  const batchId = new URL(request.url).searchParams.get("batchId");
-  if (!batchId || !/^[a-zA-Z0-9]{15}$/.test(batchId)) {
-    return NextResponse.json({ error: t("selectValidBatch") }, { status: 400 });
-  }
-
   try {
-    const table = await loadExportTable(request, session.user.id, batchId);
-    if (!table) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
-    const { columns, rows } = table;
+    const result = await resolveExport(request, session.user.id);
+    if ("error" in result) return exportErrorResponse(t, result.error);
+    const { columns, rows } = result.table;
     const sheetData: SheetData = [
       columns.map((column) => ({ value: column.label, fontWeight: "bold" as const })),
       ...rows,
@@ -46,6 +41,7 @@ export async function GET(request: Request) {
     return withRefreshedSession(new NextResponse(new Uint8Array(workbook), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${result.baseName}.xlsx"`,
         "Cache-Control": "private, no-store",
       },
     }), session.token);

@@ -1,14 +1,36 @@
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import type { Lead } from "@/lib/types";
 import { getLeadColumnValue, getLeadColumns, type LeadColumnKey } from "@/lib/types";
-import { getTranslator, resolveLocale } from "@/lib/server/locale";
+import { getTranslator, resolveLocale, type Translator } from "@/lib/server/locale";
+import { NextResponse } from "next/server";
 import { TOPUP_MAX_MISSING } from "@/lib/lead-rules";
+import { CONTACT_STATUSES, type LeadContactStatus } from "@/lib/lead-suite";
 
 export type ExportTable = { columns: { key: LeadColumnKey; label: string }[]; rows: string[][] };
+export type UserExportFilters = { status?: LeadContactStatus; query?: string };
+
+// ponytail: ceiling of the all-leads export (10 pages of 500); raise it or stream if users outgrow it.
+export const USER_EXPORT_MAX_ROWS = 5000;
+const USER_EXPORT_PAGE_SIZE = 500;
+
+/** PocketBase filter literal: JSON string escaping, same as lib/server/lead-suite.ts. */
+const quote = (value: string) => JSON.stringify(value);
+
+/** Columns and rows shared by the XLSX and CSV routes so both always match. */
+function buildExportTable(request: Request, leads: Lead[]): ExportTable {
+  const columnT = getTranslator(resolveLocale(request), "Search");
+  const columnLabel = (key: string, fallback: string) => {
+    const match = /^(review|rating)_([1-5])$/.exec(key);
+    if (match) return columnT(`columns.${match[1]}`, { number: match[2] });
+    return /^(name|maps_url|address|phone|email|review_count|average_rating|website|category|pain_points|enrichment)$/.test(key) ? columnT(`columns.${key}`) : fallback;
+  };
+  const columns = getLeadColumns(leads, [], true, columnLabel);
+  const rows = leads.map((lead) => columns.map((column) => getLeadColumnValue(lead, column.key, columnT("ownerResponse"))));
+  return { columns, rows };
+}
 
 /**
- * Columns and rows of a batch export (shared by the XLSX and CSV routes so both always match).
- * Returns null when the batch doesn't exist or isn't the user's.
+ * Export of one batch. Returns null when the batch doesn't exist or isn't the user's.
  */
 export async function loadExportTable(request: Request, userId: string, batchId: string): Promise<ExportTable | null> {
   const ownedFilter = encodeURIComponent(`id = "${batchId}" && user = "${userId}"`);
@@ -21,15 +43,67 @@ export async function loadExportTable(request: Request, userId: string, batchId:
   const result = await pocketBaseFetch<{ items: Lead[] }>(
     `/api/collections/leads/records?perPage=${TOPUP_MAX_MISSING}&skipTotal=1&sort=created_at&filter=${leadsFilter}`,
   );
-  const columnT = getTranslator(resolveLocale(request), "Search");
-  const columnLabel = (key: string, fallback: string) => {
-    const match = /^(review|rating)_([1-5])$/.exec(key);
-    if (match) return columnT(`columns.${match[1]}`, { number: match[2] });
-    return /^(name|maps_url|address|phone|email|review_count|average_rating|website|category|pain_points|enrichment)$/.test(key) ? columnT(`columns.${key}`) : fallback;
-  };
-  const columns = getLeadColumns(result.items, [], true, columnLabel);
-  const rows = result.items.map((lead) => columns.map((column) => getLeadColumnValue(lead, column.key, columnT("ownerResponse"))));
-  return { columns, rows };
+  return buildExportTable(request, result.items);
+}
+
+/**
+ * Export of all the user's leads (ownership: batch.user), with the same status / name filters as
+ * GET /api/lead-suite/leads. Capped at USER_EXPORT_MAX_ROWS.
+ */
+export async function loadUserExportTable(request: Request, userId: string, filters: UserExportFilters): Promise<ExportTable> {
+  const conditions = [`batch.user = ${quote(userId)}`];
+  // PocketBase stores the not-contacted state as "".
+  if (filters.status) conditions.push(`contact_status = ${quote(filters.status === "not_contacted" ? "" : filters.status)}`);
+  const term = filters.query?.trim().slice(0, 120);
+  if (term) conditions.push(`name ~ ${quote(term)}`);
+  const filter = conditions.join(" && ");
+
+  const leads: Lead[] = [];
+  for (let page = 1; leads.length < USER_EXPORT_MAX_ROWS; page++) {
+    const params = new URLSearchParams({
+      filter,
+      sort: "name,id",
+      page: String(page),
+      perPage: String(USER_EXPORT_PAGE_SIZE),
+      skipTotal: "1",
+    });
+    const result = await pocketBaseFetch<{ items: Lead[] }>(`/api/collections/leads/records?${params.toString()}`);
+    leads.push(...result.items.slice(0, USER_EXPORT_MAX_ROWS - leads.length));
+    if (result.items.length < USER_EXPORT_PAGE_SIZE) break;
+  }
+  return buildExportTable(request, leads);
+}
+
+const EXPORT_STATUSES: readonly string[] = ["not_contacted", ...CONTACT_STATUSES];
+
+/**
+ * Resolves the export of a request for both routes: `?batchId=` exports one owned batch; without it,
+ * all the user's leads filtered by `?status=` and `?q=`. `baseName` is the file name without extension.
+ */
+export async function resolveExport(
+  request: Request,
+  userId: string,
+): Promise<{ table: ExportTable; baseName: string } | { error: "invalidBatch" | "invalidStatus" | "notFound" }> {
+  const params = new URL(request.url).searchParams;
+  const batchId = params.get("batchId");
+  if (batchId !== null) {
+    if (!/^[a-zA-Z0-9]{15}$/.test(batchId)) return { error: "invalidBatch" };
+    const table = await loadExportTable(request, userId, batchId);
+    return table ? { table, baseName: `leadta-${batchId}` } : { error: "notFound" };
+  }
+  const status = params.get("status");
+  if (status && !EXPORT_STATUSES.includes(status)) return { error: "invalidStatus" };
+  const table = await loadUserExportTable(request, userId, {
+    status: (status || undefined) as LeadContactStatus | undefined,
+    query: params.get("q") ?? undefined,
+  });
+  return { table, baseName: "leadta-leads" };
+}
+
+/** HTTP response for a resolveExport error; `t` is the request's Errors translator. */
+export function exportErrorResponse(t: Translator, error: "invalidBatch" | "invalidStatus" | "notFound") {
+  if (error === "notFound") return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
+  return NextResponse.json({ error: t(error === "invalidBatch" ? "selectValidBatch" : "generic") }, { status: 400 });
 }
 
 /**

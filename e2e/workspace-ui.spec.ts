@@ -209,6 +209,42 @@ test("MIS NEGOCIOS en inglés", async ({ page }) => {
   await expect(page.getByRole("link", { name: "View campaigns" })).toBeVisible();
 });
 
+test("CAMBIAR NEGOCIO ACTIVO: label \"Negocio activo\" sobre el selector, nombre accesible y oculto al colapsar", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto("/negocios");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
+  const label = nav.getByText("Negocio activo", { exact: true });
+  const trigger = nav.getByRole("button", { name: "Negocio activo: Loruppa", exact: true });
+  await expect(label).toBeVisible();
+  await expect(trigger).toBeVisible();
+  const [labelBox, triggerBox] = [await label.boundingBox(), await trigger.boundingBox()];
+  expect(labelBox!.y + labelBox!.height).toBeLessThanOrEqual(triggerBox!.y);
+  await expect(trigger).toHaveAccessibleName(/^Negocio activo: /);
+
+  await nav.getByRole("button", { name: "Colapsar menú lateral" }).click();
+  await expect(label).toBeHidden();
+  await expect(trigger).toBeVisible();
+  await nav.getByRole("button", { name: "Expandir menú lateral" }).click();
+  await expect(label).toBeVisible();
+});
+
+test("CAMBIAR NEGOCIO ACTIVO: label en inglés", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto("/en/negocios");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(nav.getByText("Active business", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Active business: Loruppa", exact: true })).toBeVisible();
+});
+
+test("CAMBIAR NEGOCIO ACTIVO: label en móvil (390)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockWorkspace(page);
+  await page.goto("/negocios");
+  await page.getByRole("button", { name: "Abrir menú" }).click();
+  await expect(page.getByText("Negocio activo", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Negocio activo: Loruppa", exact: true })).toBeVisible();
+});
+
 for (const path of ["/buscar", "/personas"]) {
   test(`${path} ya no existe (404)`, async ({ request }) => {
     expect((await request.get(path)).status()).toBe(404);
