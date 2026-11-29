@@ -8,6 +8,8 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: true,
+  // ponytail: 3 Chromium en paralelo; el default (mitad de hilos) satura la PC junto a los workers.
+  workers: 3,
   forbidOnly: !!process.env.CI,
   // ponytail: 1 reintento local absorbe la compilación en frío de `next dev` bajo carga paralela.
   retries: process.env.CI ? 2 : 1,
@@ -16,6 +18,8 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: "on-first-retry",
     locale: "es-AR",
+    // ponytail: sin GPU, el fondo WebGL de la landing se dibuja por software y satura la CPU; con reduce queda quieto.
+    reducedMotion: "reduce",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
