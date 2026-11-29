@@ -193,7 +193,7 @@ function MessageQuotaMeter({ channel, used, limit, label, today, detail, descrip
     <div className={`ls-chat__quota-meter is-${channel}${compact ? " is-compact" : ""}${level}`}>
       <div className="ls-chat__quota-label">
         <Icon aria-hidden="true" size={compact ? 14 : 16} />
-        <span>{label}</span>
+        <span title={label}>{label}</span>
         <strong>{today}</strong>
       </div>
       <div className="ls-chat__quota-track" role="progressbar" aria-label={description} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
@@ -2236,11 +2236,12 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     <section className={`ls-chat ls-chat--${variant}${messageQuota ? " has-quotas" : ""}${dragging ? " is-dragging" : ""}${leadDragging ? " is-lead-dragging" : ""}`} aria-labelledby="ls-chat-title" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       {messageQuota ? (
         <div className="ls-chat__quotas" aria-label={`${t("quota.whatsapp")}, ${t("quota.gmail")}`}>
-          <div className="ls-chat__quota-stack">
+          {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
+          <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
             <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} compact />
+            <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div>
-          <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
           <ScheduledButton />
         </div>
       ) : null}

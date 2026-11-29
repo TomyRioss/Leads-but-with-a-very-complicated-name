@@ -816,7 +816,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 
 /* ───────── Rincón superior derecho: Nuevo chat + historial ───────── */
 .ls-chat { position: relative; }
-.ls-chat__quotas { position: relative; z-index: 3; display: flex; flex: none; align-items: flex-start; gap: 12px; box-sizing: border-box; width: 100%; padding: 19px max(var(--ls-chat-corner), calc(100% - 396px)) 10px 16px; }
+.ls-chat__quotas { position: relative; z-index: 3; display: flex; flex: none; align-items: flex-start; gap: 12px; box-sizing: border-box; width: 100%; padding: 19px max(var(--ls-chat-corner), calc(100% - 580px)) 10px 16px; }
 /* Franja en el flujo (no absoluta): el log empieza debajo y nada pasa por detrás de los contadores. --ls-chat-corner reserva el rincón de botones. */
 .ls-chat { --ls-chat-corner: 234px; }
 .ls-chat--panel { --ls-chat-corner: 187px; }
@@ -824,7 +824,6 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__quota-meter.is-whatsapp { --quota-accent: #25d366; }
 .ls-chat__quota-meter.is-gmail { --quota-accent: #ea4335; }
 .ls-chat__quota-meter.is-ai { --quota-accent: var(--lime-dark); }
-.ls-chat__quota-stack { display: grid; width: 175px; min-width: 0; gap: 8px; }
 .ls-chat__quota-label { display: flex; min-width: 0; align-items: center; gap: 5px; font-size: 12px; line-height: 1.2; white-space: nowrap; }
 .ls-chat__quota-label svg { flex: none; color: var(--quota-accent); }
 .ls-chat__quota-label span { overflow: hidden; text-overflow: ellipsis; }
@@ -929,12 +928,10 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
   .ls-chat--panel .ls-chat__history-toggle { display: inline-flex; }
 }
 @media (max-width: 640px) {
-  /* Móvil: "Programados" junto a los iconos del rincón y los tres medidores en una fila a todo el ancho. */
+  /* Móvil: los tres medidores en una fila a todo el ancho, debajo de los iconos del rincón (8px + 44px); "Programados" debajo. */
   .ls-chat { --ls-chat-corner: 160px; }
   .ls-chat--panel { --ls-chat-corner: 112px; }
-  .ls-chat__quotas { gap: 8px; padding: 8px 12px; }
-  .ls-chat__quotas .ls-scheduled-row { order: -1; box-sizing: border-box; min-height: 44px; align-items: center; padding-right: var(--ls-chat-corner); }
-  .ls-chat__quotas .ls-chat__quota-stack { display: contents; }
+  .ls-chat__quotas { gap: 8px; padding: 56px 12px 8px; }
   .ls-chat__quotas .ls-chat__quota-meter { flex: 1 1 0; max-width: none; }
   .ls-chat__corner { top: 8px; right: 8px; }
   .ls-chat--panel .ls-chat__form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
