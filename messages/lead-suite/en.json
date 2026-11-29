@@ -77,9 +77,9 @@
     "formDateFuture": "The date can't be in the future.",
     "tabsLabel": "Lead Suite sections",
     "tabs": {
-      "summary": "Overview",
+      "summary": "Contacted",
       "leads": "My leads",
-      "metrics": "Metrics",
+      "metrics": "Overview",
       "report": "Weekly report"
     },
     "goToLeads": "Go to My leads",

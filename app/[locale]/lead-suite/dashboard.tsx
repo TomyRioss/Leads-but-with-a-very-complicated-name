@@ -19,7 +19,8 @@ const rangeOptions = [7, 30, 90] as const;
 const dayMs = 86_400_000;
 
 // Pestañas: la activa vive en `?tab=` para refrescar o compartir sin perder la vista.
-const TABS = ["summary", "leads", "metrics", "report"] as const;
+// "metrics" se muestra como "Resumen" y va primero; "summary" se muestra como "Contactados".
+const TABS = ["metrics", "summary", "leads", "report"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_EVENT = "ls-tab-change";
 const parseTab = (value: string | null): Tab => (TABS as readonly string[]).includes(value ?? "") ? value as Tab : "summary";

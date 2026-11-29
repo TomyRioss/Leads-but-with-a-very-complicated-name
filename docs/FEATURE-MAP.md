@@ -39,7 +39,7 @@ CRÉDITOS EN NAVBAR MOBILE | Navbar mobile (<901px) > Pill "Créditos <n>" > "/p
 SCROLL ENCADENADO EN LISTAS DEL CHAT | "/leadtita" > Lista de resultados o revisión de lote > Al llegar al borde, el scroll sigue en el chat
 CHAT LEADTITA | "/leadtita" > Chat > POST "/api/lead-suite/chat"
 CONVERSACIONES DE LEADTITA | "/leadtita" > Historial de conversaciones > "/api/leadtita/conversations"
-LEAD SUITE DASHBOARD | "/lead-suite" > GET "/api/lead-suite/dashboard" (sin panel ni pestaña de Leadtita; el chat vive en "/leadtita")
+LEAD SUITE DASHBOARD | "/lead-suite" > Pestañas "Resumen" (?tab=metrics, primera) | "Contactados" (por defecto, sin ?tab) | "Mis leads" | "Reporte semanal" > GET "/api/lead-suite/dashboard" (sin panel ni pestaña de Leadtita; el chat vive en "/leadtita")
 CONTACTOS DE LEAD SUITE | "/lead-suite" > Contactos > "/api/lead-suite/contacts"
 PROGRAMAR MENSAJES | "/lead-suite" > Diálogo "Programar" > "/api/scheduled"
 VER MIS NEGOCIOS | Sidebar > "Mis negocios" ("/negocios") > GET "/api/businesses" (ficha + competidores; vacío > recuadro para explorar un negocio)
