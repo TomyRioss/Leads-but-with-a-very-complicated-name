@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { clearSessionCookie, setPendingPhoneCookie, setSessionCookie, toUserRole } from "@/lib/server/auth";
 import { sendWelcomeEmail, updateEmailUser } from "@/lib/server/email";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { googleSigninTakeoverPatch } from "@/lib/server/google-signin-takeover";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimRun } from "@/lib/server/explore/store";
 import { pendingOnboardingBusinessId } from "@/lib/server/workspace/active";
@@ -122,10 +123,12 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    if (!user.verified) {
+    // Cuenta sin verificar = posible pre-registro de un atacante: rota contraseña (invalida sesiones) y vacía su teléfono.
+    const takeoverPatch = googleSigninTakeoverPatch(user);
+    if (takeoverPatch) {
       user = await pocketBaseFetch<PocketBaseUser>(`/api/collections/users/records/${encodeURIComponent(user.id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ verified: true }),
+        body: JSON.stringify(takeoverPatch),
       });
     }
 
