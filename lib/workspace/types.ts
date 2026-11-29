@@ -68,11 +68,15 @@ export type SalesCampaign = {
 export type ProposalChannel = "whatsapp" | "gmail";
 export type ProposalStatus = "draft" | "sent" | "failed";
 
-/** Propuesta para un lead de una campaña (paso 5). */
+/** Origen de una propuesta: /explorar (paso 5) o borrador que preparó Leadtita (ORQ-1-0207). Vacío en registros viejos = "explore". */
+export type ProposalOrigin = "explore" | "leadtita";
+
+/** Propuesta para un lead: de una campaña (paso 5 de /explorar) o borrador preparado por Leadtita. */
 export type Proposal = {
   id: string;
   businessId: string;
-  campaignId: string;
+  campaignId: string; // "" = sin campaña (borradores de Leadtita)
+  source?: ProposalOrigin; // ausente/"" = "explore"
   leadId: string; // registro en "leads"
   leadName: string;
   channel: ProposalChannel;
@@ -85,12 +89,46 @@ export type Proposal = {
   created: string;
 };
 
+/** Etiqueta de origen de un ítem del subsidebar de /propuestas: "proposal" (de /explorar) o "leadtita" (borrador del bot o mensaje programado). */
+export type ProposalFeedSource = "proposal" | "leadtita";
+/** Qué es el ítem: "proposal" = registro de proposals (EDITABLE y ENVIABLE por /api/proposals/<id>, venga de /explorar o de Leadtita);
+ *  "scheduled" = mensaje que Leadtita dejó programado (scheduled_messages): solo lectura, lo envía el dispatcher de Programados. */
+export type ProposalFeedKind = "proposal" | "scheduled";
+/** Estado de un mensaje programado de Leadtita (scheduled_messages). */
+export type LeadtitaMessageStatus = "scheduled" | "sending" | "queued" | "sent" | "delivered" | "failed" | "cancelled";
+
+/** Ítem unificado del subsidebar (lib/server/proposals-feed.ts). Orden: `date` desc. */
+export type ProposalFeedItem = {
+  key: string; // único en el feed: `${kind}:${id}`
+  kind: ProposalFeedKind;
+  source: ProposalFeedSource; // proposal con source "leadtita" → "leadtita"; scheduled → siempre "leadtita"
+  id: string; // id del registro en su colección
+  channel: ProposalChannel; // scheduled "email" → "gmail"
+  leadName: string;
+  to: string;
+  subject: string;
+  body: string;
+  status: ProposalStatus | LeadtitaMessageStatus; // ProposalStatus si kind "proposal"
+  error: string;
+  sendAt: string; // ISO; solo scheduled ("" en propuestas)
+  sentAt: string; // ISO, "" si no se envió
+  date: string; // ISO: created del registro (orden del feed: date desc, key desc)
+};
+
+/** Una página de GET /api/proposals. `proposals` = las Proposal de los ítems kind "proposal" de esta página (para editar/enviar). */
+export type ProposalFeedPage = {
+  proposals: Proposal[];
+  items: ProposalFeedItem[];
+  totalItems: number | null; // total con los filtros y la búsqueda; solo en la primera página (null con cursor)
+  nextCursor: string | null; // null = no hay más
+};
+
 // API (todas privadas: 401 {error:"unauthorized"} sin sesión; errores como {error: código}; solo datos del usuario):
 //   GET   /api/businesses                              → { businesses: Business[] } (más nuevo primero)
 //   GET   /api/sales-campaigns?business=<id>           → { campaigns: SalesCampaign[] } (sin param: todas; orden fit desc)
 //   GET   /api/sales-campaigns/<id>/leads              → { leads: Lead[] } (lib/types Lead; tope 500)
 //   POST  /api/sales-campaigns/<id>/search {count?}    → { batchId, created, credits } (busca más leads con keywords+país; cobra créditos como /api/search)
-//   GET   /api/proposals?campaign=<id>&business=<id>   → { proposals: Proposal[] } (params opcionales)
+//   GET   /api/proposals?campaign=<id>&business=<id>&q=<texto>&cursor=<token> → ProposalFeedPage (params opcionales; items = proposals (de /explorar y de Leadtita) + mensajes programados de Leadtita, estos solo sin filtro; 50 por página, más nuevo primero)
 //   PATCH /api/proposals/<id> {subject?, body?}        → { proposal: Proposal } (solo status "draft" o "failed")
 //   POST  /api/proposals/<id>/send                     → { proposal: Proposal } (status "sent");
 //         errores: needs_whatsapp | needs_gmail | recipient_missing | limit_reached | already_sent | send_failed

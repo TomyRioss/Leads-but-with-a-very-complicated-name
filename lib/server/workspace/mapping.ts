@@ -52,7 +52,7 @@ export type BusinessRow = {
   markets?: unknown; business_types?: unknown; offer_confirmed_at?: string; markets_confirmed_at?: string; channels?: unknown; onboarding_step?: string;
 };
 export type CampaignRow = { id: string; business: string; name?: string; icon?: string; fit?: number; pitch?: string; pain?: string; criteria?: unknown; examples?: unknown; keywords?: unknown; batches?: unknown; created?: string };
-export type ProposalRow = { id: string; business: string; campaign: string; lead?: string; lead_name?: string; channel?: string; to?: string; subject?: string; body?: string; status?: string; error?: string; sent_at?: string; created?: string };
+export type ProposalRow = { id: string; business: string; campaign?: string; source?: string; lead?: string; lead_name?: string; channel?: string; to?: string; subject?: string; body?: string; status?: string; error?: string; sent_at?: string; created?: string };
 
 export function toBusiness(row: BusinessRow): Business {
   return {
@@ -240,7 +240,8 @@ export function toProposal(row: ProposalRow): Proposal {
   return {
     id: row.id,
     businessId: row.business,
-    campaignId: row.campaign,
+    campaignId: text(row.campaign, 15), // "" = sin campaña (borradores de Leadtita)
+    source: row.source === "leadtita" ? "leadtita" : "explore", // vacío en registros viejos = explore
     leadId: text(row.lead, 15),
     leadName: text(row.lead_name, 255),
     channel: channelOf(row.channel),

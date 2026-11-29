@@ -1,35 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
+import { ArrowLeft, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
-import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { Link, useRouter } from "@/i18n/navigation";
 import { ExploreInput } from "@/app/landing/explore-input";
-import type { Proposal, ProposalStatus, SalesCampaign } from "@/lib/workspace/types";
+import type { Proposal, ProposalFeedItem, ProposalFeedPage, SalesCampaign } from "@/lib/workspace/types";
 import {
-  EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
+  EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
 } from "@/app/workspace/workspace-ui";
+import { ProposalsSubsidebar, StatusChip } from "./proposals-subsidebar";
 
 type Draft = { subject: string; body: string };
 type Notice = { id: string; kind: "ok" | "error"; message: string; integrations?: boolean };
 
-const STATUS_STYLE: Record<ProposalStatus, string> = {
-  draft: "bg-(--ash-150) text-(color:--ash-800)",
-  sent: "bg-(--lime) text-(color:--ink)",
-  failed: "bg-[#fde3e0] text-[#8a1c12]",
-};
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("") || "?";
+/** Respuestas sin `items` (versión vieja de la API): el feed se arma en el cliente en el orden del servidor (ya viene más nuevo primero). */
+function itemsFromProposals(proposals: Proposal[]): ProposalFeedItem[] {
+  return proposals.map((item): ProposalFeedItem => ({
+    key: `proposal:${item.id}`, kind: "proposal", source: item.source === "leadtita" ? "leadtita" : "proposal", id: item.id, channel: item.channel,
+    leadName: item.leadName, to: item.to, subject: item.subject, body: item.body, status: item.status, error: item.error,
+    sendAt: "", sentAt: item.sentAt, date: item.created,
+  }));
 }
 
-function StatusChip({ status }: { status: ProposalStatus }) {
-  const t = useTranslations("Workspace.proposals");
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[status]}`}>{t(`status.${status}`)}</span>;
-}
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function ProposalsView() {
   const t = useTranslations("Workspace.proposals");
@@ -41,46 +37,128 @@ export function ProposalsView() {
   const campaignId = params.get("campaign") ?? "";
   const businessId = params.get("business") ?? "";
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
+  const [feed, setFeed] = useState<ProposalFeedItem[] | null>(null);
   const [campaignName, setCampaignName] = useState("");
   const [error, setError] = useState("");
-  const [activeId, setActiveId] = useState("");
+  const [activeKey, setActiveKey] = useState("");
+  const [mobileView, setMobileView] = useState<"list" | "detail">("list");
+  const [query, setQuery] = useState("");
+  const [searchQ, setSearchQ] = useState("");
+  const [totalItems, setTotalItems] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const requestRef = useRef(0);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState<"" | "save" | "send">("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
 
+  const feedUrl = useCallback((cursor?: string) => {
+    const search = new URLSearchParams();
+    if (campaignId) search.set("campaign", campaignId);
+    if (businessId) search.set("business", businessId);
+    if (searchQ) search.set("q", searchQ);
+    if (cursor) search.set("cursor", cursor);
+    return `/api/proposals${search.size ? `?${search}` : ""}`;
+  }, [businessId, campaignId, searchQ]);
+
+  // Primera página (al entrar, al cambiar el filtro o la búsqueda). Las respuestas viejas se descartan.
   const load = useCallback(async () => {
+    const request = ++requestRef.current;
     setError("");
     setProposals(null);
-    const query = new URLSearchParams();
-    if (campaignId) query.set("campaign", campaignId);
-    if (businessId) query.set("business", businessId);
-    const search = query.size ? `?${query}` : "";
+    setFeed(null);
+    setNextCursor(null);
+    setLoadingMore(false);
     // El nombre de la campaña solo hace falta con filtro; va en paralelo.
     const [result, campaigns] = await Promise.all([
-      requestJson<{ proposals: Proposal[] }>(`/api/proposals${search}`),
+      requestJson<Partial<ProposalFeedPage>>(feedUrl()),
       campaignId ? requestJson<{ campaigns: SalesCampaign[] }>("/api/sales-campaigns") : Promise.resolve(null),
     ]);
+    if (request !== requestRef.current) return;
     if (campaigns?.ok) setCampaignName(campaigns.data.campaigns?.find((item) => item.id === campaignId)?.name ?? "");
     if (!result.ok) {
       if (result.status === 401) return router.replace("/");
       return setError(errorMessage(result.error, result.status, t("errLoad")));
     }
     const list = result.data.proposals ?? [];
+    const items = Array.isArray(result.data.items) ? result.data.items : itemsFromProposals(list);
     setProposals(list);
-    setActiveId((current) => (list.some((item) => item.id === current) ? current : list[0]?.id ?? ""));
-  }, [businessId, campaignId, errorMessage, router, t]);
+    setFeed(items);
+    setTotalItems(typeof result.data.totalItems === "number" ? result.data.totalItems : null);
+    setNextCursor(result.data.nextCursor ?? null);
+    setActiveKey((current) => (items.some((item) => item.key === current) ? current : items[0]?.key ?? ""));
+  }, [campaignId, errorMessage, feedUrl, router, t]);
+
+  // Página siguiente: se suma al final (sin repetir ítems ni propuestas).
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    const request = requestRef.current;
+    setLoadingMore(true);
+    const result = await requestJson<Partial<ProposalFeedPage>>(feedUrl(nextCursor));
+    if (request !== requestRef.current) return;
+    setLoadingMore(false);
+    if (!result.ok) {
+      if (result.status === 401) return router.replace("/");
+      return setError(errorMessage(result.error, result.status, t("errLoad")));
+    }
+    const more = result.data.items ?? [];
+    const moreProposals = result.data.proposals ?? [];
+    setFeed((current) => {
+      const keys = new Set((current ?? []).map((item) => item.key));
+      return [...(current ?? []), ...more.filter((item) => !keys.has(item.key))];
+    });
+    setProposals((current) => {
+      const ids = new Set((current ?? []).map((item) => item.id));
+      return [...(current ?? []), ...moreProposals.filter((item) => !ids.has(item.id))];
+    });
+    setNextCursor(result.data.nextCursor ?? null);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const active = proposals?.find((item) => item.id === activeId) ?? null;
+  // La búsqueda corre en el servidor: encuentra también lo que todavía no se cargó.
+  useEffect(() => {
+    const next = query.trim();
+    if (next === searchQ) return;
+    const timer = window.setTimeout(() => setSearchQ(next), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [query, searchQ]);
+
+  const proposalById = useMemo(() => new Map((proposals ?? []).map((item) => [item.id, item])), [proposals]);
+
+  // Las propuestas editables reflejan el estado local (guardado/envío) sobre el feed del servidor.
+  const items = useMemo(() => feed?.map((item) => {
+    if (item.kind !== "proposal") return item;
+    const live = proposalById.get(item.id);
+    return live ? { ...item, leadName: live.leadName, to: live.to, subject: live.subject, body: live.body, status: live.status, error: live.error, sentAt: live.sentAt } : item;
+  }) ?? null, [feed, proposalById]);
+
+  const activeItem = items?.find((item) => item.key === activeKey) ?? null;
+  const active = activeItem?.kind === "proposal" ? proposalById.get(activeItem.id) ?? null : null;
+  const scheduled = activeItem?.kind === "scheduled" ? activeItem : null;
   const draft = active ? drafts[active.id] : undefined;
   const subject = draft?.subject ?? active?.subject ?? "";
   const body = draft?.body ?? active?.body ?? "";
   const dirty = Boolean(active && draft && (draft.subject !== active.subject || draft.body !== active.body));
   const readOnly = active?.status === "sent";
+
+  function select(item: ProposalFeedItem) {
+    setActiveKey(item.key);
+    setNotice(null);
+    setMobileView("detail");
+    // En móvil el detalle reemplaza a la lista: el foco va al título del detalle.
+    requestAnimationFrame(() => { if (backRef.current?.offsetParent) headingRef.current?.focus(); });
+  }
+
+  function backToList() {
+    setMobileView("list");
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`button[data-key="${CSS.escape(activeKey)}"]`)?.focus());
+  }
 
   function replaceProposal(next: Proposal) {
     setProposals((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current);
@@ -148,124 +226,173 @@ export function ProposalsView() {
 
   const filtered = Boolean(campaignId || businessId);
   const activeNotice = notice && active && notice.id === active.id ? notice : null;
+  // Con búsqueda activa la lista sigue visible aunque no haya resultados (muestra "sin coincidencias").
+  const hasItems = Boolean(items?.length) || Boolean(items && searchQ);
+  // Móvil (<901px): lista o detalle, nunca ambos. Sin ítems (carga, error, vacío) se ve el panel de estado.
+  const showDetailMobile = mobileView === "detail" || !hasItems;
+
+  const backButton = (
+    <button
+      ref={backRef}
+      type="button"
+      onClick={backToList}
+      className={`mb-4 inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-(color:--ash-800) hover:bg-(--ash-150) min-[901px]:hidden ${FOCUS}`}
+    >
+      <ArrowLeft size={16} aria-hidden="true" />{t("back")}
+    </button>
+  );
+
+  const recipient = (item: { channel: Proposal["channel"]; to: string }) => (
+    <div className="flex items-center gap-3">
+      <dt className="w-16 shrink-0 text-(color:--muted)">{t("to")}</dt>
+      <dd className="flex min-w-0 items-center gap-1.5 truncate">
+        {item.channel === "whatsapp" ? <FaWhatsapp aria-hidden="true" className="shrink-0 text-(color:--ash-700)" /> : <Mail size={14} aria-hidden="true" className="shrink-0 text-(color:--ash-700)" />}
+        <span className="sr-only">{t(`channel.${item.channel}`)}:</span><span className="truncate">{item.to}</span>
+      </dd>
+    </div>
+  );
 
   return (
-    <section aria-labelledby="proposals-title" className="@container">
-      <PageHeader id="proposals-title" title={t("title")} intro={t("intro")} count={proposals ? t("count", { count: proposals.length }) : undefined}>
-        {filtered ? <FilterChip label={campaignName ? t("filteredBy", { name: campaignName }) : t("filteredGeneric")} clearHref="/propuestas" /> : null}
-      </PageHeader>
-      {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
-      {!proposals && !error ? <LoadingState label={t("loading")} /> : null}
-      {proposals && proposals.length === 0 ? (
-        filtered
-          ? <EmptyState Icon={Send} title={t("emptyFilteredTitle")} text={t("emptyFilteredText")} cta={{ href: "/propuestas", label: t("title") }} />
-          : <EmptyState Icon={Send} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
-      ) : null}
+    <section aria-labelledby="proposals-title" className="min-[901px]:flex min-[901px]:items-start">
+      <ProposalsSubsidebar
+        items={items}
+        total={totalItems ?? items?.length ?? 0}
+        hasMore={Boolean(nextCursor)}
+        loadingMore={loadingMore}
+        onLoadMore={() => void loadMore()}
+        activeKey={activeKey}
+        unsaved={(item) => item.kind === "proposal" && Boolean(drafts[item.id])}
+        query={query}
+        onQuery={setQuery}
+        onSelect={select}
+        filterChip={filtered ? <FilterChip label={campaignName ? t("filteredBy", { name: campaignName }) : t("filteredGeneric")} clearHref="/propuestas" /> : null}
+        className={showDetailMobile && hasItems ? "max-[900px]:hidden" : ""}
+      />
 
-      {proposals?.length && active ? (
-        <div className="grid overflow-hidden rounded-xl border border-(color:--line) bg-(--paper) @2xl:grid-cols-[300px_minmax(0,1fr)]">
-          <ul aria-label={t("listAria")} className="max-h-72 overflow-y-auto border-b border-(color:--line) @2xl:max-h-[640px] @2xl:border-r @2xl:border-b-0">
-            {proposals.map((item) => {
-              const current = item.id === active.id;
-              return (
-                <li key={item.id} className="border-b border-(color:--ash-150) last:border-b-0">
-                  <button
-                    type="button"
-                    aria-current={current ? "true" : undefined}
-                    onClick={() => { setActiveId(item.id); setNotice(null); }}
-                    className={`flex w-full items-start gap-3 px-4 py-3 text-left -outline-offset-2 focus-visible:outline-2 focus-visible:outline-(color:--ink) ${current ? "bg-(--ash-100)" : "hover:bg-(--ash-50)"}`}
-                  >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-(--ash-150) text-xs font-semibold text-(color:--ash-800)" aria-hidden="true">{initials(item.leadName || item.to)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">{item.leadName || item.to}</span>
-                      <span className="mt-0.5 block truncate text-xs text-(color:--muted)">
-                        <span className="sr-only">{t(`channel.${item.channel}`)}:</span>{item.to}
-                      </span>
-                      <span className="mt-1.5 flex items-center gap-1.5">
-                        <StatusChip status={item.status} />
-                        {drafts[item.id] ? <span className="text-[11px] text-(color:--muted)">{t("unsaved")}</span> : null}
-                      </span>
-                    </span>
-                    {item.channel === "whatsapp"
-                      ? <SiWhatsapp size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-[#25D366]" />
-                      : <SiGmail size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-[#EA4335]" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+      <div className={`min-w-0 flex-1 px-4 pt-6 pb-16 sm:px-6 lg:px-10 min-[901px]:pt-8 ${showDetailMobile ? "" : "max-[900px]:hidden"}`}>
+        {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+        {!items && !error ? <LoadingState label={t("loading")} /> : null}
+        {items && items.length === 0 && !searchQ ? (
+          filtered
+            ? <EmptyState Icon={Send} title={t("emptyFilteredTitle")} text={t("emptyFilteredText")} cta={{ href: "/propuestas", label: t("title") }} />
+            : <EmptyState Icon={Send} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
+        ) : null}
 
-          <div className="flex min-w-0 flex-col p-5 sm:p-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{active.leadName || active.to}</h2>
-              <StatusChip status={active.status} />
-            </div>
-            {active.status === "sent" && active.sentAt ? <p className="mt-1 text-xs text-(color:--muted)">{t("sentAt", { date: displayDate(active.sentAt) })}</p> : null}
-            {active.status === "failed" && active.error ? <p className="mt-1 text-xs text-[#8a1c12]">{t("lastError", { message: errorMessage(active.error, 0) })}</p> : null}
-
-            <dl className="mt-4 space-y-2 border-b border-(color:--line) pb-4 text-sm">
-              <div className="flex items-center gap-3">
-                <dt className="w-16 shrink-0 text-(color:--muted)">{t("to")}</dt>
-                <dd className="flex min-w-0 items-center gap-1.5 truncate">
-                  {active.channel === "whatsapp" ? <FaWhatsapp aria-hidden="true" className="shrink-0 text-(color:--ash-700)" /> : <Mail size={14} aria-hidden="true" className="shrink-0 text-(color:--ash-700)" />}
-                  <span className="sr-only">{t(`channel.${active.channel}`)}:</span>{active.to}
-                </dd>
+        {hasItems && active ? (
+          <div className="mx-auto max-w-3xl">
+            {backButton}
+            <div className="flex min-w-0 flex-col rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight focus:outline-none">{active.leadName || active.to}</h2>
+                {activeItem?.source === "leadtita" ? <span className="rounded-full border border-(color:--lime-dark) px-2 py-0.5 text-[11px] font-medium text-(color:--ash-800)">{t("source.leadtita")}</span> : null}
+                <StatusChip kind="proposal" status={active.status} />
               </div>
-              {active.channel === "gmail" ? (
-                <div className="flex items-center gap-3">
-                  <dt className="w-16 shrink-0 text-(color:--muted)"><label htmlFor="proposal-subject">{t("subject")}</label></dt>
-                  <dd className="min-w-0 flex-1">
-                    <input
-                      id="proposal-subject"
-                      value={subject}
-                      readOnly={readOnly}
-                      onChange={(event) => edit("subject", event.target.value)}
-                      className="w-full rounded-md border border-transparent bg-transparent px-2 py-1 font-medium hover:border-(color:--line) focus-visible:border-(color:--line) focus-visible:outline-2 focus-visible:outline-(color:--ink) read-only:hover:border-transparent"
-                    />
-                  </dd>
+              {active.status === "sent" && active.sentAt ? <p className="mt-1 text-xs text-(color:--muted)">{t("sentAt", { date: displayDate(active.sentAt) })}</p> : null}
+              {active.status === "failed" && active.error ? <p className="mt-1 text-xs text-[#8a1c12]">{t("lastError", { message: errorMessage(active.error, 0) })}</p> : null}
+
+              <dl className="mt-4 space-y-2 border-b border-(color:--line) pb-4 text-sm">
+                {recipient(active)}
+                {active.channel === "gmail" ? (
+                  <div className="flex items-center gap-3">
+                    <dt className="w-16 shrink-0 text-(color:--muted)"><label htmlFor="proposal-subject">{t("subject")}</label></dt>
+                    <dd className="min-w-0 flex-1">
+                      <input
+                        id="proposal-subject"
+                        value={subject}
+                        readOnly={readOnly}
+                        onChange={(event) => edit("subject", event.target.value)}
+                        className="w-full rounded-md border border-transparent bg-transparent px-2 py-1 font-medium hover:border-(color:--line) focus-visible:border-(color:--line) focus-visible:outline-2 focus-visible:outline-(color:--ink) read-only:hover:border-transparent"
+                      />
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              <label htmlFor="proposal-body" className="sr-only">{t("body")}</label>
+              <textarea
+                id="proposal-body"
+                value={body}
+                readOnly={readOnly}
+                aria-describedby={readOnly ? "proposal-readonly" : undefined}
+                onChange={(event) => edit("body", event.target.value)}
+                rows={12}
+                className="mt-4 min-h-64 w-full flex-1 resize-y rounded-lg border border-(color:--line) bg-(--ash-50) p-4 text-sm leading-relaxed whitespace-pre-wrap text-(color:--ash-900) focus-visible:outline-2 focus-visible:outline-(color:--ink) read-only:cursor-default read-only:text-(color:--ash-700)"
+              />
+
+              {activeNotice?.kind === "error" ? (
+                <div className="mt-4">
+                  <ErrorBanner message={activeNotice.message}>
+                    {activeNotice.integrations ? <Link href="/integraciones" className={`rounded-md px-2 py-1 font-semibold underline underline-offset-2 ${FOCUS}`}>{w("goIntegrations")}</Link> : null}
+                  </ErrorBanner>
                 </div>
               ) : null}
-            </dl>
+              {activeNotice?.kind === "ok" ? (
+                <p role="status" className="mt-4 flex items-center gap-2 text-sm font-medium"><CircleCheck size={16} aria-hidden="true" className="text-(color:--lime-dark)" />{activeNotice.message}</p>
+              ) : null}
 
-            <label htmlFor="proposal-body" className="sr-only">{t("body")}</label>
-            <textarea
-              id="proposal-body"
-              value={body}
-              readOnly={readOnly}
-              aria-describedby={readOnly ? "proposal-readonly" : undefined}
-              onChange={(event) => edit("body", event.target.value)}
-              rows={12}
-              className="mt-4 min-h-64 w-full flex-1 resize-y rounded-lg border border-(color:--line) bg-(--ash-50) p-4 text-sm leading-relaxed whitespace-pre-wrap text-(color:--ash-900) focus-visible:outline-2 focus-visible:outline-(color:--ink) read-only:cursor-default read-only:text-(color:--ash-700)"
-            />
-
-            {activeNotice?.kind === "error" ? (
-              <div className="mt-4">
-                <ErrorBanner message={activeNotice.message}>
-                  {activeNotice.integrations ? <Link href="/integraciones" className={`rounded-md px-2 py-1 font-semibold underline underline-offset-2 ${FOCUS}`}>{w("goIntegrations")}</Link> : null}
-                </ErrorBanner>
-              </div>
-            ) : null}
-            {activeNotice?.kind === "ok" ? (
-              <p role="status" className="mt-4 flex items-center gap-2 text-sm font-medium"><CircleCheck size={16} aria-hidden="true" className="text-(color:--lime-dark)" />{activeNotice.message}</p>
-            ) : null}
-
-            {readOnly ? (
-              <p id="proposal-readonly" className="mt-4 flex items-center gap-2 text-sm text-(color:--muted)"><Lock size={15} aria-hidden="true" />{t("readOnly")}</p>
-            ) : (
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
-                <button type="button" className={SECONDARY_BUTTON} disabled={!dirty || Boolean(busy)} aria-busy={busy === "save"} onClick={() => void save()}>
-                  {busy === "save" ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
-                  {busy === "save" ? t("saving") : t("save")}
-                </button>
-                <button type="button" className={PRIMARY_BUTTON} disabled={Boolean(busy) || !body.trim()} aria-busy={busy === "send"} onClick={() => void send()}>
-                  {busy === "send" ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
-                  {busy === "send" ? t("sending") : t("send")}
-                </button>
-              </div>
-            )}
+              {readOnly ? (
+                <p id="proposal-readonly" className="mt-4 flex items-center gap-2 text-sm text-(color:--muted)"><Lock size={15} aria-hidden="true" />{t("readOnly")}</p>
+              ) : (
+                <div className="mt-4 flex flex-wrap justify-end gap-2">
+                  <button type="button" className={SECONDARY_BUTTON} disabled={!dirty || Boolean(busy)} aria-busy={busy === "save"} onClick={() => void save()}>
+                    {busy === "save" ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                    {busy === "save" ? t("saving") : t("save")}
+                  </button>
+                  <button type="button" className={PRIMARY_BUTTON} disabled={Boolean(busy) || !body.trim()} aria-busy={busy === "send"} onClick={() => void send()}>
+                    {busy === "send" ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
+                    {busy === "send" ? t("sending") : t("send")}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+
+        {hasItems && scheduled ? (
+          <div className="mx-auto max-w-3xl">
+            {backButton}
+            <div className="flex min-w-0 flex-col rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-6">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight focus:outline-none">{scheduled.leadName || scheduled.to}</h2>
+                <StatusChip kind="scheduled" status={scheduled.status} />
+              </div>
+              {scheduled.sentAt
+                ? <p className="mt-1 text-xs text-(color:--muted)">{t("leadtitaSentAt", { date: displayDate(scheduled.sentAt) })}</p>
+                : scheduled.sendAt ? <p className="mt-1 text-xs text-(color:--muted)">{t("scheduledFor", { date: displayDate(scheduled.sendAt) })}</p> : null}
+              {scheduled.status === "failed" && scheduled.error ? <p className="mt-1 text-xs text-[#8a1c12]">{t("lastError", { message: errorMessage(scheduled.error, 0) })}</p> : null}
+
+              <dl className="mt-4 space-y-2 border-b border-(color:--line) pb-4 text-sm">
+                {recipient(scheduled)}
+                {scheduled.channel === "gmail" && scheduled.subject ? (
+                  <div className="flex items-center gap-3">
+                    <dt className="w-16 shrink-0 text-(color:--muted)">{t("subject")}</dt>
+                    <dd className="min-w-0 flex-1 truncate px-2 py-1 font-medium">{scheduled.subject}</dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              <label htmlFor="scheduled-body" className="sr-only">{t("body")}</label>
+              <textarea
+                id="scheduled-body"
+                value={scheduled.body}
+                readOnly
+                aria-describedby="scheduled-note"
+                rows={12}
+                className="mt-4 min-h-64 w-full flex-1 cursor-default resize-y rounded-lg border border-(color:--line) bg-(--ash-50) p-4 text-sm leading-relaxed whitespace-pre-wrap text-(color:--ash-700) focus-visible:outline-2 focus-visible:outline-(color:--ink)"
+              />
+
+              <p id="scheduled-note" className="mt-4 flex items-start gap-2 text-sm text-(color:--muted)">
+                <Bot size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <span>
+                  {t.rich("leadtitaNote", {
+                    link: (chunks) => <Link href="/leadtita" className={`rounded-sm font-semibold text-(color:--ink) underline underline-offset-2 ${FOCUS}`}>{chunks}</Link>,
+                  })}
+                </span>
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

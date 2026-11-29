@@ -52,7 +52,7 @@ VER CAMPAÑAS DE UN NEGOCIO | "/negocios" > Botón "Ver campañas" > "/campanas?
 VER MIS CAMPAÑAS | Sidebar > "Mis campañas" ("/campanas") > GET "/api/sales-campaigns" > Tarjetas con "N leads" y "N propuestas" / "Sin propuestas"; abre la campaña de "?campaign=<id>" o, si no, la más reciente con propuestas
 VER LEADS DE UNA CAMPAÑA | "/campanas" > Tarjeta de campaña > GET "/api/sales-campaigns/<id>/leads"
 BUSCAR MÁS LEADS DE UNA CAMPAÑA | "/campanas" > Botón "Buscar más leads" > POST "/api/sales-campaigns/<id>/search"
-VER MIS PROPUESTAS | Sidebar > "Mis propuestas" ("/propuestas") o "/campanas" > "Ver propuestas" (solo si la campaña tiene propuestas; "/propuestas?campaign=<id>") > GET "/api/proposals"
+VER MIS PROPUESTAS | Sidebar > "Mis propuestas" ("/propuestas") o "/campanas" > "Ver propuestas" (solo si la campaña tiene propuestas; "/propuestas?campaign=<id>") > subsidebar "Todas las propuestas" junto al sidebar (buscador, contador; móvil: lista → detalle → "Volver a la lista") > GET "/api/proposals" (feed unificado: propuestas de /explorar y borradores de Leadtita, editables y enviables, etiquetados "Propuesta"/"Leadtita"; más mensajes programados de Leadtita de solo lectura; con filtro solo propuestas)
 EDITAR PROPUESTA | "/propuestas" > Asunto / Mensaje > Botón "Guardar" > PATCH "/api/proposals/<id>" (enviadas: solo lectura)
 ENVIAR PROPUESTA | "/propuestas" > Botón "Enviar" > POST "/api/proposals/<id>/send" (sin WhatsApp/Gmail > link "Ir a Integraciones")
 EXPORTAR LEADS CSV/XLSX | "/lead-suite?tab=leads" > "Exportar CSV" / "Exportar Excel" > "Todos": GET "/api/export/{csv,xlsx}?status=&q=" (todos los leads de la cuenta con búsqueda y filtro, tope 5000 filas) · Lote abierto: "?batchId=<id>"

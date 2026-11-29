@@ -94,7 +94,20 @@
       "sentAt": "Sent on {date}",
       "readOnly": "Sent proposals can't be edited.",
       "lastError": "Last attempt: {message}",
-      "unsaved": "Unsaved changes"
+      "unsaved": "Unsaved changes",
+      "subsidebarAria": "All proposals",
+      "searchAria": "Search proposals",
+      "searchPlaceholder": "Search by lead, contact or text",
+      "scheduledChip": "Leadtita · {status}",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…",
+      "noResults": "No proposals match your search.",
+      "back": "Back to the list",
+      "source": { "proposal": "Proposal", "leadtita": "Leadtita" },
+      "leadtitaStatus": { "scheduled": "Scheduled", "sending": "Sending", "queued": "Queued", "sent": "Sent", "delivered": "Delivered", "failed": "Failed", "cancelled": "Cancelled" },
+      "scheduledFor": "Scheduled for {date}",
+      "leadtitaSentAt": "Sent on {date}",
+      "leadtitaNote": "Message prepared by Leadtita. It is sent automatically on the scheduled date; to change it, ask <link>Leadtita</link>."
     }
   }
 }

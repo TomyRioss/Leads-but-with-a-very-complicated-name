@@ -59,7 +59,16 @@ async function expectNoHorizontalOverflow(page: Page) {
 const PAGES = [
   { name: "MIS NEGOCIOS", path: "/negocios", ready: (page: Page) => page.getByRole("article", { name: LONG }) },
   { name: "MIS CAMPAÑAS", path: "/campanas", ready: (page: Page) => page.locator("#campaign-leads-title") },
-  { name: "MIS PROPUESTAS", path: "/propuestas", ready: (page: Page) => page.getByLabel("Mensaje") },
+  {
+    name: "MIS PROPUESTAS", path: "/propuestas", ready: (page: Page) => page.getByRole("list", { name: "Propuestas" }),
+    // <901px abre en la lista (subsidebar): se abre la primera propuesta para cubrir también el editor con datos largos.
+    detail: async (page: Page, width: number) => {
+      if (width >= 901) return;
+      await page.getByRole("list", { name: "Propuestas" }).getByRole("button").first().click();
+      await expect(page.getByLabel("Mensaje")).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    },
+  },
   { name: "LEADS POR LOTE", path: "/lead-suite?tab=leads&view=lotes&batch=bt1", ready: (page: Page) => page.getByRole("radiogroup", { name: "Vista de leads" }) },
 ];
 
@@ -67,12 +76,13 @@ for (const width of [360, 768, 1280]) {
   test.describe(`responsive ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    for (const { name, path, ready } of PAGES) {
+    for (const { name, path, ready, detail } of PAGES) {
       test(`${name}: sin scroll horizontal con datos largos`, async ({ page }) => {
         await mockApi(page);
         await page.goto(path);
         await expect(ready(page)).toBeVisible();
         await expectNoHorizontalOverflow(page);
+        await detail?.(page, width);
       });
 
       test(`${name}: sin scroll horizontal en estado vacío`, async ({ page }) => {
