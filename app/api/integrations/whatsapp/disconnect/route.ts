@@ -1,4 +1,4 @@
-import { isWhatsAppConfigured, stopWhatsAppSession } from "@/lib/server/whatsapp";
+import { isWhatsAppConfigured, stopWhatsAppSession, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { json, requireUser, sameOrigin } from "../../google/_shared";
 
 export async function POST(request: Request) {
@@ -9,6 +9,8 @@ export async function POST(request: Request) {
   try {
     return json(await stopWhatsAppSession(user.id));
   } catch (error) {
+    // No active business: nothing is linked.
+    if (error instanceof WhatsAppNotConnectedError) return json({ status: "disconnected" });
     console.error("WhatsApp disconnect failed", error instanceof Error ? error.message : "unknown");
     return json({ error: "disconnect_failed" }, 503);
   }

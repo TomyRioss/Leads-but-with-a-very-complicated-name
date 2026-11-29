@@ -1,4 +1,4 @@
-import { isWhatsAppConfigured, startWhatsAppSession } from "@/lib/server/whatsapp";
+import { isWhatsAppConfigured, startWhatsAppSession, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { json, requireUser, sameOrigin } from "../../google/_shared";
 import { notConfiguredState, toClientState } from "../_shared";
 
@@ -14,6 +14,8 @@ export async function POST(request: Request) {
     if (session.status === "disconnected") return json({ error: "connect_failed" }, 502);
     return json(await toClientState(session, user.id));
   } catch (error) {
+    // Raised before reaching the worker: the user has no active business to link WhatsApp to.
+    if (error instanceof WhatsAppNotConnectedError) return json({ error: "no_active_business" }, 409);
     console.error("WhatsApp connect failed", error instanceof Error ? error.message : "unknown");
     return json({ error: "connect_failed" }, 503);
   }

@@ -5,11 +5,11 @@ import { config, logger } from './config.mjs';
 import { flushAllSync } from './store.mjs';
 import { kick as kickCallbacks, stopCallbacks } from './callbacks.mjs';
 import { startScheduler, stopScheduler } from './scheduler.mjs';
-import { enqueue, isKnownRef, messageStatus, pumpAll, stopQueue } from './queue.mjs';
+import { bindOwner, enqueue, isKnownRef, messageStatus, pumpAll, stopQueue } from './queue.mjs';
 import { deleteSession, getSocket, getState, restoreSessions, shutdownSessions, startSession } from './sessions.mjs';
 
 const BODY_LIMIT = 64 * 1024;
-const USER_ID_RE = /^[a-zA-Z0-9]{15}$/;
+const ID_RE = /^[a-zA-Z0-9]{15}$/;
 const PHONE_RE = /^[1-9][0-9]{7,14}$/;
 const SECRET_DIGEST = createHash('sha256').update(`Bearer ${config.secret}`).digest();
 
@@ -71,15 +71,15 @@ function parseItems(body) {
   return items.map((it) => {
     if (!it || typeof it !== 'object') throw new HttpError(400, 'invalid_items');
     if (!isStr(it.ref, 1, 64)) throw new HttpError(400, 'invalid_ref');
-    if (!isStr(it.leadId, 15, 15) || !USER_ID_RE.test(it.leadId)) throw new HttpError(400, 'invalid_lead_id');
+    if (!isStr(it.leadId, 15, 15) || !ID_RE.test(it.leadId)) throw new HttpError(400, 'invalid_lead_id');
     if (!isStr(it.text, 1, 1500) || !it.text.trim()) throw new HttpError(400, 'invalid_text');
     return { ref: it.ref, leadId: it.leadId, phone: typeof it.phone === 'string' ? it.phone : '', text: it.text };
   });
 }
 
-async function postMessages(userId, body) {
+async function postMessages(businessId, body) {
   const items = parseItems(body);
-  const sock = getSocket(userId);
+  const sock = getSocket(businessId);
   if (!sock) throw new HttpError(409, 'not_connected');
 
   const queued = [];
@@ -89,7 +89,7 @@ async function postMessages(userId, body) {
   const seen = new Set();
 
   for (const it of items) {
-    if (seen.has(it.ref) || isKnownRef(userId, it.ref)) {
+    if (seen.has(it.ref) || isKnownRef(businessId, it.ref)) {
       duplicates.push(it.ref);
       continue;
     }
@@ -102,7 +102,7 @@ async function postMessages(userId, body) {
     try {
       [result] = (await sock.onWhatsApp(`${it.phone}@s.whatsapp.net`)) ?? [];
     } catch (err) {
-      logger.warn({ userId, ref: it.ref, err: err?.message }, 'onWhatsApp lookup failed');
+      logger.warn({ businessId, ref: it.ref, err: err?.message }, 'onWhatsApp lookup failed');
       invalid.push({ ref: it.ref, reason: 'lookup_failed' });
       continue;
     }
@@ -114,7 +114,7 @@ async function postMessages(userId, body) {
     queued.push(it.ref);
   }
 
-  const etaSeconds = accepted.length ? enqueue(userId, accepted) : 0;
+  const etaSeconds = accepted.length ? enqueue(businessId, accepted) : 0;
   return { queued, duplicates, invalid, etaSeconds };
 }
 
@@ -125,12 +125,12 @@ const checkCache = new Map();
 // WhatsApp registers some mobiles with an extra digit (AR 549..., MX 521...): compare without it.
 const sameNumber = (phone) => phone.replace(/^549/, '54').replace(/^521/, '52');
 
-async function postCheck(userId, body) {
+async function postCheck(businessId, body) {
   const phones = body?.phones;
   if (!Array.isArray(phones) || phones.length < 1 || phones.length > 25 || !phones.every((p) => typeof p === 'string' && PHONE_RE.test(p))) {
     throw new HttpError(400, 'invalid_phones');
   }
-  const sock = getSocket(userId);
+  const sock = getSocket(businessId);
   if (!sock) throw new HttpError(409, 'not_connected');
 
   const now = Date.now();
@@ -146,7 +146,7 @@ async function postCheck(userId, body) {
     try {
       found = (await sock.onWhatsApp(...unknown.map((p) => `${p}@s.whatsapp.net`))) ?? [];
     } catch (err) {
-      logger.warn({ userId, err: err?.message }, 'onWhatsApp check failed');
+      logger.warn({ businessId, err: err?.message }, 'onWhatsApp check failed');
     }
     const registered = new Set((found ?? []).filter((r) => r?.exists).map((r) => sameNumber(String(r.jid).split('@')[0])));
     for (const phone of unknown) {
@@ -172,31 +172,37 @@ async function route(req, res) {
   if (!authorized(req)) return send(res, 401, { error: 'unauthorized' });
   if (parts[0] !== 'sessions' || parts.length < 2 || parts.length > 4) return send(res, 404, { error: 'not_found' });
 
-  const userId = parts[1];
-  if (!USER_ID_RE.test(userId)) return send(res, 400, { error: 'invalid_user_id' });
+  const businessId = parts[1];
+  if (!ID_RE.test(businessId)) return send(res, 400, { error: 'invalid_business_id' });
+  // owner = leadta user who owns the business; the monthly cap counts per owner. Missing = legacy caller.
+  const owner = url.searchParams.get('owner');
+  if (owner !== null) {
+    if (!ID_RE.test(owner)) return send(res, 400, { error: 'invalid_owner' });
+    bindOwner(businessId, owner);
+  }
   const action = parts[2];
 
   if (action === 'messages' && parts.length === 4 && req.method === 'GET') {
     const ref = parts[3];
     if (!/^[a-f0-9]{40}$/.test(ref)) return send(res, 400, { error: 'invalid_ref' });
-    return send(res, 200, { status: messageStatus(userId, ref), connection: getState(userId).status });
+    return send(res, 200, { status: messageStatus(businessId, ref), connection: getState(businessId).status });
   }
   if (action === 'messages' && parts.length === 3 && req.method === 'GET') {
     const refs = url.searchParams.getAll('ref');
     if (!refs.length || refs.length > 25 || refs.some((ref) => !/^[a-f0-9]{40}$/.test(ref))) return send(res, 400, { error: 'invalid_refs' });
-    return send(res, 200, { statuses: Object.fromEntries(refs.map((ref) => [ref, messageStatus(userId, ref)])), connection: getState(userId).status });
+    return send(res, 200, { statuses: Object.fromEntries(refs.map((ref) => [ref, messageStatus(businessId, ref)])), connection: getState(businessId).status });
   }
 
-  if (!action && req.method === 'GET') return send(res, 200, getState(userId));
-  if (!action && req.method === 'DELETE') return send(res, 200, await deleteSession(userId));
-  if (action === 'start' && req.method === 'POST') return send(res, 200, await startSession(userId));
+  if (!action && req.method === 'GET') return send(res, 200, getState(businessId));
+  if (!action && req.method === 'DELETE') return send(res, 200, await deleteSession(businessId));
+  if (action === 'start' && req.method === 'POST') return send(res, 200, await startSession(businessId));
   if (action === 'check' && req.method === 'POST') {
     const body = await readJson(req);
-    return send(res, 200, await postCheck(userId, body));
+    return send(res, 200, await postCheck(businessId, body));
   }
   if (action === 'messages' && req.method === 'POST') {
     const body = await readJson(req);
-    return send(res, 200, await postMessages(userId, body));
+    return send(res, 200, await postMessages(businessId, body));
   }
   return send(res, 404, { error: 'not_found' });
 }

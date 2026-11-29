@@ -1,8 +1,8 @@
 FEATURE | ROUTE
 --- | ---
 VER LANDING | "/"
-IR A PLANES DESDE LANDING | "/" > Header > Link "Pricing"
-IR A BLOG DESDE LANDING | "/" > Header > Link "Blog"
+IR A PLANES DESDE LANDING | "/" > Header > Link "Precios" (en "/en": "Pricing"); navbar sin "Producto" ni "Blog"
+IR A BLOG DESDE LANDING | "/" > Footer > "Blog"
 IR A LOGIN DESDE LANDING | "/" > Header > Botón "Ingresar"
 IR A REGISTRO DESDE LANDING | "/" > Header > Botón "Crear cuenta"
 CAMBIAR IDIOMA | "/" > Selector de idioma > "English" ("/en")
@@ -56,7 +56,7 @@ EDITAR PROPUESTA | "/propuestas" > Asunto / Mensaje > Botón "Guardar" > PATCH "
 ENVIAR PROPUESTA | "/propuestas" > Botón "Enviar" > POST "/api/proposals/<id>/send" (sin WhatsApp/Gmail > link "Ir a Integraciones")
 EXPORTAR LEADS CSV/XLSX | "/historial" > Vista por lote > "Descargar CSV" / "Descargar XLSX" ("/api/export/xlsx")
 VER HISTORIAL DE LOTES | "/historial" > GET "/api/history"
-CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP) | "/integraciones" > Botones "Conectar"
+CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP) | "/integraciones" > Botones "Conectar" (Gmail/Calendar/Drive y WhatsApp quedan conectados al negocio activo; plan y topes son por cuenta)
 AUTORIZAR CLIENTE OAUTH (MCP) | "/oauth/authorize"
 SERVIDOR MCP | POST "/api/mcp" + "/.well-known/oauth-authorization-server"
 PANEL OWNER | "/owner" > GET "/api/owner/me"

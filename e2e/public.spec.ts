@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+// Sin el popup de registro a los 4 s: con el dev server lento tapa los clicks. Solo lo necesita el test que prueba el modal.
+test.beforeEach(async ({ page }, info) => {
+  if (info.title !== "NAVEGAR DESDE UN MODAL NO BLOQUEA LA PÁGINA") {
+    await page.addInitScript(() => localStorage.setItem("leadta:signup-popup-seen", "1"));
+  }
+});
+
 test("VER LANDING", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
@@ -14,13 +21,18 @@ test("HERO DE LANDING PROMETE 25 CLIENTES POTENCIALES", async ({ page }) => {
 
 test("IR A PLANES DESDE LANDING", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Pricing" }).click();
+  const nav = page.getByRole("banner");
+  await expect(nav.getByRole("link", { name: "Producto" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Blog" })).toHaveCount(0);
+  await nav.getByRole("link", { name: "Precios" }).click();
   await expect(page).toHaveURL(/\/pricing$/);
+  await page.goto("/en");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Pricing" })).toBeVisible();
 });
 
 test("IR A BLOG DESDE LANDING", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Blog" }).click();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Blog", exact: true }).click();
   await expect(page).toHaveURL(/\/blog$/);
 });
 
@@ -131,7 +143,6 @@ test("VENDO SERVICIOS", async ({ page }) => {
 test("VENDO SERVICIOS SE CIERRA TRAS VOLVER ATRÁS", async ({ page }) => {
   // Start simulado: no crea corrida en producción. Al volver, la página se restaura con su estado y el modal debe poder cerrarse.
   await page.route("**/api/explore/start", (route) => route.fulfill({ status: 200, json: { ok: true } }));
-  await page.addInitScript(() => localStorage.setItem("leadta:signup-popup-seen", "1")); // Sin el popup de registro a los 4 s.
   await page.goto("/");
   const web = page.getByRole("textbox", { name: "Tu sitio web" });
   await web.fill("loruppa.com");

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { parseGoogleFeatures } from "@/lib/server/google-connections";
+import { getActiveBusinessId } from "@/lib/server/workspace/active";
 import { NONCE_COOKIE, STATE_TTL_SECONDS, appOrigin, createState, driveScopes, isConfigured, noStore, redirectUri, redirectWithFlash, requireUser, safeReturnTo } from "../_shared";
 
 export async function GET(request: NextRequest) {
@@ -10,7 +11,10 @@ export async function GET(request: NextRequest) {
   const features = parseGoogleFeatures(request.nextUrl.searchParams.get("features"));
   if (!isConfigured()) return redirectWithFlash(returnTo, "not_configured", features[0] ?? "drive");
 
-  const { state, nonce } = createState(user.id, returnTo);
+  // La conexión es por negocio: se liga al negocio activo verificado en el servidor.
+  const businessId = await getActiveBusinessId(user.id).catch(() => "");
+  if (!businessId) return redirectWithFlash(returnTo, "error", features[0] ?? "drive");
+  const { state, nonce } = createState(user.id, businessId, returnTo);
   const authorizeUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authorizeUrl.search = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID ?? "",

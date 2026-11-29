@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { saveConnection } from "@/lib/server/google-connections";
+import { getBusiness } from "@/lib/server/workspace/repository";
 import { NONCE_COOKIE, redirectUri, redirectWithFlash, requireUser, safeReturnTo, verifyState } from "../_shared";
 
 type TokenResponse = { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; id_token?: string };
@@ -31,6 +32,8 @@ export async function GET(request: NextRequest) {
   if (!code) return finish(returnTo, "error");
 
   try {
+    // El negocio del state tiene que seguir siendo del usuario antes de canjear el código.
+    if (!(await getBusiness(user.id, state.b))) return finish(returnTo, "error");
     const exchange = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -58,7 +61,7 @@ export async function GET(request: NextRequest) {
       accessToken: tokens.access_token,
       ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}),
       accessExpiresAt: new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000).toISOString(),
-    });
+    }, state.b);
     return finish(returnTo, "connected");
   } catch (error) {
     console.error("Google Drive connect failed", error instanceof Error ? error.name : "unknown");

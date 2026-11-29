@@ -1,4 +1,4 @@
-// Baileys socket lifecycle per user.
+// Baileys socket lifecycle per business (session key = leadta business id).
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -36,52 +36,53 @@ console.warn = (...args) => {
   originalConsoleWarn(...args);
 };
 
-/** userId -> { sock, status, qr, phone, attempts, reconnectTimer, qrTimer, qrStartedAt, closing } */
+/** businessId -> { sock, status, qr, phone, attempts, reconnectTimer, qrTimer, qrStartedAt, closing } */
 const sessions = new Map();
 let shuttingDown = false;
 
-const authDir = (userId) => path.join(SESSIONS_DIR, userId);
+const authDir = (businessId) => path.join(SESSIONS_DIR, businessId);
 const digitsOf = (jid) => (jid ? jidDecode(jid)?.user ?? null : null);
 
-export function getSocket(userId) {
-  const s = sessions.get(userId);
+export function getSocket(businessId) {
+  const s = sessions.get(businessId);
   return s && s.status === 'connected' ? s.sock : null;
 }
 
 setSessionProvider({ getSocket });
 
-export function getState(userId) {
-  const s = sessions.get(userId);
+export function getState(businessId) {
+  const s = sessions.get(businessId);
   return {
     status: s?.status ?? 'disconnected',
     qr: s?.status === 'qr' ? s.qr : null,
     phone: s?.phone ?? null,
-    ...stats(userId),
+    ...stats(businessId),
   };
 }
 
-export async function startSession(userId) {
-  const existing = sessions.get(userId);
-  if (existing && existing.status !== 'disconnected') return getState(userId);
+export async function startSession(businessId) {
+  const existing = sessions.get(businessId);
+  if (existing && existing.status !== 'disconnected') return getState(businessId);
   const s = existing ?? { sock: null, status: 'connecting', qr: null, phone: null, attempts: 0 };
   s.status = 'connecting';
   s.closing = false;
   s.attempts = 0;
   s.qrStartedAt = null;
-  sessions.set(userId, s);
+  sessions.set(businessId, s);
   try {
-    await connect(userId, s);
+    await connect(businessId, s);
   } catch (err) {
-    logger.error({ err, userId }, 'failed to create socket');
+    logger.error({ err, businessId }, 'failed to create socket');
     s.status = 'disconnected';
   }
-  return getState(userId);
+  return getState(businessId);
 }
 
-async function connect(userId, s) {
-  const { state, saveCreds } = await useMultiFileAuthState(authDir(userId));
+async function connect(businessId, s) {
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- Baileys API, not a React hook.
+  const { state, saveCreds } = await useMultiFileAuthState(authDir(businessId));
   if (s.closing || shuttingDown) return;
-  const log = baileysLogger.child({ userId });
+  const log = baileysLogger.child({ businessId });
   const sock = makeWASocket({
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, log) },
     logger: log,
@@ -102,7 +103,7 @@ async function connect(userId, s) {
     if (qr) {
       if (!s.qrStartedAt) {
         s.qrStartedAt = Date.now();
-        s.qrTimer = setTimeout(() => void abortPairing(userId, s, 'qr_timeout'), QR_WINDOW_MS);
+        s.qrTimer = setTimeout(() => void abortPairing(businessId, s, 'qr_timeout'), QR_WINDOW_MS);
       }
       s.status = 'qr';
       s.qr = qr;
@@ -117,8 +118,8 @@ async function connect(userId, s) {
       s.attempts = 0;
       const user = sock.user;
       s.phone = digitsOf(user?.phoneNumber) ?? (isLidUser(user?.id) ? null : digitsOf(user?.id));
-      logger.info({ userId }, 'session connected');
-      pump(userId);
+      logger.info({ businessId }, 'session connected');
+      pump(businessId);
     }
 
     if (connection === 'close') {
@@ -127,15 +128,15 @@ async function connect(userId, s) {
       const code = lastDisconnect?.error?.output?.statusCode;
       const registered = !!state.creds.me?.id;
       const reason = Object.entries(DisconnectReason).find(([, value]) => value === code)?.[0] ?? 'unknown';
-      logger.warn({ userId, code, reason, registered }, 'connection closed');
+      logger.warn({ businessId, code, reason, registered }, 'connection closed');
 
       if (code === DisconnectReason.loggedOut) {
-        void wipe(userId, s);
+        void wipe(businessId, s);
         return;
       }
       const qrExpired = s.qrStartedAt && Date.now() - s.qrStartedAt >= QR_WINDOW_MS;
       if (!registered && (code === DisconnectReason.timedOut || qrExpired)) {
-        void abortPairing(userId, s, 'qr_expired');
+        void abortPairing(businessId, s, 'qr_expired');
         return;
       }
       if (code === DisconnectReason.connectionReplaced) {
@@ -144,28 +145,28 @@ async function connect(userId, s) {
         s.sock = null;
         return;
       }
-      scheduleReconnect(userId, s, code === DisconnectReason.restartRequired ? 0 : undefined);
+      scheduleReconnect(businessId, s, code === DisconnectReason.restartRequired ? 0 : undefined);
     }
   });
 
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     if (type !== 'notify') return;
     for (const msg of messages) {
-      handleIncoming(userId, sock, msg).catch((err) =>
-        logger.warn({ userId, err: err?.message }, 'incoming handler error'),
+      handleIncoming(businessId, sock, msg).catch((err) =>
+        logger.warn({ businessId, err: err?.message }, 'incoming handler error'),
       );
     }
   });
 }
 
-function scheduleReconnect(userId, s, forcedDelay) {
+function scheduleReconnect(businessId, s, forcedDelay) {
   if (s.attempts >= MAX_RECONNECT_ATTEMPTS) {
     clearTimeout(s.reconnectTimer);
     s.reconnectTimer = null;
     s.status = 'disconnected';
     s.qr = null;
     s.sock = null;
-    logger.warn({ userId, attempts: s.attempts }, 'reconnect limit reached; waiting for manual retry');
+    logger.warn({ businessId, attempts: s.attempts }, 'reconnect limit reached; waiting for manual retry');
     return;
   }
   s.status = 'connecting';
@@ -175,26 +176,26 @@ function scheduleReconnect(userId, s, forcedDelay) {
   s.reconnectTimer = setTimeout(() => {
     s.reconnectTimer = null;
     if (s.closing || shuttingDown) return;
-    connect(userId, s).catch((err) => {
-      logger.error({ err, userId }, 'reconnect failed');
-      scheduleReconnect(userId, s);
+    connect(businessId, s).catch((err) => {
+      logger.error({ err, businessId }, 'reconnect failed');
+      scheduleReconnect(businessId, s);
     });
   }, delay);
 }
 
-async function abortPairing(userId, s, reason) {
-  logger.info({ userId, reason }, 'pairing aborted');
+async function abortPairing(businessId, s, reason) {
+  logger.info({ businessId, reason }, 'pairing aborted');
   await closeSocket(s, false);
   // Unregistered creds are useless and would re-trigger a QR on boot.
-  await fsp.rm(authDir(userId), { recursive: true, force: true }).catch(() => {});
+  await fsp.rm(authDir(businessId), { recursive: true, force: true }).catch(() => {});
   s.status = 'disconnected';
   s.qrStartedAt = null;
 }
 
-async function wipe(userId, s) {
-  logger.warn({ userId }, 'session logged out, wiping auth');
+async function wipe(businessId, s) {
+  logger.warn({ businessId }, 'session logged out, wiping auth');
   await closeSocket(s, false);
-  await fsp.rm(authDir(userId), { recursive: true, force: true }).catch(() => {});
+  await fsp.rm(authDir(businessId), { recursive: true, force: true }).catch(() => {});
   s.status = 'disconnected';
   s.phone = null;
 }
@@ -217,15 +218,15 @@ async function closeSocket(s, logout) {
   sock.ev.removeAllListeners();
 }
 
-export async function deleteSession(userId) {
-  const s = sessions.get(userId);
+export async function deleteSession(businessId) {
+  const s = sessions.get(businessId);
   if (s) {
     await closeSocket(s, s.status === 'connected');
-    sessions.delete(userId);
+    sessions.delete(businessId);
   }
-  await fsp.rm(authDir(userId), { recursive: true, force: true });
-  dropQueue(userId);
-  await dropContacts(userId);
+  await fsp.rm(authDir(businessId), { recursive: true, force: true });
+  dropQueue(businessId);
+  await dropContacts(businessId);
   return { status: 'disconnected' };
 }
 
@@ -242,7 +243,7 @@ function textOf(message) {
   );
 }
 
-async function handleIncoming(userId, sock, msg) {
+async function handleIncoming(businessId, sock, msg) {
   const key = msg.key;
   if (!key || key.fromMe || !msg.message) return;
   const jid = key.remoteJid;
@@ -263,14 +264,14 @@ async function handleIncoming(userId, sock, msg) {
     if (key.remoteJidAlt && isLidUser(key.remoteJidAlt)) lid = digitsOf(key.remoteJidAlt);
   }
 
-  const leadId = findLead(userId, { phone, lid });
-  if (!leadId || hasReplied(userId, leadId)) return;
-  markReplied(userId, leadId);
+  const leadId = findLead(businessId, { phone, lid });
+  if (!leadId || hasReplied(businessId, leadId)) return;
+  markReplied(businessId, leadId);
   const ts = Number(msg.messageTimestamp) || 0;
-  logger.info({ userId, leadId }, 'lead replied');
+  logger.info({ businessId, leadId }, 'lead replied');
   emitCallback({
     type: 'replied',
-    userId,
+    businessId,
     leadId,
     text: textOf(msg.message).slice(0, 500),
     at: new Date(ts ? ts * 1000 : Date.now()).toISOString(),

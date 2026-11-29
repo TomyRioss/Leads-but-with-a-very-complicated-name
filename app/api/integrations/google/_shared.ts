@@ -38,20 +38,21 @@ export function safeReturnTo(value: string | null | undefined) {
   return RETURN_PATHS.includes(value ?? "") ? value as string : "/leadtita";
 }
 
-type StatePayload = { u: string; n: string; r: string; e: number };
+type StatePayload = { u: string; b: string; n: string; r: string; e: number };
+const BUSINESS_ID = /^[a-zA-Z0-9]{15}$/;
 
-// Firmado con el client secret del OAuth (secreto de servidor ya existente); ligado al usuario y a un nonce en cookie.
+// Firmado con el client secret del OAuth (secreto de servidor ya existente); ligado al usuario, al negocio y a un nonce en cookie.
 function sign(data: string) {
   return createHmac("sha256", `${process.env.GOOGLE_CLIENT_SECRET}:gdrive-state`).update(data).digest("base64url");
 }
 
-export function createState(userId: string, returnTo: string) {
+export function createState(userId: string, businessId: string, returnTo: string) {
   const nonce = randomBytes(24).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ u: userId, n: nonce, r: returnTo, e: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS } satisfies StatePayload)).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ u: userId, b: businessId, n: nonce, r: returnTo, e: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS } satisfies StatePayload)).toString("base64url");
   return { state: `${payload}.${sign(payload)}`, nonce };
 }
 
-/** Pura salvo el secreto: valida firma, vencimiento, nonce de cookie y usuario. */
+/** Pura salvo el secreto: valida firma, vencimiento, nonce de cookie, usuario y formato del negocio. */
 export function verifyState(state: string, nonce: string, userId: string): StatePayload | null {
   const [payload, signature] = state.split(".");
   if (!payload || !signature || !nonce) return null;
@@ -61,7 +62,7 @@ export function verifyState(state: string, nonce: string, userId: string): State
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as StatePayload;
     const nonceOk = Buffer.from(data.n).length === Buffer.from(nonce).length && timingSafeEqual(Buffer.from(data.n), Buffer.from(nonce));
-    if (!nonceOk || data.u !== userId || data.e < Date.now() / 1000) return null;
+    if (!nonceOk || data.u !== userId || typeof data.b !== "string" || !BUSINESS_ID.test(data.b) || data.e < Date.now() / 1000) return null;
     return data;
   } catch {
     return null;

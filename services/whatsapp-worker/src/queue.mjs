@@ -1,4 +1,5 @@
-// Per-user FIFO outbound queue with a monthly limit and random spacing.
+// Per-business FIFO outbound queue with random spacing. The monthly limit counts per owner account
+// (the leadta user who owns the business), shared across that owner's businesses.
 import { config, logger } from './config.mjs';
 import { state, saveState, rememberContact } from './store.mjs';
 import { emitCallback } from './callbacks.mjs';
@@ -34,43 +35,70 @@ const randomDelay = () =>
   config.minDelayMs + Math.floor(Math.random() * (config.maxDelayMs - config.minDelayMs + 1));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let sessions = null; // { getSocket(userId) -> sock|null } injected to avoid an import cycle
+let sessions = null; // { getSocket(businessId) -> sock|null } injected to avoid an import cycle
 export const setSessionProvider = (p) => { sessions = p; };
 
-const timers = new Map(); // userId -> Timeout
+const timers = new Map(); // businessId -> Timeout
 const busy = new Set();
 let stopped = false;
 
-export function userState(userId) {
-  let u = state.users[userId];
+/** Owner account of a session; legacy sessions without an owner count on their own key. */
+export const accountOf = (businessId) => state.owners[businessId] ?? businessId;
+
+export function bindOwner(businessId, ownerId) {
+  if (state.owners[businessId] === ownerId) return;
+  state.owners[businessId] = ownerId;
+  saveState();
+}
+
+export function userState(businessId) {
+  let u = state.users[businessId];
   if (!u) {
-    u = state.users[userId] = { queue: [], sentRefs: [], month: thisMonth(), sentMonth: 0, nextAt: 0 };
+    u = state.users[businessId] = { queue: [], sentRefs: [], nextAt: 0 };
   }
   // State saved before the monthly quota had a daily counter: today's sends count toward this month.
-  if (u.month === undefined) {
+  // The legacy month/sentMonth fields only seed the owner account (accountState).
+  if (u.month === undefined && 'day' in u) {
     u.month = thisMonth();
     u.sentMonth = typeof u.day === 'string' && u.day.startsWith(u.month) ? u.sentToday || 0 : 0;
     delete u.day;
     delete u.sentToday;
   }
-  const mo = thisMonth();
-  if (u.month !== mo) { u.month = mo; u.sentMonth = 0; }
   return u;
 }
 
-export function stats(userId) {
-  const u = state.users[userId] ? userState(userId) : null;
-  return { sentThisMonth: u ? u.sentMonth : 0, monthlyLimit: config.monthlyLimit, queued: u ? u.queue.length : 0 };
+/** Monthly counter of the session's owner account, with month rollover. */
+function accountState(businessId) {
+  const id = accountOf(businessId);
+  const mo = thisMonth();
+  let a = state.accounts[id];
+  if (!a) {
+    // In-place upgrade: the session's legacy counter for this month seeds the account, so the cap is not reset.
+    const u = state.users[businessId] ? userState(businessId) : null;
+    a = state.accounts[id] = { month: mo, sentMonth: u?.month === mo ? u.sentMonth || 0 : 0 };
+  }
+  if (a.month !== mo) { a.month = mo; a.sentMonth = 0; }
+  return a;
 }
 
-export function isKnownRef(userId, ref) {
-  const u = state.users[userId];
+export function stats(businessId) {
+  const account = accountOf(businessId);
+  const known = state.accounts[account] || state.users[businessId];
+  let queued = 0;
+  for (const [id, u] of Object.entries(state.users)) {
+    if (accountOf(id) === account) queued += u.queue.length;
+  }
+  return { sentThisMonth: known ? accountState(businessId).sentMonth : 0, monthlyLimit: config.monthlyLimit, queued };
+}
+
+export function isKnownRef(businessId, ref) {
+  const u = state.users[businessId];
   if (!u) return false;
   return u.queue.some((q) => q.ref === ref) || u.sentRefs.includes(ref);
 }
 
-export function messageStatus(userId, ref) {
-  const u = state.users[userId];
+export function messageStatus(businessId, ref) {
+  const u = state.users[businessId];
   if (!u) return "unknown";
   if (u.queue.some((item) => item.ref === ref)) return "queued";
   if (u.failedRefs?.includes(ref)) return "failed";
@@ -79,10 +107,10 @@ export function messageStatus(userId, ref) {
 }
 
 /** Estimated seconds until the item at queue index `idx` is sent. */
-function etaFor(u, idx) {
+function etaFor(businessId, u, idx) {
   const now = Date.now();
   const avg = (config.minDelayMs + config.maxDelayMs) / 2;
-  const remaining = Math.max(0, config.monthlyLimit - u.sentMonth);
+  const remaining = Math.max(0, config.monthlyLimit - accountState(businessId).sentMonth);
   let ms;
   if (idx < remaining) {
     ms = Math.max(0, u.nextAt - now) + idx * avg;
@@ -93,30 +121,30 @@ function etaFor(u, idx) {
   return Math.round(ms / 1000);
 }
 
-export function enqueue(userId, items) {
-  const u = userState(userId);
+export function enqueue(businessId, items) {
+  const u = userState(businessId);
   for (const it of items) u.queue.push({ ...it, attempts: 0, queuedAt: Date.now() });
   saveState();
-  const eta = u.queue.length ? etaFor(u, u.queue.length - 1) : 0;
-  pump(userId);
+  const eta = u.queue.length ? etaFor(businessId, u, u.queue.length - 1) : 0;
+  pump(businessId);
   return eta;
 }
 
-export function dropQueue(userId) {
-  const u = state.users[userId];
-  clearTimer(userId);
+export function dropQueue(businessId) {
+  const u = state.users[businessId];
+  clearTimer(businessId);
   if (u) { u.queue = []; saveState(); }
 }
 
-function clearTimer(userId) {
-  const t = timers.get(userId);
-  if (t) { clearTimeout(t); timers.delete(userId); }
+function clearTimer(businessId) {
+  const t = timers.get(businessId);
+  if (t) { clearTimeout(t); timers.delete(businessId); }
 }
 
-function wakeIn(userId, ms) {
-  clearTimer(userId);
-  const t = setTimeout(() => { timers.delete(userId); pump(userId); }, Math.max(0, ms));
-  timers.set(userId, t);
+function wakeIn(businessId, ms) {
+  clearTimer(businessId);
+  const t = setTimeout(() => { timers.delete(businessId); pump(businessId); }, Math.max(0, ms));
+  timers.set(businessId, t);
 }
 
 function isConnectionError(err) {
@@ -125,26 +153,25 @@ function isConnectionError(err) {
   return code === 428 || code === 408 || /connection (closed|lost)|timed out|not open/i.test(msg);
 }
 
-export function pump(userId) {
-  if (stopped || busy.has(userId) || timers.has(userId)) return;
-  const u = state.users[userId];
+export function pump(businessId) {
+  if (stopped || busy.has(businessId) || timers.has(businessId)) return;
+  const u = state.users[businessId];
   if (!u || !u.queue.length) return;
-  userState(userId); // month rollover
-  const sock = sessions?.getSocket(userId);
+  const sock = sessions?.getSocket(businessId);
   if (!sock) return; // waits until session connects (sessions calls pump on open)
-  if (u.sentMonth >= config.monthlyLimit) return wakeIn(userId, Math.min(msUntilNextMonth(), 2_147_000_000));
+  if (accountState(businessId).sentMonth >= config.monthlyLimit) return wakeIn(businessId, Math.min(msUntilNextMonth(), 2_147_000_000));
   const wait = u.nextAt - Date.now();
-  if (wait > 0) return wakeIn(userId, wait);
-  busy.add(userId);
-  sendHead(userId, u, sock)
-    .catch((err) => logger.error({ err, userId }, 'queue send loop error'))
+  if (wait > 0) return wakeIn(businessId, wait);
+  busy.add(businessId);
+  sendHead(businessId, u, sock)
+    .catch((err) => logger.error({ err, businessId }, 'queue send loop error'))
     .finally(() => {
-      busy.delete(userId);
-      pump(userId);
+      busy.delete(businessId);
+      pump(businessId);
     });
 }
 
-async function sendHead(userId, u, sock) {
+async function sendHead(businessId, u, sock) {
   const item = u.queue[0];
   try {
     await sock.sendPresenceUpdate('composing', item.jid).catch(() => {});
@@ -155,13 +182,13 @@ async function sendHead(userId, u, sock) {
   } catch (err) {
     item.attempts += 1;
     const transient = isConnectionError(err);
-    logger.warn({ userId, ref: item.ref, attempts: item.attempts, transient, err: err?.message }, 'send failed');
+    logger.warn({ businessId, ref: item.ref, attempts: item.attempts, transient, err: err?.message }, 'send failed');
     const maxAttempts = transient ? MAX_TRANSIENT_SEND_ATTEMPTS : MAX_SEND_ATTEMPTS;
     if (item.attempts >= maxAttempts) {
       u.queue.shift();
       pushRef(u, "failedRefs", item.ref);
       emitCallback({
-        type: 'failed', userId, leadId: item.leadId, ref: item.ref,
+        type: 'failed', businessId, leadId: item.leadId, ref: item.ref,
         reason: String(err?.message || (transient ? 'connection_unavailable' : 'send_failed')).slice(0, 200), at: new Date().toISOString(),
       });
     }
@@ -172,7 +199,7 @@ async function sendHead(userId, u, sock) {
 
   u.queue.shift();
   pushRef(u, "sentRefs", item.ref);
-  userState(userId).sentMonth += 1;
+  accountState(businessId).sentMonth += 1;
   u.nextAt = Date.now() + randomDelay();
   saveState();
 
@@ -182,10 +209,10 @@ async function sendHead(userId, u, sock) {
     if (l) lid = l.split('@')[0].split(':')[0];
   } catch { /* optional */ }
   const jidDigits = item.jid.split('@')[0].split(':')[0];
-  rememberContact(userId, { leadId: item.leadId, phones: [...new Set([item.phone, jidDigits])], lid });
+  rememberContact(businessId, { leadId: item.leadId, phones: [...new Set([item.phone, jidDigits])], lid });
 
-  logger.info({ userId, ref: item.ref }, 'message sent');
-  emitCallback({ type: 'sent', userId, leadId: item.leadId, ref: item.ref, text: item.text, at: new Date().toISOString() });
+  logger.info({ businessId, ref: item.ref }, 'message sent');
+  emitCallback({ type: 'sent', businessId, leadId: item.leadId, ref: item.ref, text: item.text, at: new Date().toISOString() });
 }
 
 function pushRef(u, key, ref) {
@@ -195,7 +222,7 @@ function pushRef(u, key, ref) {
 }
 
 export function pumpAll() {
-  for (const userId of Object.keys(state.users)) pump(userId);
+  for (const businessId of Object.keys(state.users)) pump(businessId);
 }
 
 export function stopQueue() {

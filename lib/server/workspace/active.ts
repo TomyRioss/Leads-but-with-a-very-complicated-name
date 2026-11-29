@@ -1,6 +1,6 @@
 import "server-only";
 import type { Business } from "@/lib/workspace/types";
-import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { createBusiness, getBusiness, listBusinesses } from "@/lib/server/workspace/repository";
 import { isRecordId } from "@/lib/server/workspace/mapping";
 import { getCommercialProfile } from "@/lib/server/user-profile";
@@ -23,6 +23,19 @@ export async function getActiveBusiness(userId: string): Promise<Business | null
 /** Id del negocio activo; "" si no hay, si se borró o si no es del usuario. */
 export async function getActiveBusinessId(userId: string): Promise<string> {
   return (await getActiveBusiness(userId))?.id ?? "";
+}
+
+/** Dueño (users.id) de un negocio; "" si no existe. Los callbacks del worker solo conocen el negocio. */
+export async function getBusinessOwnerId(businessId: string): Promise<string> {
+  if (!isRecordId(businessId)) return "";
+  try {
+    const record = await pocketBaseFetch<{ user?: unknown }>(`/api/collections/businesses/records/${encodeURIComponent(businessId)}?fields=user`);
+    return isRecordId(record.user) ? record.user : "";
+  } catch (error) {
+    // Otros errores se propagan: el caller responde 5xx y el worker reintenta.
+    if (error instanceof PocketBaseRequestError && error.status === 404) return "";
+    throw error;
+  }
 }
 
 /** Marca el negocio como activo; false si no es del usuario. */

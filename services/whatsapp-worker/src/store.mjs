@@ -57,35 +57,42 @@ function makeWriter(file, getData) {
 
 /**
  * state = {
- *   users: { [userId]: { queue: Item[], sentRefs: string[], month: string, sentMonth: number, nextAt: number } },
+ *   // Keyed by business id (the session key); the name `users` is kept so older queue.json files still load.
+ *   // month/sentMonth here are legacy (per-session counter) and only seed `accounts` on upgrade.
+ *   users: { [businessId]: { queue: Item[], sentRefs: string[], failedRefs?: string[], nextAt: number, month?: string, sentMonth?: number } },
+ *   owners: { [businessId]: ownerId },                       // leadta user who owns the business
+ *   accounts: { [ownerId]: { month: string, sentMonth: number } }, // monthly cap, shared across the owner's businesses
  *   callbacks: { id, payload, attempts, nextAt }[]
  * }
  */
 const loaded = readJson(QUEUE_FILE, {});
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const state = {
-  users: loaded.users && typeof loaded.users === 'object' ? loaded.users : {},
+  users: isObj(loaded.users) ? loaded.users : {},
+  owners: isObj(loaded.owners) ? loaded.owners : {},
+  accounts: isObj(loaded.accounts) ? loaded.accounts : {},
   callbacks: Array.isArray(loaded.callbacks) ? loaded.callbacks : [],
 };
 
 const queueWriter = makeWriter(QUEUE_FILE, () => state);
 export const saveState = () => queueWriter.schedule();
 
-// ---- per-user contacts: DATA_DIR/users/<userId>/contacts.json ----
+// ---- per-business contacts: DATA_DIR/users/<businessId>/contacts.json ----
 // { phones: { [digits]: leadId }, lids: { [lidUser]: leadId }, replied: { [leadId]: true } }
 const MAX_CONTACTS = 5000;
-const contactsCache = new Map(); // userId -> { data, writer }
+const contactsCache = new Map(); // businessId -> { data, writer }
 
-function contactsFile(userId) {
-  return path.join(config.dataDir, 'users', userId, 'contacts.json');
+function contactsFile(businessId) {
+  return path.join(config.dataDir, 'users', businessId, 'contacts.json');
 }
 
-function contactsEntry(userId) {
-  let entry = contactsCache.get(userId);
+function contactsEntry(businessId) {
+  let entry = contactsCache.get(businessId);
   if (!entry) {
-    const raw = readJson(contactsFile(userId), {});
+    const raw = readJson(contactsFile(businessId), {});
     const data = { phones: raw.phones || {}, lids: raw.lids || {}, replied: raw.replied || {} };
-    entry = { data, writer: makeWriter(contactsFile(userId), () => data) };
-    contactsCache.set(userId, entry);
+    entry = { data, writer: makeWriter(contactsFile(businessId), () => data) };
+    contactsCache.set(businessId, entry);
   }
   return entry;
 }
@@ -95,8 +102,8 @@ function trim(obj) {
   for (let i = 0; i < keys.length - MAX_CONTACTS; i++) delete obj[keys[i]];
 }
 
-export function rememberContact(userId, { leadId, phones, lid }) {
-  const { data, writer } = contactsEntry(userId);
+export function rememberContact(businessId, { leadId, phones, lid }) {
+  const { data, writer } = contactsEntry(businessId);
   for (const p of phones) {
     delete data.phones[p]; // re-insert to keep recency order
     data.phones[p] = leadId;
@@ -107,27 +114,27 @@ export function rememberContact(userId, { leadId, phones, lid }) {
   writer.schedule();
 }
 
-export function findLead(userId, { phone, lid }) {
-  const { data } = contactsEntry(userId);
+export function findLead(businessId, { phone, lid }) {
+  const { data } = contactsEntry(businessId);
   return (phone && data.phones[phone]) || (lid && data.lids[lid]) || null;
 }
 
-export function hasReplied(userId, leadId) {
-  return !!contactsEntry(userId).data.replied[leadId];
+export function hasReplied(businessId, leadId) {
+  return !!contactsEntry(businessId).data.replied[leadId];
 }
 
-export function markReplied(userId, leadId) {
-  const { data, writer } = contactsEntry(userId);
+export function markReplied(businessId, leadId) {
+  const { data, writer } = contactsEntry(businessId);
   data.replied[leadId] = true;
   trim(data.replied);
   writer.schedule();
 }
 
-export async function dropContacts(userId) {
-  const entry = contactsCache.get(userId);
-  contactsCache.delete(userId);
+export async function dropContacts(businessId) {
+  const entry = contactsCache.get(businessId);
+  contactsCache.delete(businessId);
   if (entry) entry.writer.cancel();
-  await fsp.rm(path.join(config.dataDir, 'users', userId), { recursive: true, force: true });
+  await fsp.rm(path.join(config.dataDir, 'users', businessId), { recursive: true, force: true });
 }
 
 export function flushAllSync() {

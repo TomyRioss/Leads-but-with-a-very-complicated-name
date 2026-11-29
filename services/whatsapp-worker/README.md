@@ -1,6 +1,6 @@
 # leadta WhatsApp worker
 
-Standalone Baileys (`baileys@7.0.0-rc14`) service. Each leadta user links their WhatsApp by scanning a QR code. Outreach messages are queued per user and sent with a delay between them and a daily cap. Sent, failed and replied events go back to the Next.js app as callbacks.
+Standalone Baileys (`baileys@7.0.0-rc14`) service. Each leadta business links its own WhatsApp by scanning a QR code: the session key is the business id. Outreach messages are queued per business and sent with a delay between them. A monthly cap counts per owner account (the leadta user who owns the business), shared across that owner's businesses. Sent, failed and replied events go back to the Next.js app as callbacks.
 
 ## Env
 
@@ -9,26 +9,30 @@ Standalone Baileys (`baileys@7.0.0-rc14`) service. Each leadta user links their 
 | `WHATSAPP_WORKER_SECRET` | required | At least 32 chars. Used as the Bearer token in both directions. |
 | `WHATSAPP_CALLBACK_URL` | required | Next.js endpoint that receives callbacks. |
 | `PORT` | 8787 | |
-| `DATA_DIR` | /data | Holds `queue.json`, `sessions/<userId>/` (auth) and `users/<userId>/contacts.json`. |
-| Monthly message cap | 500 | Per user safety cap, fixed in code (= highest plan). The app enforces each plan's cap (`lib/plans.ts`) before queueing. The month rolls over at midnight of the 1st, America/Argentina/Buenos_Aires. |
-| `MIN_DELAY_S` / `MAX_DELAY_S` | 45 / 120 | Random gap between two sends from the same user. |
+| `DATA_DIR` | /data | Holds `queue.json`, `sessions/<businessId>/` (auth) and `users/<businessId>/contacts.json` (the `users` folder name is kept for compatibility; it is keyed by business id). |
+| Monthly message cap | 500 | Per owner account safety cap, shared across the owner's businesses, fixed in code (= highest plan). The app enforces each plan's cap (`lib/plans.ts`) before queueing. The month rolls over at midnight of the 1st, America/Argentina/Buenos_Aires. |
+| `MIN_DELAY_S` / `MAX_DELAY_S` | 45 / 120 | Random gap between two sends from the same business. |
 | `LOG_LEVEL` | warn | pino level. Baileys' own logs stay at warn unless this is set to debug or trace. |
 
 ## API
 
-Every route except `GET /health` requires `Authorization: Bearer <secret>`. `userId` must be 15 alphanumeric chars. Bodies are JSON, up to 64 KB.
+Every route except `GET /health` requires `Authorization: Bearer <secret>`. `businessId` must be 15 alphanumeric chars (else 400 `invalid_business_id`). Bodies are JSON, up to 64 KB.
+
+Every `/sessions/...` call takes the query param `owner=<userId>` (15 alphanumeric chars, else 400 `invalid_owner`): the leadta user who owns the business. The worker stores the business -> owner binding in `queue.json` and counts the monthly cap on the owner. Without `owner` (legacy callers) the business counts on its own key.
 
 - `GET /health` returns `{ ok: true }`.
-- `GET /sessions/:userId` returns a `SessionState`: `{ status, qr, phone, sentThisMonth, monthlyLimit, queued }`.
-- `POST /sessions/:userId/start` starts the session, or returns the existing one. It is idempotent and returns a `SessionState`.
-- `DELETE /sessions/:userId` logs out, deletes the auth, the queue and the contacts, then returns `{ status: "disconnected" }`.
-- `POST /sessions/:userId/messages` takes `{ items: [{ ref, leadId, phone, text }] }` (1 to 10 items) and returns `{ queued, duplicates, invalid: [{ ref, reason }], etaSeconds }`. It answers 409 `not_connected` when the session is not connected.
+- `GET /sessions/:businessId` returns a `SessionState`: `{ status, qr, phone, sentThisMonth, monthlyLimit, queued }`. `sentThisMonth` is the owner account's sends this month; `queued` is the total queued across all the owner's businesses.
+- `POST /sessions/:businessId/start` starts the session, or returns the existing one. It is idempotent and returns a `SessionState`.
+- `DELETE /sessions/:businessId` logs out, deletes the auth, the queue and the contacts, then returns `{ status: "disconnected" }`.
+- `POST /sessions/:businessId/messages` takes `{ items: [{ ref, leadId, phone, text }] }` (1 to 10 items) and returns `{ queued, duplicates, invalid: [{ ref, reason }], etaSeconds }`. It answers 409 `not_connected` when the session is not connected.
 
 Callbacks are sent as POST requests to `WHATSAPP_CALLBACK_URL` with the same Bearer token:
 
-- `{ type: "sent", userId, leadId, ref, text, at }`
-- `{ type: "failed", userId, leadId, ref, reason, at }`
-- `{ type: "replied", userId, leadId, text, at }`
+- `{ type: "sent", businessId, leadId, ref, text, at }`
+- `{ type: "failed", businessId, leadId, ref, reason, at }`
+- `{ type: "replied", businessId, leadId, text, at }`
+
+Callbacks queued before the upgrade still carry `userId` instead of `businessId`.
 
 "Programados" clock: every minute the worker POSTs to `/api/scheduled/dispatch` on the same origin as `WHATSAPP_CALLBACK_URL` (same Bearer token), one call at a time. The app sends the scheduled emails and WhatsApp messages that are due.
 
@@ -60,4 +64,19 @@ server {
 
 Get the certificate with `certbot --nginx -d wa.example.com`. Then set the worker URL and the same secret in the Next.js app's environment.
 
-Data lives in the named volume `whatsapp-data`. Back it up: losing it unlinks every user.
+Data lives in the named volume `whatsapp-data`. Back it up: losing it unlinks every business.
+
+## Migration: sessions per user -> per business
+
+Older data keys sessions by leadta user id. `scripts/migrate-sessions-to-business.mjs` renames `sessions/<userId>` and `users/<userId>` to the user's business id and rewrites `queue.json` (moves the queue state, binds `owners[businessId] = userId`, carries this month's send count to `accounts[userId]`). The target business is `users.active_business` if it belongs to the user, else the user's oldest business. Users with no business are skipped with a warning; they re-scan the QR after creating one. It is idempotent: dirs already named by a business id are skipped.
+
+Stop the worker first: it flushes its state on shutdown and would overwrite the new `queue.json`. Back up the volume, then:
+
+```sh
+docker compose stop whatsapp-worker
+docker compose run --rm --no-deps   -e POCKETBASE_URL=https://... -e POCKETBASE_SUPERUSER_EMAIL=... -e POCKETBASE_SUPERUSER_PASSWORD=...   whatsapp-worker node scripts/migrate-sessions-to-business.mjs --dry-run
+# check the plan, run the same command without --dry-run, then:
+docker compose up -d
+```
+
+`--map /data/map.json` (`{ "<userId>": "<businessId>" }`, a path inside the container) replaces the PocketBase lookup. Build the image first so it includes `scripts/`.

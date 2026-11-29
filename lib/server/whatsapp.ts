@@ -2,9 +2,12 @@ import { timingSafeEqual } from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js/min";
 import { getUserLead } from "@/lib/server/lead-suite";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { getActiveBusinessId } from "@/lib/server/workspace/active";
 
-// Client for the WhatsApp worker (services/whatsapp-worker, Baileys). One linked WhatsApp per user; the worker owns
-// sessions and the send queue, this app only talks to it with a shared secret and records what it reports back.
+// Client for the WhatsApp worker (services/whatsapp-worker, Baileys). One linked WhatsApp per business (the user's
+// active one, resolved here on the server); plan, credits and the worker's monthly cap stay per account, so every call
+// also sends the owner. The worker owns sessions and the send queue, this app only talks to it with a shared secret
+// and records what it reports back.
 
 export type WhatsAppStatus = "disconnected" | "connecting" | "qr" | "connected";
 /** sentThisMonth / monthlyLimit: the worker's safety cap, month in Buenos Aires time. Per-plan caps live in the app (whatsAppMonthlyUsage). */
@@ -18,7 +21,7 @@ export const WHATSAPP_TEXT_MAX = 1500;
 const TIMEOUT_MS = 10_000;
 // onWhatsApp checks run per number before queueing.
 const ENQUEUE_TIMEOUT_MS = 30_000;
-const USER_ID = /^[a-zA-Z0-9]{15}$/;
+const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
 
 export class WhatsAppNotConnectedError extends Error {
   constructor() { super("WhatsApp is not connected."); this.name = "WhatsAppNotConnectedError"; }
@@ -65,21 +68,44 @@ async function worker<T>(path: string, init: RequestInit = {}, timeoutMs = TIMEO
   return body as T;
 }
 
-const sessionPath = (userId: string) => {
-  if (!USER_ID.test(userId)) throw new Error("Invalid user id.");
-  return `/sessions/${userId}`;
-};
+/** Worker path for a business session; `owner` (users.id) goes on every call so the worker counts caps per account. Throws on invalid ids. */
+export function workerSessionPath(businessId: string, ownerId: string, suffix = "", params?: URLSearchParams): string {
+  if (!RECORD_ID.test(businessId)) throw new Error("Invalid business id.");
+  if (!RECORD_ID.test(ownerId)) throw new Error("Invalid owner id.");
+  const query = new URLSearchParams(params);
+  query.set("owner", ownerId);
+  return `/sessions/${businessId}${suffix}?${query}`;
+}
 
-export const getWhatsAppSession = (userId: string) => worker<WhatsAppSession>(sessionPath(userId));
-export const getWhatsAppMessageStatus = (userId: string, ref: string) =>
-  worker<WhatsAppMessageStatus>(`${sessionPath(userId)}/messages/${encodeURIComponent(ref)}`);
-export const getWhatsAppMessageStatuses = (userId: string, refs: string[]) => {
+/** Session path of the user's active business; no active business means nothing can be linked. */
+async function sessionPath(userId: string, suffix = "", params?: URLSearchParams) {
+  if (!RECORD_ID.test(userId)) throw new Error("Invalid user id.");
+  const businessId = await getActiveBusinessId(userId);
+  if (!businessId) throw new WhatsAppNotConnectedError();
+  return workerSessionPath(businessId, userId, suffix, params);
+}
+
+const NO_BUSINESS_SESSION: WhatsAppSession = { status: "disconnected", qr: null, phone: null, sentThisMonth: 0, monthlyLimit: 0, queued: 0 };
+
+export async function getWhatsAppSession(userId: string): Promise<WhatsAppSession> {
+  let path: string;
+  try {
+    path = await sessionPath(userId);
+  } catch (error) {
+    if (error instanceof WhatsAppNotConnectedError) return { ...NO_BUSINESS_SESSION };
+    throw error;
+  }
+  return worker<WhatsAppSession>(path);
+}
+export const getWhatsAppMessageStatus = async (userId: string, ref: string) =>
+  worker<WhatsAppMessageStatus>(await sessionPath(userId, `/messages/${encodeURIComponent(ref)}`));
+export const getWhatsAppMessageStatuses = async (userId: string, refs: string[]) => {
   if (!refs.length || refs.length > 25 || refs.some((ref) => !/^[a-f0-9]{40}$/.test(ref))) throw new Error("Invalid WhatsApp message refs.");
   const query = new URLSearchParams(refs.map((ref) => ["ref", ref]));
-  return worker<{ statuses: Record<string, WhatsAppMessageStatus["status"]>; connection: WhatsAppStatus }>(`${sessionPath(userId)}/messages?${query}`);
+  return worker<{ statuses: Record<string, WhatsAppMessageStatus["status"]>; connection: WhatsAppStatus }>(await sessionPath(userId, "/messages", query));
 };
-export const startWhatsAppSession = (userId: string) => worker<WhatsAppSession>(`${sessionPath(userId)}/start`, { method: "POST" });
-export const stopWhatsAppSession = (userId: string) => worker<{ status: WhatsAppStatus }>(sessionPath(userId), { method: "DELETE" });
+export const startWhatsAppSession = async (userId: string) => worker<WhatsAppSession>(await sessionPath(userId, "/start"), { method: "POST" });
+export const stopWhatsAppSession = async (userId: string) => worker<{ status: WhatsAppStatus }>(await sessionPath(userId), { method: "DELETE" });
 
 export async function isWhatsAppConnected(userId: string) {
   if (!isWhatsAppConfigured()) return false;
@@ -90,8 +116,8 @@ export async function isWhatsAppConnected(userId: string) {
   }
 }
 
-export function enqueueWhatsApp(userId: string, items: WhatsAppOutgoing[]) {
-  return worker<WhatsAppEnqueueResult>(`${sessionPath(userId)}/messages`, { method: "POST", body: JSON.stringify({ items: items.slice(0, WHATSAPP_BATCH_MAX) }) }, ENQUEUE_TIMEOUT_MS);
+export async function enqueueWhatsApp(userId: string, items: WhatsAppOutgoing[]) {
+  return worker<WhatsAppEnqueueResult>(await sessionPath(userId, "/messages"), { method: "POST", body: JSON.stringify({ items: items.slice(0, WHATSAPP_BATCH_MAX) }) }, ENQUEUE_TIMEOUT_MS);
 }
 
 /** International number as digits (E.164 without +), or "" when it isn't a valid international number. */
@@ -130,13 +156,20 @@ async function getCheckAccountId() {
   return checkAccountId;
 }
 
+/** Staff checking session, resolved per call (the staff may switch its active business). */
+async function checkSessionPath(suffix = "") {
+  const staffId = await getCheckAccountId();
+  // ponytail: staff without an active business keeps its legacy user-keyed session.
+  const key = (await getActiveBusinessId(staffId).catch(() => "")) || staffId;
+  return workerSessionPath(key, staffId, suffix);
+}
+
 /** phone digits (see whatsAppDigits) -> registered on WhatsApp; null when the lookup failed. Throws when the staff session is down. */
 export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string, boolean | null>> {
   const unique = [...new Set(phones)];
   const out = new Map<string, boolean | null>();
   if (!unique.length) return out;
-  const account = await getCheckAccountId();
-  const path = `${sessionPath(account)}/check`;
+  const path = await checkSessionPath("/check");
   for (let offset = 0; offset < unique.length; offset += CHECK_CHUNK) {
     if (offset) await new Promise((resolve) => setTimeout(resolve, CHECK_PAUSE_MS));
     const chunk = unique.slice(offset, offset + CHECK_CHUNK);
@@ -150,7 +183,7 @@ export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string
 export async function isWhatsAppCheckAvailable() {
   if (!isWhatsAppConfigured()) return false;
   try {
-    return (await getWhatsAppSession(await getCheckAccountId())).status === "connected";
+    return (await worker<WhatsAppSession>(await checkSessionPath())).status === "connected";
   } catch {
     return false;
   }

@@ -1,6 +1,7 @@
 import { ensureLeadContacted, getUserLead, listLeadContacts, recordLeadContact } from "@/lib/server/lead-suite";
 import { isWorkerRequest } from "@/lib/server/whatsapp";
 import { settleScheduledWhatsApp } from "@/lib/server/scheduled-messages";
+import { getBusinessOwnerId } from "@/lib/server/workspace/active";
 import { json } from "../../google/_shared";
 
 // Worker → app callbacks (shared secret, never a browser). Retried by the worker, so each effect is idempotent.
@@ -11,7 +12,8 @@ const REPLY_NOTE_MAX = 500;
 // Lead statuses a reply may move forward (never downgrade a meeting / won / lost).
 const BEFORE_REPLY = new Set(["not_contacted", "contacted"]);
 
-type WorkerEvent = { type?: unknown; userId?: unknown; leadId?: unknown; ref?: unknown; text?: unknown; at?: unknown; reason?: unknown };
+// Sessions are keyed by business: `businessId` is resolved to its owner. Legacy `userId` (callbacks queued before the change) is used as-is.
+type WorkerEvent = { type?: unknown; businessId?: unknown; userId?: unknown; leadId?: unknown; ref?: unknown; text?: unknown; at?: unknown; reason?: unknown };
 
 function eventTime(value: unknown) {
   const date = new Date(typeof value === "string" ? value : "");
@@ -33,9 +35,20 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "invalid_body" }, 400);
   }
-  const userId = typeof event.userId === "string" && ID.test(event.userId) ? event.userId : "";
+  const businessId = typeof event.businessId === "string" && ID.test(event.businessId) ? event.businessId : "";
   const leadId = typeof event.leadId === "string" && ID.test(event.leadId) ? event.leadId : "";
-  if (!userId || !leadId) return json({ error: "invalid_body" }, 400);
+  let userId = !businessId && typeof event.userId === "string" && ID.test(event.userId) ? event.userId : "";
+  if ((!businessId && !userId) || !leadId) return json({ error: "invalid_body" }, 400);
+  if (businessId) {
+    try {
+      userId = await getBusinessOwnerId(businessId);
+    } catch (error) {
+      console.error("WhatsApp event owner lookup failed", error instanceof Error ? error.message : "unknown");
+      return json({ error: "event_failed" }, 503);
+    }
+    // 200 so the worker stops retrying an event for a deleted business.
+    if (!userId) return json({ ok: true, ignored: "unknown_business" });
+  }
   const at = eventTime(event.at);
   const since = new Date(new Date(at).getTime() - 10 * 60_000).toISOString();
 

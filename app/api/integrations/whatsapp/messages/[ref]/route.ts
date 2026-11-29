@@ -1,4 +1,4 @@
-import { getWhatsAppMessageStatus, isWhatsAppConfigured } from "@/lib/server/whatsapp";
+import { getWhatsAppMessageStatus, isWhatsAppConfigured, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { json, requireUser } from "../../../google/_shared";
 
 export async function GET(request: Request, context: { params: Promise<{ ref: string }> }) {
@@ -9,7 +9,9 @@ export async function GET(request: Request, context: { params: Promise<{ ref: st
   if (!isWhatsAppConfigured()) return json({ error: "not_configured" }, 503);
   try {
     return json(await getWhatsAppMessageStatus(user.id, ref));
-  } catch {
+  } catch (error) {
+    // No active business: the message can't be tracked from here.
+    if (error instanceof WhatsAppNotConnectedError) return json({ status: "unknown", connection: "disconnected" });
     return json({ error: "status_unavailable" }, 503);
   }
 }

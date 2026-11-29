@@ -1,6 +1,8 @@
 // Google OAuth connections: tokens are AES-256-GCM encrypted at rest and never leave the server (no logging, no client fields).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { getActiveBusinessId } from "@/lib/server/workspace/active";
+import { getBusiness } from "@/lib/server/workspace/repository";
 
 export const GOOGLE_MAX_FILES = 50;
 const TOKEN_TIMEOUT_MS = 10_000;
@@ -11,7 +13,7 @@ const COLLECTION = "google_connections";
 export type GoogleFile = { id: string; name: string; mimeType: string; url: string; addedAt: string };
 
 /** Public view of a connection: no tokens. */
-export type GoogleConnection = { id: string; userId: string; googleEmail: string; googleSub: string; /** Space-separated. */ scopes: string; files: GoogleFile[]; accessExpiresAt: string | null };
+export type GoogleConnection = { id: string; userId: string; businessId: string; googleEmail: string; googleSub: string; /** Space-separated. */ scopes: string; files: GoogleFile[]; accessExpiresAt: string | null };
 
 export type SaveConnectionData = {
   googleEmail: string;
@@ -41,7 +43,7 @@ export class GoogleFilesLimitError extends Error {
 }
 
 type ConnectionRow = {
-  id: string; user: string; google_email?: string; google_sub?: string; scopes?: string;
+  id: string; user: string; business?: string; google_email?: string; google_sub?: string; scopes?: string;
   refresh_token_enc?: string; access_token_enc?: string; access_expires_at?: string; files?: unknown;
 };
 
@@ -144,9 +146,12 @@ export function mergeFiles(existing: GoogleFile[], added: Omit<GoogleFile, "adde
 const quote = (value: string) => JSON.stringify(value);
 const pbDate = (date: Date) => date.toISOString().replace("T", " ");
 
-async function findRow(userId: string): Promise<ConnectionRow | null> {
+/** One connection per business: `businessId` is verified as the user's; without it, the active business. "" → null. */
+async function findRow(userId: string, businessId?: string): Promise<ConnectionRow | null> {
+  const business = businessId ? (await getBusiness(userId, businessId))?.id ?? "" : await getActiveBusinessId(userId);
+  if (!business) return null;
   const result = await pocketBaseFetch<{ items: ConnectionRow[] }>(
-    `/api/collections/${COLLECTION}/records?${new URLSearchParams({ filter: `user = ${quote(userId)}`, perPage: "1", skipTotal: "1" })}`,
+    `/api/collections/${COLLECTION}/records?${new URLSearchParams({ filter: `user = ${quote(userId)} && business = ${quote(business)}`, perPage: "1", skipTotal: "1" })}`,
   );
   return result.items[0] ?? null;
 }
@@ -155,6 +160,7 @@ function toConnection(row: ConnectionRow): GoogleConnection {
   return {
     id: row.id,
     userId: row.user,
+    businessId: row.business ?? "",
     googleEmail: row.google_email ?? "",
     googleSub: row.google_sub ?? "",
     scopes: row.scopes ?? "",
@@ -178,12 +184,14 @@ export async function hasCalendar(userId: string): Promise<boolean> {
   return scopesInclude((await findRow(userId))?.scopes, GOOGLE_SCOPES.calendarEvents);
 }
 
-export async function saveConnection(userId: string, data: SaveConnectionData): Promise<GoogleConnection> {
-  const existing = await findRow(userId);
+export async function saveConnection(userId: string, data: SaveConnectionData, businessId: string): Promise<GoogleConnection> {
+  if (!businessId || !(await getBusiness(userId, businessId))) throw new Error("Business not found.");
+  const existing = await findRow(userId, businessId);
   const refreshToken = data.refreshToken?.trim();
   if (!refreshToken && !existing?.refresh_token_enc) throw new Error("Google did not return a refresh token.");
   const body: Record<string, unknown> = {
     user: userId,
+    business: businessId,
     google_email: data.googleEmail.slice(0, 320),
     google_sub: data.googleSub.slice(0, 255),
     // Same Google account: keep earlier grants (incremental consent); a different account starts fresh.

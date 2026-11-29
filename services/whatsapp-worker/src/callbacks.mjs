@@ -39,13 +39,13 @@ async function attempt(cb) {
     await post(cb.payload);
     const i = state.callbacks.indexOf(cb);
     if (i !== -1) state.callbacks.splice(i, 1);
-    logger.debug({ type: cb.payload.type, userId: cb.payload.userId }, 'callback delivered');
+    logger.debug({ type: cb.payload.type, businessId: cb.payload.businessId ?? cb.payload.userId }, 'callback delivered');
   } catch (err) {
     cb.attempts += 1;
     if (cb.attempts >= MAX_ATTEMPTS) {
       const i = state.callbacks.indexOf(cb);
       if (i !== -1) state.callbacks.splice(i, 1);
-      logger.error({ type: cb.payload.type, userId: cb.payload.userId, ref: cb.payload.ref, err: err.message }, 'callback dropped after max attempts');
+      logger.error({ type: cb.payload.type, businessId: cb.payload.businessId ?? cb.payload.userId, ref: cb.payload.ref, err: err.message }, 'callback dropped after max attempts');
     } else {
       cb.nextAt = Date.now() + BACKOFF_MS[cb.attempts - 1];
       logger.warn({ type: cb.payload.type, attempts: cb.attempts, err: err.message }, 'callback failed, will retry');

@@ -13,9 +13,7 @@
     },
     "nav": {
       "aria": "Main navigation",
-      "how": "Product",
       "plans": "Pricing",
-      "blog": "Blog",
       "login": "Sign in",
       "signup": "Create account"
     },

@@ -13,9 +13,7 @@
     },
     "nav": {
       "aria": "Navegación principal",
-      "how": "Producto",
-      "plans": "Pricing",
-      "blog": "Blog",
+      "plans": "Precios",
       "login": "Ingresar",
       "signup": "Crear cuenta"
     },
