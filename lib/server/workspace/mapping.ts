@@ -120,93 +120,6 @@ export function nextStep(step: EditableStep): OnboardingStep {
 /** El más avanzado de los dos: volver a un paso anterior no retrocede el progreso. */
 export const furthestStep = (a: OnboardingStep, b: OnboardingStep): OnboardingStep => (stepIndex(a) >= stepIndex(b) ? a : b);
 
-// Validadores estrictos: fuera de rango = inválido (null); nunca se recorta en silencio lo que escribió el usuario.
-const requiredText = (value: unknown, max: number) => {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed && trimmed.length <= max ? trimmed : null;
-};
-const optionalText = (value: unknown, max: number) => {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length <= max ? trimmed : null;
-};
-/** Cada ítem por `parse`; null si no es array, si hay uno inválido o si pasa de `max`. */
-function parseList<T>(value: unknown, max: number, parse: (item: unknown) => T | null): T[] | null {
-  if (!Array.isArray(value) || value.length > max) return null;
-  const out: T[] = [];
-  for (const item of value) {
-    const parsed = parse(item);
-    if (parsed === null) return null;
-    out.push(parsed);
-  }
-  return out;
-}
-
-function parseCompetitor(item: unknown) {
-  if (!isPlainObject(item)) return null;
-  const name = requiredText(item.name, ONBOARDING_LIMITS.name);
-  const domain = optionalText(item.domain, ONBOARDING_LIMITS.competitorDomain);
-  return name !== null && domain !== null ? { name, domain, ...scopeOf(item.scope) } : null;
-}
-
-function parseMarket(item: unknown): BusinessMarket | null {
-  if (!isPlainObject(item)) return null;
-  const country = requiredText(item.country, ONBOARDING_LIMITS.place);
-  const region = optionalText(item.region, ONBOARDING_LIMITS.place);
-  return country !== null && region !== null ? { country, region } : null;
-}
-
-/** Sin repetidos (sin distinguir mayúsculas); se queda el primero. */
-function dedupe<T>(items: T[], key: (item: T) => string): T[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const k = key(item).toLowerCase();
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-}
-
-/**
- * PATCH de un paso del onboarding → campos de PocketBase, o null si el payload es inválido.
- * `now` fecha las confirmaciones del paso "confirm". "plan" y "capacity" no guardan datos ({}).
- */
-export function parseOnboardingStep(step: unknown, data: unknown, now = new Date()): Record<string, unknown> | null {
-  if (!isEditableStep(step)) return null;
-  const raw = data === undefined || data === null ? {} : data;
-  if (!isPlainObject(raw)) return null;
-  switch (step) {
-    case "company": {
-      const name = requiredText(raw.name, ONBOARDING_LIMITS.name);
-      const summary = optionalText(raw.summary, ONBOARDING_LIMITS.summary);
-      const competitors = parseList(raw.competitors ?? [], ONBOARDING_LIMITS.competitors, parseCompetitor);
-      if (name === null || summary === null || competitors === null) return null;
-      return { name, summary, competitors: dedupe(competitors, (item) => item.domain || item.name) };
-    }
-    case "customers": {
-      const markets = parseList(raw.markets, ONBOARDING_LIMITS.markets, parseMarket);
-      const businessTypes = parseList(raw.businessTypes ?? [], ONBOARDING_LIMITS.businessTypes, (item) => requiredText(item, ONBOARDING_LIMITS.businessType));
-      if (!markets?.length || businessTypes === null) return null;
-      return { markets: dedupe(markets, (item) => `${item.country}|${item.region}`), business_types: dedupe(businessTypes, (item) => item) };
-    }
-    case "confirm": {
-      if (raw.offerConfirmed !== true || raw.marketsConfirmed !== true) return null;
-      const at = isoToPb(now.toISOString());
-      return { offer_confirmed_at: at, markets_confirmed_at: at };
-    }
-    case "channels": {
-      const channels = parseList(raw.channels, CHANNELS.size, (item) => (CHANNELS.has(item as ProposalChannel) ? (item as ProposalChannel) : null));
-      if (!channels?.length) return null;
-      return { channels: [...new Set(channels)] };
-    }
-    case "plan":
-    case "capacity":
-      return {};
-  }
-}
-
 export const campaignBatchIds = (row: Pick<CampaignRow, "batches">) => (Array.isArray(row.batches) ? row.batches.filter(isRecordId) : []);
 
 /** Conteo de propuestas por campaña; `complete` = se leyeron todas las propuestas del usuario (si no, una campaña sin conteo es desconocida). */
@@ -314,11 +227,6 @@ export function businessRecord(userId: string, runId: string, product: ExplorePr
     markets: country ? [{ country, region: "" }] : [],
     onboarding_step: "company" satisfies OnboardingStep,
   };
-}
-
-/** Negocio nuevo del onboarding: la investigación de IA (pasos 1-2 de /explorar) sin corrida, en el paso "company". */
-export function onboardingBusinessRecord(userId: string, product: ExploreProduct, competitors: ExploreCompetitors) {
-  return businessRecord(userId, "", product, competitors);
 }
 
 export function campaignRecord(userId: string, businessId: string, campaign: ExploreCampaign, batchIds: string[]) {

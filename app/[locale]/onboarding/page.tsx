@@ -1,21 +1,14 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { getTranslations, setRequestLocale } from "next-intl/server";
-import { OnboardingFallback, OnboardingFlow } from "./onboarding-flow";
+import { redirect } from "@/i18n/navigation";
 
-export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: "BusinessOnboarding" });
-  return { title: t("meta.title"), robots: { index: false, follow: false } };
-}
+// El onboarding de negocio se unificó en /explorar (ORQ-1-0216). La ruta queda solo para links viejos.
+const BUSINESS_ID = /^[a-z0-9]{1,40}$/i;
 
-// Shell estático: ?business= / ?new=1 se leen en el cliente (useSearchParams dentro de Suspense); sesión y datos, también.
-export default async function OnboardingPage({ params }: { params: Promise<{ locale: string }> }) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  return (
-    <Suspense fallback={<OnboardingFallback />}>
-      <OnboardingFlow />
-    </Suspense>
-  );
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function OnboardingPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: SearchParams }) {
+  const [{ locale }, query] = await Promise.all([params, searchParams]);
+  const business = typeof query.business === "string" ? query.business : "";
+  if (query.new === "1") redirect({ href: { pathname: "/negocios", query: { nuevo: "1" } }, locale });
+  if (BUSINESS_ID.test(business)) redirect({ href: { pathname: "/propuestas", query: { business } }, locale });
+  redirect({ href: "/negocios", locale });
 }

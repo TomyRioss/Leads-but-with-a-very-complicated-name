@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Gift, Lock, X } from "lucide-react";
 import { AuthForm } from "@/app/auth-form";
-import { afterAuthPath } from "@/app/auth-page";
+import { getPathname } from "@/i18n/navigation";
 import "@/app/modal-dialog.css";
 
 /**
@@ -50,7 +50,7 @@ export function SignupDialog({ open, onClose, beforeLeave }: { open: boolean; on
           <Gift size={16} className="shrink-0" aria-hidden="true" />{tExplore("trial")}
         </p>
         {/* Registro completo acá mismo: Google arriba, después email, teléfono y contraseña. Solo se monta abierto (Turnstile). */}
-        {open ? <AuthForm embedded initialMode="register" onAuthenticated={() => void Promise.resolve(beforeLeave?.()).catch(() => {}).then(() => afterAuthPath(locale)).then((path) => window.location.assign(path))} /> : null}
+        {open ? <AuthForm embedded initialMode="register" onAuthenticated={() => void Promise.resolve(beforeLeave?.()).catch(() => {}).then(() => window.location.assign(getPathname({ href: "/propuestas", locale })))} /> : null}
       </div>
     </dialog>
   );

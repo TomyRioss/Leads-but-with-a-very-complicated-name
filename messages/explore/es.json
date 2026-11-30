@@ -5,10 +5,13 @@
     "empty": {
       "title": "Todavía no empezaste una exploración",
       "text": "Cuéntanos qué vendes en la página de inicio y armamos tus campañas, clientes y propuestas.",
-      "cta": "Empezar desde el inicio"
+      "cta": "Empezar desde el inicio",
+      "textSignedIn": "Creá un negocio en Mis negocios y armamos sus campañas, clientes y propuestas.",
+      "ctaSignedIn": "Crear un negocio"
     },
     "loadError": "No pudimos cargar tu exploración.",
     "retry": "Reintentar",
+    "back": "Volver",
     "continue": "Continuar",
     "regenerate": "Regenerar",
     "stepsAria": "Pasos de la exploración",

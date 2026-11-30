@@ -85,7 +85,7 @@ test("EXPLORAR NEGOCIO DESDE LA APP: estado vacío de Mis negocios arranca la ex
   await page.goto("/negocios");
   await expect(page.getByRole("heading", { name: "Todavía no tenés negocios" })).toBeVisible();
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Explorar un negocio" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Nuevo negocio" })).toHaveCount(0);
   await main.getByRole("textbox").fill("loruppa.com");
   await main.getByRole("button", { name: "Empezar", exact: true }).click();
   await expect(page).toHaveURL(/\/explorar$/);
@@ -106,10 +106,11 @@ test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas muestra el input; sin cupo, e
   await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
 });
 
-test("EXPLORAR NEGOCIO DESDE LA APP: el botón de Mis negocios abre el input", async ({ page }) => {
+test("EXPLORAR NEGOCIO DESDE LA APP: el botón Nuevo negocio de Mis negocios abre el input", async ({ page }) => {
   await mockWorkspace(page);
   await page.goto("/negocios");
-  const toggle = page.getByRole("button", { name: "Explorar un negocio" });
+  await expect(page.getByRole("button", { name: "Explorar un negocio" })).toHaveCount(0);
+  const toggle = page.getByRole("main").getByRole("button", { name: "Nuevo negocio" });
   await expect(page.locator("#explore-business")).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");

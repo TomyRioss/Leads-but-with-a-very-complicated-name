@@ -24,12 +24,9 @@ function safeNextPath(value: string | null): string | null {
   }
 }
 
-/** Destino tras entrar sin `?next=`: un negocio con onboarding pendiente (p. ej. recién traído de /explorar); si no, la app. */
-export async function afterAuthPath(locale: string) {
-  const pending = await fetch("/api/onboarding/pending", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { businessId?: unknown } | null;
-  return typeof pending?.businessId === "string" && pending.businessId
-    ? getPathname({ href: { pathname: "/onboarding", query: { business: pending.businessId } }, locale })
-    : getPathname({ href: "/leadtita", locale });
+/** Destino tras entrar sin `?next=`: la app. */
+export function afterAuthPath(locale: string) {
+  return getPathname({ href: "/leadtita", locale });
 }
 
 /** /login and /register: the same AuthForm /buscar shows as its gate, with a real URL per mode. */
@@ -39,7 +36,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   // Read once on mount: switching login/register rewrites the URL and drops the query.
   const next = useRef<string | null>(null);
 
-  // Destino al entrar: ?next= manda; si no, un negocio con onboarding pendiente (p. ej. recién traído de /explorar); si no, la app.
+  // Destino al entrar: ?next= manda; si no, la app.
   const home = useCallback(async () => next.current ?? afterAuthPath(locale), [locale]);
 
   // Already signed in: straight to the app (or the requested return path).

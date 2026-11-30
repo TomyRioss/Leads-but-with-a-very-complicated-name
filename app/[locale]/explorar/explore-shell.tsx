@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, Circle, CircleAlert, Loader2, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, Check, Circle, CircleAlert, Loader2, RotateCcw, Search } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { EXPLORE_STEPS, type CompetitorScope, type ExploreCampaign, type ExploreCompetitors, type ExploreProduct, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
 import { parsePartialJson } from "@/lib/explore/partial-json";
@@ -333,8 +333,8 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
           ) : load === "missing" ? (
             <>
               <h1 className="text-xl font-semibold tracking-tight">{t("empty.title")}</h1>
-              <p className="mt-2 text-sm leading-relaxed text-(color:--muted)">{t("empty.text")}</p>
-              <Link href="/" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t("empty.cta")}</Link>
+              <p className="mt-2 text-sm leading-relaxed text-(color:--muted)">{t(signedIn ? "empty.textSignedIn" : "empty.text")}</p>
+              <Link href={signedIn ? "/negocios?nuevo=1" : "/"} className="mt-6 inline-flex min-h-11 items-center justify-center rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">{t(signedIn ? "empty.ctaSignedIn" : "empty.cta")}</Link>
             </>
           ) : (
             <>
@@ -387,7 +387,14 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       <p className="sr-only" aria-live="polite">{liveMessage}</p>
       <aside className="border-b border-(color:--line) bg-(--ash-50) lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto lg:border-b-0">
         <div className="px-4 pt-4 lg:px-5 lg:pt-6">
-          <Link href="/" className="brand" style={{ fontSize: 34 }} aria-label="Leadta">Leadta<span className="brand-period">.</span></Link>
+          <div className="flex items-center justify-between gap-3">
+            <Link href="/" className="brand" style={{ fontSize: 34 }} aria-label="Leadta">Leadta<span className="brand-period">.</span></Link>
+            {signedIn ? (
+              <Link href="/negocios" className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-(color:--ash-700) hover:bg-(--ash-100) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--ink)">
+                <ArrowLeft size={16} aria-hidden="true" />{t("back")}
+              </Link>
+            ) : null}
+          </div>
           {run.product ? (
             <p className="mt-3 flex min-w-0 items-center gap-2 text-sm font-semibold">
               <Favicon domain={run.product.domain} size={20} plain /><span className="truncate">{run.product.name}</span>

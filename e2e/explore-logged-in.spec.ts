@@ -14,7 +14,7 @@ const run = (linked: boolean) => ({ token: "", input: { mode: "web", url: "https
 const BANNER = /Probá Leadta \d+ días gratis/;
 
 /** `signedIn`: sesión simulada en /api/auth/me (con demora opcional); el reclamo responde 200 con sesión y 401 sin ella. */
-async function mockApi(page: Page, signedIn: boolean, options: { sessionDelay?: number } = {}) {
+async function mockApi(page: Page, signedIn: boolean, options: { sessionDelay?: number; missing?: boolean } = {}) {
   const claims: string[] = [];
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
   await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
@@ -23,7 +23,7 @@ async function mockApi(page: Page, signedIn: boolean, options: { sessionDelay?: 
       if (options.sessionDelay) await new Promise((resolve) => setTimeout(resolve, options.sessionDelay));
       return signedIn ? json(route, { user }) : json(route, { user: null }, 401);
     }
-    if (pathname === "/api/explore") return json(route, run(signedIn));
+    if (pathname === "/api/explore") return options.missing ? json(route, { error: "not_found" }, 404) : json(route, run(signedIn));
     if (pathname === "/api/explore/claim") { claims.push(route.request().method()); return signedIn ? json(route, { ok: true }) : json(route, { error: "unauthorized" }, 401); }
     if (pathname.startsWith("/api/explore/")) return json(route, { error: "mocked" }, 404);
     return json(route, {});
@@ -83,4 +83,39 @@ test("EXPLORAR 5 PASOS: con sesión en inglés el botón dice 'Continue'", async
   await expect(button).toBeVisible();
   await expect(button.locator("svg.lucide-arrow-right")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Create free account" })).toHaveCount(0);
+});
+
+test("EXPLORAR 5 PASOS: con sesión el link 'Volver' lleva a /negocios", async ({ page }) => {
+  await mockApi(page, true);
+  await page.goto("/explorar");
+  const back = page.locator("aside").getByRole("link", { name: "Volver", exact: true });
+  await expect(back).toBeVisible();
+  await expect(back).toHaveAttribute("href", /\/negocios$/);
+  await expect(back.locator("svg.lucide-arrow-left")).toHaveCount(1);
+  await back.click();
+  await expect(page).toHaveURL(/\/negocios/);
+});
+
+test("EXPLORAR 5 PASOS: sin sesión no hay link 'Volver'", async ({ page }) => {
+  await mockApi(page, false);
+  await page.goto("/explorar");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Propuestas listas para enviar");
+  await expect(page.getByText(BANNER)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Volver", exact: true })).toHaveCount(0);
+});
+
+test("EXPLORAR 5 PASOS: sin exploración, con sesión el CTA lleva a /negocios?nuevo=1; sin sesión, al inicio", async ({ page, context }) => {
+  await mockApi(page, true, { missing: true });
+  await page.goto("/explorar");
+  await expect(page.getByText("Creá un negocio en Mis negocios y armamos sus campañas, clientes y propuestas.")).toBeVisible();
+  await expect(page.getByText(/en la página de inicio/)).toHaveCount(0);
+  const cta = page.getByRole("link", { name: "Crear un negocio" });
+  await expect(cta).toHaveAttribute("href", /\/negocios\?nuevo=1$/);
+
+  const anon = await context.newPage();
+  await mockApi(anon, false, { missing: true });
+  await anon.goto("/explorar");
+  await expect(anon.getByRole("heading", { name: "Todavía no empezaste una exploración" })).toBeVisible();
+  await expect(anon.getByText("Cuéntanos qué vendes en la página de inicio y armamos tus campañas, clientes y propuestas.")).toBeVisible();
+  await expect(anon.getByRole("link", { name: "Empezar desde el inicio" })).toHaveAttribute("href", "/");
 });

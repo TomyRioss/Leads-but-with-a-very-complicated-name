@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// Responsive de /explorar (5 pasos, vacío, diálogo de registro, edición) y /onboarding (todos los pasos, planes).
+// Responsive de /explorar (5 pasos, vacío, diálogo de registro, edición).
 // Todo /api/* se simula en el navegador: ningún request llega al servidor (PocketBase de producción).
 // RESP_SHOT_DIR=<carpeta> recorre 6 anchos, guarda capturas y un report.jsonl con desbordes y áreas táctiles chicas.
 
@@ -82,20 +82,6 @@ const proposals = leads.map((lead, index) => ({
 
 const fullRun = { token: "", input: { mode: "web", url: `https://${DOMAIN}` }, campaignId: "restaurantes", product, competitors, campaigns, leads, proposals };
 
-const user = { id: "resp-e2e", email: "resp@example.com", name: "Resp", credits: 50, role: "user", access: "trial", trialEndsAt: "2026-12-03T03:00:00.000Z" };
-
-const business = {
-  id: "biz-resp", name: LONG, domain: DOMAIN, summary: product.summary, location: product.location, country: "Argentina",
-  headline: "", valueProps: [], buyerSearches: [], competitors: competitors.competitors, created: "2026-11-25T10:00:00.000Z",
-  markets: [
-    { country: "Argentina", region: "Rosario y Gran Rosario, provincia de Santa Fe" },
-    { country: "Uruguay", region: "" },
-    { country: "Argentina", region: "Ciudad Autónoma de Buenos Aires" },
-  ],
-  businessTypes: ["Restaurantes y parrillas de alta rotación", "Hoteles boutique", "Catering para eventos corporativos", "Cafeterías"],
-  channels: ["whatsapp", "gmail"], onboardingStep: "company",
-};
-
 // ─── Mocks ─────────────────────────────────────────────────────────────────
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
@@ -108,26 +94,6 @@ async function mockExplore(page: Page, run: unknown, status = 200) {
     if (pathname === "/api/explore/claim") return json(route, { error: "unauthorized" }, 401); // sin sesión: "Enviar" abre el registro
     if (pathname.startsWith("/api/explore/")) return hang(); // paso en curso: nunca termina
     if (pathname === "/api/auth/me") return json(route, { user: null }, 401);
-    return json(route, {});
-  });
-}
-
-async function mockOnboarding(page: Page, step: string, options: { loadStatus?: number } = {}) {
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (pathname === "/api/auth/me") return json(route, { user });
-    if (pathname === "/api/subscriptions") return json(route, { subscription: null });
-    if (pathname === "/api/market") return json(route, { market: "AR" });
-    if (pathname === "/api/status") return json(route, { environment: "dev" });
-    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: false, email: "", features: { gmail: false } });
-    if (pathname.startsWith("/api/integrations/whatsapp")) return json(route, { configured: true, status: "disconnected", qrDataUrl: null, phone: null, sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
-    if (pathname === "/api/lead-suite/chat/usage") return json(route, { gmail: { used: 3, limit: 50 }, whatsapp: { used: 12, limit: 100 }, ai: { used: 4, limit: 20 } });
-    if (pathname === "/api/onboarding" && request.method() === "POST") return hang(); // investigando
-    if (pathname === `/api/onboarding/${business.id}`) {
-      return options.loadStatus ? json(route, { error: "" }, options.loadStatus) : json(route, { business: { ...business, onboardingStep: step } });
-    }
-    if (pathname === "/api/businesses") return json(route, { businesses: [business], activeId: business.id });
     return json(route, {});
   });
 }
@@ -194,58 +160,6 @@ const EXPLORE_STATES: State[] = [
   },
 ];
 
-const onboardingAt = (name: string, step: string, heading: string, after?: (page: Page) => Promise<void>): State => ({
-  name,
-  open: async (page) => {
-    await mockOnboarding(page, step);
-    await page.goto(`/onboarding?business=${business.id}`);
-    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    await after?.(page);
-  },
-});
-
-const ONBOARDING_STATES: State[] = [
-  {
-    name: "onboarding-start",
-    open: async (page) => {
-      await mockOnboarding(page, "company");
-      await page.goto("/onboarding?new=1");
-      await expect(page.getByRole("heading", { name: "Contanos de tu negocio" })).toBeVisible();
-    },
-  },
-  {
-    name: "onboarding-researching",
-    open: async (page) => {
-      await mockOnboarding(page, "company");
-      await page.goto("/onboarding?new=1");
-      await page.getByLabel("Tu sitio web").fill(DOMAIN);
-      await page.getByRole("button", { name: "Analizar mi negocio" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Estamos investigando tu negocio" })).toBeVisible();
-    },
-  },
-  onboardingAt("onboarding-company", "company", "¿Es tu empresa?"),
-  onboardingAt("onboarding-customers", "customers", "¿Quiénes son tus clientes?"),
-  onboardingAt("onboarding-confirm", "confirm", "¿Te entendimos bien?", async (page) => {
-    await page.getByRole("button", { name: "Continuar" }).click({ force: true });
-  }),
-  onboardingAt("onboarding-plan", "plan", "Tu plan", async (page) => {
-    await expect(page.getByText("Elegí un plan ahora")).toBeVisible();
-    await expect(page.locator("main .animate-spin")).toHaveCount(0);
-  }),
-  onboardingAt("onboarding-channels", "channels", "¿Por dónde contactamos a tus clientes?"),
-  onboardingAt("onboarding-capacity", "capacity", "Tu capacidad de envío", async (page) => {
-    await expect(page.getByText("12 / 100")).toBeVisible();
-  }),
-  {
-    name: "onboarding-error",
-    open: async (page) => {
-      await mockOnboarding(page, "company", { loadStatus: 500 });
-      await page.goto(`/onboarding?business=${business.id}`);
-      await expect(page.getByRole("button", { name: "Reintentar" })).toBeVisible();
-    },
-  },
-];
-
 // ─── Mediciones ────────────────────────────────────────────────────────────
 
 /** Elementos que pasan el borde derecho del viewport sin un ancestro que los recorte o scrollee. */
@@ -289,7 +203,7 @@ async function noHorizontalOverflow(page: Page, label: string) {
   expect(result.scrollWidth, `${label}: ${result.offenders.join(" | ")}`).toBeLessThanOrEqual(result.innerWidth + 1);
 }
 
-for (const state of [...EXPLORE_STATES, ...ONBOARDING_STATES]) {
+for (const state of EXPLORE_STATES) {
   for (const width of WIDTHS) {
     test(`RESPONSIVE ${state.name} @${width}: sin desborde horizontal`, async ({ page }) => {
       await page.setViewportSize({ width, height: HEIGHT });

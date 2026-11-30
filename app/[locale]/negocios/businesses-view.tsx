@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Building2, Check, CircleCheck, Compass, LoaderCircle, MapPin, MoreHorizontal, Plus, Search, Settings2, Trash2 } from "lucide-react";
+import { ArrowRight, Building2, Check, CircleCheck, LoaderCircle, MapPin, MoreHorizontal, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
@@ -198,9 +199,16 @@ function DeleteBusinessDialog({ business, onClose, onDeleted }: { business: Busi
   );
 }
 
+/** El shell es estático: useSearchParams (?nuevo=1) necesita un límite de Suspense. */
 export function BusinessesView() {
   const t = useTranslations("Workspace.businesses");
-  const tSwitcher = useTranslations("BusinessSwitcher");
+  return <Suspense fallback={<LoadingState label={t("loading")} />}><BusinessesContent /></Suspense>;
+}
+
+function BusinessesContent() {
+  const t = useTranslations("Workspace.businesses");
+  // ?nuevo=1 (sidebar "+ Nuevo negocio" y redirect de /onboarding?new=1) abre el input de exploración.
+  const nuevo = useSearchParams().get("nuevo") === "1";
   const errorMessage = useErrorMessage();
   const router = useRouter();
   const [businesses, setBusinesses] = useState<Business[] | null>(null);
@@ -210,7 +218,13 @@ export function BusinessesView() {
   const [activating, setActivating] = useState("");
   const [editing, setEditing] = useState<Business | null>(null);
   const [deleting, setDeleting] = useState<Business | null>(null);
-  const [exploreOpen, setExploreOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(nuevo);
+  const [lastNuevo, setLastNuevo] = useState(nuevo);
+  // Navegar a ?nuevo=1 estando ya en /negocios no remonta la vista: abrir el input al cambiar el parámetro.
+  if (nuevo !== lastNuevo) {
+    setLastNuevo(nuevo);
+    if (nuevo) setExploreOpen(true);
+  }
   const selfDispatch = useRef(false);
 
   const load = useCallback(async () => {
@@ -266,8 +280,7 @@ export function BusinessesView() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length ? <button type="button" className={SECONDARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Compass size={16} aria-hidden="true" />{t("emptyCta")}</button> : null}
-        <Link href="/onboarding?new=1" className={PRIMARY_BUTTON}><Plus size={16} aria-hidden="true" />{tSwitcher("newBusiness")}</Link>
+        {businesses?.length ? <button type="button" className={PRIMARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
       </PageHeader>
       {exploreOpen && businesses?.length ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}

@@ -9,7 +9,6 @@ test("INICIAR SESIÓN CON GOOGLE: callback duplicado con sesión no muestra el e
     await new Promise((resolve) => setTimeout(resolve, 1500)); // slow session check: the error must not flash meanwhile
     await route.fulfill({ json: { user } });
   });
-  await page.route("**/api/onboarding/pending", (route) => route.fulfill({ json: {} }));
   // The fake session is only mocked in the browser: stub the app page so the redirect target loads.
   await page.route("**/leadtita", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>app</title>" }));
   // Record any render of the error, however brief (the flag lives in the test, so it survives the redirect).

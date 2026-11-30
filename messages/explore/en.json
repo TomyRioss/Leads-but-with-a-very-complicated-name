@@ -5,10 +5,13 @@
     "empty": {
       "title": "You haven't started an exploration yet",
       "text": "Tell us what you sell on the home page and we'll build your campaigns, customers and proposals.",
-      "cta": "Start from the home page"
+      "cta": "Start from the home page",
+      "textSignedIn": "Create a business in My businesses and we'll build its campaigns, customers and proposals.",
+      "ctaSignedIn": "Create a business"
     },
     "loadError": "We couldn't load your exploration.",
     "retry": "Retry",
+    "back": "Back",
     "continue": "Continue",
     "regenerate": "Regenerate",
     "stepsAria": "Exploration steps",

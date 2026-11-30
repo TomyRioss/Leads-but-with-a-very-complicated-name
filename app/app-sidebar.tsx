@@ -55,7 +55,7 @@ const WORKSPACE_NAV = [
   { key: "proposals", href: "/propuestas", label: "navProposals", Icon: Send },
 ] as const;
 
-/** Se emite al cambiar o crear el negocio activo (también desde /onboarding): el selector recarga la lista. */
+/** Se emite al cambiar o crear el negocio activo: el selector recarga la lista. */
 export const ACTIVE_BUSINESS_EVENT = "leadta:active-business-changed";
 
 type BusinessList = { businesses: Business[]; activeId: string };
@@ -134,7 +134,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
   if (!list) return <span className="side-nav-item side-nav-skeleton" aria-hidden="true" />;
   if (list.businesses.length === 0) {
     return (
-      <Link title={tip(t("createBusiness"))} className="side-nav-item border border-dashed border-(color:--ash-300)" href="/onboarding?new=1" onClick={onNavigate}>
+      <Link title={tip(t("createBusiness"))} className="side-nav-item border border-dashed border-(color:--ash-300)" href="/negocios?nuevo=1" onClick={onNavigate}>
         <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
         <span>{t("createBusiness")}</span>
       </Link>
@@ -153,7 +153,6 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
       <Popover {...menu.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu max-h-[60dvh] min-w-64 overflow-y-auto" aria-label={t("menuLabel")}>
         {list.businesses.map((item) => {
           const isActive = item.id === list.activeId;
-          const incomplete = Boolean(item.onboardingStep) && item.onboardingStep !== "done";
           return (
             <div key={item.id} className="flex min-w-0 items-center gap-1 pr-1">
               <button type="button" role="menuitem" className={`${SWITCHER_ITEM} flex-1`} aria-current={isActive ? "true" : undefined} disabled={Boolean(switching)} onClick={() => void select(item.id)}>
@@ -162,18 +161,12 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
                 {switching === item.id ? <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-(color:--ash-300) border-t-(color:--ink) motion-reduce:animate-none" aria-hidden="true" />
                   : isActive ? <Check size={16} strokeWidth={2.2} className="shrink-0 text-(color:--lime-dark)" aria-label={t("active")} /> : null}
               </button>
-              {incomplete ? (
-                <Link role="menuitem" href={`/onboarding?business=${encodeURIComponent(item.id)}`} aria-label={t("completeAria", { name: item.name })} onClick={() => { closeMenu(); onNavigate(); }}
-                  className="relative shrink-0 rounded-full bg-(--lime) px-2.5 py-1 text-xs font-semibold after:absolute after:-inset-y-2 after:inset-x-0 text-(color:--ink) hover:bg-(--lime-dark) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">
-                  {t("complete")}
-                </Link>
-              ) : null}
             </div>
           );
         })}
         {error ? <p role="alert" className="px-3 py-1.5 text-xs text-[#8a1c12]">{error}</p> : null}
         <div className="my-1 border-t border-(color:--line)" role="separator" />
-        <Link role="menuitem" className={SWITCHER_ITEM} href="/onboarding?new=1" onClick={() => { closeMenu(); onNavigate(); }}>
+        <Link role="menuitem" className={SWITCHER_ITEM} href="/negocios?nuevo=1" onClick={() => { closeMenu(); onNavigate(); }}>
           <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
           <span>{t("newBusiness")}</span>
         </Link>
