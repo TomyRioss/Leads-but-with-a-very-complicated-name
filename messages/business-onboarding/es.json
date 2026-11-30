@@ -6,6 +6,7 @@
     "stepOf": "Paso {index} de {total}",
     "progressAria": "Progreso del onboarding",
     "back": "Atrás",
+    "backToApp": "Volver",
     "continue": "Continuar",
     "saving": "Guardando…",
     "start": {

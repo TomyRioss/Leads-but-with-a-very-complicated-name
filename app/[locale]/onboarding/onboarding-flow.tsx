@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Globe, Loader2, PenLine, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Globe, Loader2, PenLine, RotateCcw } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { getSession, type SessionUser } from "@/lib/client/session";
 import { ONBOARDING_STEPS, type Business, type OnboardingStep } from "@/lib/workspace/types";
@@ -24,14 +24,36 @@ const PHASE_MS = 9000;
 
 const viewFor = (step: OnboardingStep | undefined): Step => (!step ? "company" : step === "done" ? "capacity" : step);
 
-function Frame({ children }: { children: ReactNode }) {
+/**
+ * Hay una pantalla anterior de esta web en el historial. Navigation API: entries() solo lista entradas del mismo origen, así que
+ * index > 0 = se llegó desde la app (nunca vuelve a otra web). Sin esa API: referrer del mismo origen.
+ */
+function hasInAppHistory(): boolean {
+  const nav = (window as Window & { navigation?: { currentEntry?: { index: number } | null } }).navigation;
+  if (nav?.currentEntry) return nav.currentEntry.index > 0;
+  try {
+    return window.history.length > 1 && new URL(document.referrer).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** onBack: botón "Volver" arriba de la tarjeta (solo al crear un negocio desde la app, ?new=1). */
+function Frame({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
   const t = useTranslations("BusinessOnboarding");
   return (
     <div className="min-h-dvh bg-(--ash-100) text-(color:--ink)">
       <header className="px-4 pt-5 sm:px-8 sm:pt-6">
         <Link href="/" className="brand" style={{ fontSize: 30 }} aria-label={t("brandHome")}>Leadta<span className="brand-period">.</span></Link>
       </header>
-      <main className="mx-auto w-full max-w-2xl px-4 pt-6 pb-16 sm:pt-10">{children}</main>
+      <main className="mx-auto w-full max-w-2xl px-4 pt-6 pb-16 sm:pt-10">
+        {onBack ? (
+          <button type="button" onClick={onBack} className={`-ml-2 mb-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-(color:--ash-700) hover:bg-(--ash-150) hover:text-(color:--ink) ${FOCUS}`}>
+            <ArrowLeft size={16} aria-hidden="true" />{t("backToApp")}
+          </button>
+        ) : null}
+        {children}
+      </main>
     </div>
   );
 }
@@ -70,6 +92,9 @@ export function OnboardingFlow() {
   const params = useSearchParams();
   const businessParam = params.get("business") ?? "";
   const isNew = params.get("new") === "1";
+  // Solo el flujo que arrancó con ?new=1 (crear otro negocio desde la app) ofrece volver; sigue tras crear el negocio
+  // (la URL pasa a ?business= sin desmontar). Primer negocio o ?business= de /explorar: no hay app a la que volver.
+  const [fromApp] = useState(isNew);
 
   const [user, setUser] = useState<SessionUser | null>(null);
   const [business, setBusiness] = useState<Business | null>(null);
@@ -81,6 +106,8 @@ export function OnboardingFlow() {
   const [error, setError] = useState("");
   const loadedId = useRef("");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Destino fijo o historial propio: nunca una URL de parámetro (sin open redirect).
+  const backToApp = fromApp ? () => (hasInAppHistory() ? router.back() : router.push("/leadtita")) : undefined;
 
   const message = useCallback((code: string, status: number) => {
     if (ERROR_CODES.has(code)) return t(`errors.${code}`);
@@ -178,7 +205,7 @@ export function OnboardingFlow() {
 
   if (load === "error") {
     return (
-      <Frame>
+      <Frame onBack={backToApp}>
         <div className={`${CARD} space-y-4 p-6 sm:p-8`}>
           <ErrorNote message={loadError} />
           <div className="flex flex-wrap gap-2">
@@ -192,7 +219,7 @@ export function OnboardingFlow() {
 
   if (view === "start" || !business) {
     return (
-      <Frame>
+      <Frame onBack={backToApp}>
         <StartStep headingRef={headingRef} onDone={onResearched} message={message} />
       </Frame>
     );
@@ -205,7 +232,7 @@ export function OnboardingFlow() {
   const key = `${business.id}-${view}`;
 
   return (
-    <Frame>
+    <Frame onBack={backToApp}>
       <section className={CARD} aria-labelledby="onboarding-title">
         <div className="px-5 pt-6 sm:px-10 sm:pt-9">
           <Progress index={index} />
