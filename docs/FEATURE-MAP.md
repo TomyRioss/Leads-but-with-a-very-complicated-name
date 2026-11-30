@@ -29,7 +29,7 @@ LEER ARTÍCULO DEL BLOG | "/blog/[slug]"
 VER TÉRMINOS | "/terminos"
 VER PRIVACIDAD | "/privacidad"
 INICIAR SESIÓN | "/login" > Formulario > POST "/api/auth/login"
-INICIAR SESIÓN CON GOOGLE | "/login" > Botón "Continuar con Google" > "/api/auth/google"
+INICIAR SESIÓN CON GOOGLE | "/login" > Botón "Continuar con Google" > "/api/auth/google". Fallo: "/login?authError=google" muestra el error solo si "/api/auth/me" confirma que no hay sesión (callback duplicado con sesión ya creada: entra a la app sin error)
 REGISTRAR USUARIO | "/register" > Formulario > POST "/api/auth/register"
 VERIFICAR EMAIL | "/verificar" > POST "/api/auth/verify-email"
 RESTABLECER CONTRASEÑA | "/restablecer" > POST "/api/auth/password-reset"

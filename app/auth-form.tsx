@@ -14,7 +14,7 @@ import { TurnstileField, type TurnstileFieldHandle } from "./turnstile-field";
 import { Link } from "@/i18n/navigation";
 import "./auth-steps.css";
 import "./auth-layout.css";
-import { invalidateSession } from "@/lib/client/session";
+import { getSession, invalidateSession } from "@/lib/client/session";
 
 /** `paths`: switching login/register also swaps the URL (no reload). */
 /** `embedded`: solo el formulario (sin panel de marca ni título), para usarlo dentro de un modal. */
@@ -488,7 +488,18 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
   const phoneStep = useQueryParam("authStep") === "phone";
   const googleFailed = useQueryParam("authError") === "google";
   const [googleErrorCleared, setGoogleErrorCleared] = useState(false);
-  const shownError = error || (googleFailed && !googleErrorCleared ? t("googleLoginFailed") : "");
+  // A duplicate Google callback (e.g. account clicked again while the first one was still loading) fails with
+  // authError=google after the first run already set the session cookie. Show the error only once /api/auth/me confirms there is no session;
+  // with a session, AuthPage sends the user into the app.
+  const [googleSignedOut, setGoogleSignedOut] = useState(false);
+  useEffect(() => {
+    if (!googleFailed) return;
+    let live = true;
+    const signedOut = () => { if (live) setGoogleSignedOut(true); };
+    getSession().then((session) => { if (!session.user) signedOut(); }, signedOut);
+    return () => { live = false; };
+  }, [googleFailed]);
+  const shownError = error || (googleFailed && googleSignedOut && !googleErrorCleared ? t("googleLoginFailed") : "");
   const clearError = () => {
     setError("");
     setGoogleErrorCleared(true);
