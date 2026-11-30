@@ -1,6 +1,9 @@
 import { redirect } from "@/i18n/navigation";
 
-const BATCH_ID = /^[a-zA-Z0-9]{15}$/;
+// Redirect depends on searchParams: blocking route, nothing to prerender.
+export const instant = false;
+
+const BATCH_ID =/^[a-zA-Z0-9]{15}$/;
 
 /** /historial moved to Lead Suite > Leads > Lotes; keeps the locale and a valid ?batch= id. */
 export default async function HistoryRedirect({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
