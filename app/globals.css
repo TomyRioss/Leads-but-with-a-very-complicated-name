@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* ponytail: docs/ (estado del ORQ, capturas) no tiene clases; sin esto cada escritura ahí recompila el CSS y recarga la página en dev. */
+@source not "../docs";
 
 /* Modo oscuro: el script de app/[locale]/layout.tsx pone data-theme="dark" en <html> (preferencia en localStorage "leadta-theme").
    Las superficies lima u oscuras (ash-800..950) mantienen la paleta clara: su texto sigue legible sobre el mismo fondo.
