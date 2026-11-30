@@ -92,7 +92,7 @@ test("EXPLORAR NEGOCIO DESDE LA APP: estado vacío de Mis negocios arranca la ex
   expect(bodies[0]).toEqual({ input: { mode: "web", url: "loruppa.com" } });
 });
 
-test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas y Mis propuestas muestran el input; sin cupo, error sin límite", async ({ page }) => {
+test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas muestra el input; sin cupo, error sin límite", async ({ page }) => {
   await mockWorkspace(page, { campaigns: [], proposals: [] });
   await mockExploreStart(page, { status: 429, json: { error: "account_quota" } });
   await page.goto("/campanas");
@@ -102,7 +102,8 @@ test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas y Mis propuestas muestran el 
   await expect(main.getByRole("alert")).toHaveText("Ya has analizado muchos negocios, intenta de nuevo más tarde.");
   await expect(page).toHaveURL(/\/campanas$/);
   await page.goto("/propuestas");
-  await expect(page.getByRole("main").getByRole("textbox")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Ir a Leadtita" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
 });
 
 test("EXPLORAR NEGOCIO DESDE LA APP: el botón de Mis negocios abre el input", async ({ page }) => {

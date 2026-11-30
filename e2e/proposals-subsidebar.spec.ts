@@ -26,7 +26,7 @@ const feedItem = (p: (typeof proposals)[number]) => ({
 });
 
 /** Igual que el server: orden date desc, búsqueda q (contiene), páginas de `pageSize` con cursor opaco y totalItems solo en la primera. */
-async function mockApi(page: Page, { pageSize = 50 }: { pageSize?: number } = {}) {
+async function mockApi(page: Page, { pageSize = 50, empty = false }: { pageSize?: number; empty?: boolean } = {}) {
   const calls: string[] = [];
   await page.addInitScript((email) => localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"), user.email);
   // Red de seguridad: cualquier /api/* no simulado responde 404 en el navegador (los routes posteriores tienen prioridad).
@@ -42,8 +42,9 @@ async function mockApi(page: Page, { pageSize = 50 }: { pageSize?: number } = {}
       // Igual que el server: con ?campaign= solo esas propuestas (sin borradores de Leadtita sin campaña) y sin programados.
       const campaign = url.searchParams.get("campaign");
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const list = campaign ? proposals.filter((p) => p.campaignId === campaign) : proposals;
-      const all = [...list.map(feedItem), ...(campaign ? [] : scheduledItems)]
+      const source = empty ? [] : proposals;
+      const list = campaign ? source.filter((p) => p.campaignId === campaign) : source;
+      const all = [...list.map(feedItem), ...(campaign || empty ? [] : scheduledItems)]
         .filter((item) => !q || `${item.leadName} ${item.to} ${item.subject} ${item.body}`.toLowerCase().includes(q))
         .sort((a, b) => b.date.localeCompare(a.date));
       const cursor = url.searchParams.get("cursor");
@@ -187,4 +188,26 @@ test("VER MIS PROPUESTAS: en móvil (390) lista, detalle y Volver a la lista", a
   await expect(list(page)).toBeHidden();
   await page.getByRole("button", { name: "Volver a la lista" }).click();
   await expect(list(page)).toBeVisible();
+});
+
+test("VER MIS PROPUESTAS: sin propuestas, el estado vacío lleva a Leadtita (sin el input de /explorar)", async ({ page }) => {
+  await mockApi(page, { empty: true });
+  await page.goto("/propuestas");
+  await expect(page.getByRole("heading", { name: "Iniciá propuestas con Leadtita" })).toBeVisible();
+  const cta = page.getByRole("link", { name: "Ir a Leadtita" });
+  await expect(cta).toHaveAttribute("href", "/leadtita");
+  await expect(page.getByText("Las propuestas se crean al explorar", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Vendo servicios")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Web" })).toHaveCount(0);
+  await expect(page.getByPlaceholder("Pega tu web", { exact: false })).toHaveCount(0);
+  await cta.click();
+  await expect(page).toHaveURL(/\/leadtita$/);
+});
+
+test("VER MIS PROPUESTAS: ?campaign= sin propuestas muestra el estado vacío del filtro, no el de Leadtita", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/propuestas?campaign=c9");
+  await expect(page.getByRole("heading", { name: "Esta campaña no tiene propuestas" })).toBeVisible();
+  await expect(page.getByText("Iniciá propuestas con Leadtita")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ir a Leadtita" })).toHaveCount(0);
 });

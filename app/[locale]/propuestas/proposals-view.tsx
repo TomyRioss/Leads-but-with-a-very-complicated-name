@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { ArrowLeft, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { Link, useRouter } from "@/i18n/navigation";
-import { ExploreInput } from "@/app/landing/explore-input";
 import type { Proposal, ProposalFeedItem, ProposalFeedPage, SalesCampaign } from "@/lib/workspace/types";
 import {
-  EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
+  CARD, EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
 } from "@/app/workspace/workspace-ui";
 import { ProposalsSubsidebar, StatusChip } from "./proposals-subsidebar";
 
@@ -275,7 +274,14 @@ export function ProposalsView() {
         {items && items.length === 0 && !searchQ ? (
           filtered
             ? <EmptyState Icon={Send} title={t("emptyFilteredTitle")} text={t("emptyFilteredText")} cta={{ href: "/propuestas", label: t("title") }} />
-            : <EmptyState Icon={Send} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
+            : (
+              // Sin propuestas: el flujo completo arranca en Leadtita.
+              <div className={`${CARD} flex flex-col items-center py-10 text-center`}>
+                <span className="mb-3 grid size-11 place-items-center rounded-full bg-(--lime) text-(color:--ink)" aria-hidden="true"><Send size={20} /></span>
+                <h2 className="text-lg font-bold tracking-tight">{t("emptyTitle")}</h2>
+                <Link href="/leadtita" className={`${PRIMARY_BUTTON} mt-5`}>{t("emptyCta")}<ArrowRight size={16} aria-hidden="true" /></Link>
+              </div>
+            )
         ) : null}
 
         {hasItems && active ? (
