@@ -107,7 +107,9 @@ export function summarizeReplies(contacts: readonly ReplyCheckRow[]): ReplySumma
   const automaticIds = new Set<string>();
   const automaticOnlyLeads = new Set<string>();
   for (const [leadId, list] of byLead) {
-    list.sort((a, b) => Date.parse(a.contactedAt) - Date.parse(b.contactedAt));
+    // Ante empate exacto, el envío va antes que la respuesta: una respuesta a 0 ms no cuenta como humana.
+    list.sort((a, b) => Date.parse(a.contactedAt) - Date.parse(b.contactedAt)
+      || Number(b.status === "contacted") - Number(a.status === "contacted"));
     let lastSentAt: number | null = null;
     let replies = 0;
     let automatic = 0;
