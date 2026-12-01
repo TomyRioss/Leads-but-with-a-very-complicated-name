@@ -11,11 +11,14 @@ import WhatsAppContact from "@/app/whatsapp-contact";
 import { painView } from "@/lib/analysis-format";
 import { invalidateSession, setSessionCredits } from "@/lib/client/session";
 
-// Vista de "Mis leads" y lote abierto viven en la URL: ?tab=leads&view=lotes&batch=<id>. Sin `view` = Todos.
-export type LeadsView = "all" | "lotes";
+// Vista de "Mis leads" y lote abierto viven en la URL: ?tab=leads&view=lotes&batch=<id> o &view=archivados. Sin `view` = Todos.
+export type LeadsView = "all" | "lotes" | "archived";
 const VIEW_EVENT = "ls-leads-view-change";
 const readParams = () => new URLSearchParams(window.location.search);
-const readView = (): LeadsView => (readParams().get("view") === "lotes" ? "lotes" : "all");
+const readView = (): LeadsView => {
+  const view = readParams().get("view");
+  return view === "lotes" ? "lotes" : view === "archivados" ? "archived" : "all";
+};
 const readBatch = () => readParams().get("batch") ?? "";
 const serverView = (): LeadsView => "all";
 const serverBatch = () => "";
@@ -27,10 +30,11 @@ function subscribeView(onChange: () => void) {
     window.removeEventListener(VIEW_EVENT, onChange);
   };
 }
-/** pushState: atrás del navegador vuelve a la vista o lote anterior. Todos borra `view` y `batch`. */
+/** pushState: atrás del navegador vuelve a la vista o lote anterior. Todos y Archivados borran `batch`. */
 export function writeLeadsView(view: LeadsView, batch = "") {
   const url = new URL(window.location.href);
   if (view === "lotes") url.searchParams.set("view", "lotes");
+  else if (view === "archived") url.searchParams.set("view", "archivados");
   else url.searchParams.delete("view");
   if (view === "lotes" && batch) url.searchParams.set("batch", batch);
   else url.searchParams.delete("batch");

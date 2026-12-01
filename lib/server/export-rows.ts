@@ -5,9 +5,10 @@ import { getTranslator, resolveLocale, type Translator } from "@/lib/server/loca
 import { NextResponse } from "next/server";
 import { TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { CONTACT_STATUSES, type LeadContactStatus } from "@/lib/lead-suite";
+import { withArchiveFilter } from "@/lib/server/lead-suite";
 
 export type ExportTable = { columns: { key: LeadColumnKey; label: string }[]; rows: string[][] };
-export type UserExportFilters = { status?: LeadContactStatus; query?: string };
+export type UserExportFilters = { status?: LeadContactStatus; query?: string; archived?: boolean };
 
 // ponytail: ceiling of the all-leads export (10 pages of 500); raise it or stream if users outgrow it.
 export const USER_EXPORT_MAX_ROWS = 5000;
@@ -48,7 +49,7 @@ export async function loadExportTable(request: Request, userId: string, batchId:
 
 /**
  * Export of all the user's leads (ownership: batch.user), with the same status / name filters as
- * GET /api/lead-suite/leads. Capped at USER_EXPORT_MAX_ROWS.
+ * GET /api/lead-suite/leads. Archived leads are left out unless `archived` is set (Archivados view). Capped at USER_EXPORT_MAX_ROWS.
  */
 export async function loadUserExportTable(request: Request, userId: string, filters: UserExportFilters): Promise<ExportTable> {
   const conditions = [`batch.user = ${quote(userId)}`];
@@ -56,21 +57,23 @@ export async function loadUserExportTable(request: Request, userId: string, filt
   if (filters.status) conditions.push(`contact_status = ${quote(filters.status === "not_contacted" ? "" : filters.status)}`);
   const term = filters.query?.trim().slice(0, 120);
   if (term) conditions.push(`name ~ ${quote(term)}`);
-  const filter = conditions.join(" && ");
-
-  const leads: Lead[] = [];
-  for (let page = 1; leads.length < USER_EXPORT_MAX_ROWS; page++) {
-    const params = new URLSearchParams({
-      filter,
-      sort: "name,id",
-      page: String(page),
-      perPage: String(USER_EXPORT_PAGE_SIZE),
-      skipTotal: "1",
-    });
-    const result = await pocketBaseFetch<{ items: Lead[] }>(`/api/collections/leads/records?${params.toString()}`);
-    leads.push(...result.items.slice(0, USER_EXPORT_MAX_ROWS - leads.length));
-    if (result.items.length < USER_EXPORT_PAGE_SIZE) break;
-  }
+  const leads = await withArchiveFilter(Boolean(filters.archived), async (archiveFilter) => {
+    const filter = [...conditions, archiveFilter].filter(Boolean).join(" && ");
+    const rows: Lead[] = [];
+    for (let page = 1; rows.length < USER_EXPORT_MAX_ROWS; page++) {
+      const params = new URLSearchParams({
+        filter,
+        sort: "name,id",
+        page: String(page),
+        perPage: String(USER_EXPORT_PAGE_SIZE),
+        skipTotal: "1",
+      });
+      const result = await pocketBaseFetch<{ items: Lead[] }>(`/api/collections/leads/records?${params.toString()}`);
+      rows.push(...result.items.slice(0, USER_EXPORT_MAX_ROWS - rows.length));
+      if (result.items.length < USER_EXPORT_PAGE_SIZE) break;
+    }
+    return rows;
+  });
   return buildExportTable(request, leads);
 }
 
@@ -96,6 +99,7 @@ export async function resolveExport(
   const table = await loadUserExportTable(request, userId, {
     status: (status || undefined) as LeadContactStatus | undefined,
     query: params.get("q") ?? undefined,
+    archived: params.get("archived") === "1",
   });
   return { table, baseName: "leadta-leads" };
 }

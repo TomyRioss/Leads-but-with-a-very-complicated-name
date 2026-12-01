@@ -18,6 +18,8 @@ import {
   type RecordContactInput,
   type WeeklyReport,
 } from "@/lib/lead-suite";
+import { chunk, parseArchiveIds } from "@/lib/lead-archive";
+import { activityFromMetrics, storedRank, weeklyRankIndex } from "@/lib/lead-suite-weekly-rank";
 import { PocketBaseRequestError, createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import type { AnalysisDetail } from "@/lib/types";
 
@@ -196,25 +198,71 @@ export async function searchMentionLeads(userId: string, query: string, limit = 
     .map(({ row }) => toMention(row));
 }
 
-/** Leads del usuario paginados, con filtro opcional por estado de contacto y por nombre. */
+/**
+ * Filtro de archivado de "Mis leads". Hasta que se aplica la migración archived_at, PocketBase responde 400 al filtrar por ese campo:
+ * la lista normal reintenta sin el filtro (nada archivado todavía) para no romperse; la vista Archivados falla como corresponde.
+ */
+export async function withArchiveFilter<T>(archived: boolean, run: (archiveFilter: string) => Promise<T>): Promise<T> {
+  try {
+    return await run(archived ? `archived_at != ""` : `archived_at = ""`);
+  } catch (error) {
+    if (archived || !(error instanceof PocketBaseRequestError) || error.status !== 400) throw error;
+    return run("");
+  }
+}
+
+/** Leads del usuario paginados, con filtro opcional por estado de contacto y por nombre. Los archivados solo salen con `archived`. */
 export async function listUserLeads(
   userId: string,
-  opts: { page?: number; perPage?: number; status?: LeadContactStatus; query?: string },
+  opts: { page?: number; perPage?: number; status?: LeadContactStatus; query?: string; archived?: boolean },
 ): Promise<{ items: LeadMatch[]; page: number; totalPages: number }> {
   const filters = [ownLead(userId)];
   // PocketBase guarda el estado vacío como "" para los leads sin contactar.
   if (opts.status) filters.push(`contact_status = ${quote(opts.status === "not_contacted" ? "" : opts.status)}`);
   const term = opts.query?.trim().slice(0, 120);
   if (term) filters.push(`name ~ ${quote(term)}`);
-  const result = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
-    filter: filters.join(" && "),
-    sort: "name",
+  const archived = Boolean(opts.archived);
+  const result = await withArchiveFilter(archived, (archiveFilter) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
+    filter: [...filters, archiveFilter].filter(Boolean).join(" && "),
+    sort: archived ? "-archived_at,name" : "name",
     page: String(clampInt(opts.page, 1, 10_000, 1)),
     perPage: String(clampInt(opts.perPage, 1, 50, 20)),
     expand: "batch",
     fields: LEAD_FIELDS,
-  }));
+  })));
   return { items: result.items.map(toLead), page: result.page, totalPages: result.totalPages };
+}
+
+const ARCHIVE_OWNERSHIP_CHUNK = 100;
+const ARCHIVE_WRITE_CONCURRENCY = 8;
+
+/**
+ * Archiva o desarchiva leads del usuario. Ownership filtrado en el servidor (los ids del cliente nunca se usan sin cruzar con batch.user);
+ * los ids ajenos o inexistentes se ignoran. Devuelve los ids propios que quedaron en el estado pedido (incluye los que ya estaban así).
+ * PocketBase no tiene update masivo: ownership en trozos de 100 ids en paralelo y PATCH con concurrencia acotada solo de los que cambian.
+ */
+export async function setLeadsArchived(userId: string, leadIds: string[], archived: boolean): Promise<string[]> {
+  const ids = parseArchiveIds(leadIds) ?? [];
+  const owned = (await Promise.all(chunk(ids, ARCHIVE_OWNERSHIP_CHUNK).map((part) => pocketBaseFetch<List<{ id: string; archived_at?: string }>>(listPath("leads", {
+    filter: `${ownLead(userId)} && (${part.map((id) => `id = ${quote(id)}`).join(" || ")})`,
+    perPage: String(ARCHIVE_OWNERSHIP_CHUNK),
+    skipTotal: "1",
+    fields: "id,archived_at",
+  }))))).flatMap((result) => result.items);
+  // Sin la migración PocketBase omite el campo y el PATCH se ignoraría en silencio: falla en voz alta.
+  if (owned.some((row) => typeof row.archived_at !== "string")) throw new Error("leads.archived_at is missing: apply pb_migrations/1796100000_add_lead_archived_at.js");
+  const done = owned.filter((row) => Boolean(row.archived_at) === archived).map((row) => row.id);
+  const body = JSON.stringify({ archived_at: archived ? toPbDate(new Date().toISOString()) : "" });
+  for (const group of chunk(owned.filter((row) => Boolean(row.archived_at) !== archived), ARCHIVE_WRITE_CONCURRENCY)) {
+    const results = await Promise.all(group.map(async ({ id }) => {
+      try {
+        await pocketBaseFetch(recordPath("leads", id), { method: "PATCH", body });
+        return id;
+      } catch { return null; }
+    }));
+    done.push(...results.filter((id): id is string => Boolean(id)));
+  }
+  return done;
 }
 
 export async function getUserLead(userId: string, leadId: string): Promise<LeadMatch | null> {
@@ -457,6 +505,8 @@ export async function saveWeeklyReport(userId: string, report: WeeklyReport): Pr
     summary: report.summary,
     suggestions: report.suggestions,
     metrics: report.metrics,
+    // Rango de la semana (1..7; 0 = sin actividad). PocketBase ignora el campo hasta que se aplique su migración.
+    week_rank: storedRank(weeklyRankIndex(activityFromMetrics(report.metrics))),
     sent_at: report.sentAt ? toPbDate(report.sentAt) : "",
   });
   const existing = await pocketBaseFetch<List<{ id: string }>>(listPath("lead_suite_reports", {

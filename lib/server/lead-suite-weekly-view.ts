@@ -1,0 +1,75 @@
+import { weekStartIso } from "@/lib/lead-suite";
+import {
+  activityFromMetrics, nextWeeklyReportAt, projectWeeklyActivity, weeklyRankIndex,
+  type WeeklyActivity,
+} from "@/lib/lead-suite-weekly-rank";
+import { getLatestWeeklyReport, getLeadSuiteMetrics } from "@/lib/server/lead-suite";
+import { getWeekDistribution } from "@/lib/server/lead-suite-week-ranks";
+
+export interface WeeklyReportView {
+  weekStart: string;
+  summary: string;
+  suggestions: string[];
+  sentAt: string | null;
+  /** Mismos números del email semanal, más las respuestas de la semana. */
+  stats: { contacts: number; leads: number; replies: number; meetings: number; replyRate: number; pendingFollowUps: number };
+  /** Índice en WEEKLY_RANKS (0 = peor), o null si la semana no tuvo actividad. */
+  rank: number | null;
+}
+
+export interface WeeklyView {
+  report: WeeklyReportView | null;
+  /** Usuarios por rango de la semana del reporte; `sameRank` = otros usuarios con tu mismo rango. Solo conteos. */
+  distribution: { counts: number[]; total: number; sameRank: number | null } | null;
+  /** Predicción de la semana en curso: misma función que el reporte, con la actividad proyectada a 7 días. */
+  prediction: { weekStart: string; rank: number | null; current: WeeklyActivity; projected: WeeklyActivity };
+  nextReportAt: string;
+}
+
+/** Todo lo que necesita el tab "Reporte semanal" en un solo viaje. */
+export async function getWeeklyView(userId: string, now: Date = new Date()): Promise<WeeklyView> {
+  const weekStart = weekStartIso(now);
+  const weekStartMs = Date.parse(`${weekStart}T00:00:00.000Z`);
+  const [latest, currentMetrics] = await Promise.all([
+    getLatestWeeklyReport(userId),
+    getLeadSuiteMetrics(userId, { from: new Date(weekStartMs).toISOString(), to: now.toISOString() }),
+  ]);
+
+  const current = activityFromMetrics(currentMetrics);
+  const projected = projectWeeklyActivity(current, now.getTime() - weekStartMs);
+  const prediction = { weekStart, rank: weeklyRankIndex(projected), current, projected };
+
+  let report: WeeklyReportView | null = null;
+  let distribution: WeeklyView["distribution"] = null;
+  if (latest) {
+    const activity = activityFromMetrics(latest.metrics);
+    // El rango sale de la misma función pura con que se guardó week_rank; si se cambian los umbrales, versionar el cálculo.
+    const rank = weeklyRankIndex(activity);
+    report = {
+      weekStart: latest.weekStart,
+      summary: latest.summary,
+      suggestions: latest.suggestions,
+      sentAt: latest.sentAt,
+      stats: {
+        contacts: latest.metrics.contactsInRange,
+        leads: latest.metrics.leadsContactedInRange,
+        replies: activity.replies,
+        meetings: activity.meetings,
+        replyRate: latest.metrics.replyRate,
+        pendingFollowUps: latest.metrics.pendingFollowUps.length,
+      },
+      rank,
+    };
+    const counts = await getWeekDistribution(latest.weekStart);
+    if (counts) {
+      distribution = {
+        counts,
+        total: counts.reduce((sum, count) => sum + count, 0),
+        // `counts[rank]` ya te incluye: los demás son uno menos.
+        sameRank: rank === null ? null : Math.max(0, counts[rank] - 1),
+      };
+    }
+  }
+
+  return { report, distribution, prediction, nextReportAt: new Date(nextWeeklyReportAt(now)).toISOString() };
+}

@@ -3,6 +3,7 @@ import { sendLeadSuiteWeeklyReport } from "@/lib/server/email";
 import { getLatestWeeklyReport, getLeadSuiteMetrics, listWeeklyReportUsers, saveWeeklyReport } from "@/lib/server/lead-suite";
 import type { Locale } from "@/lib/server/locale";
 import { recordAiUsage } from "@/lib/server/ai-usage";
+import { saveWeekDistribution } from "@/lib/server/lead-suite-week-ranks";
 
 const model = "deepseek/deepseek-v4.1-flash";
 const concurrency = 3;
@@ -127,9 +128,20 @@ async function processUser(user: ReportUser, weeks: ReturnType<typeof previousWe
   return "sent";
 }
 
-/** Genera, guarda y envía los reportes de la semana anterior. Se detiene antes de `deadline` (ms epoch). */
+/** Genera, guarda y envía los reportes de la semana anterior y, al terminar, guarda cuántos usuarios obtuvo cada rango. Se detiene antes de `deadline` (ms epoch). */
 export async function runWeeklyReports(now: Date, deadline: number): Promise<WeeklyRunResult> {
   const weeks = previousWeeks(now);
+  const result = await processWeeklyReports(weeks, deadline);
+  try {
+    await saveWeekDistribution(weeks.current.from.slice(0, 10));
+  } catch (error) {
+    // Los reportes ya salieron: un agregado fallido no debe marcar la corrida como caída; el tab oculta la distribución.
+    console.error("[lead-suite-report] week distribution failed:", error instanceof Error ? error.message : error);
+  }
+  return result;
+}
+
+async function processWeeklyReports(weeks: ReturnType<typeof previousWeeks>, deadline: number): Promise<WeeklyRunResult> {
   const result: WeeklyRunResult = { processed: 0, sent: 0, skipped: 0, failed: 0, stoppedEarly: false };
   for (let page = 1; ; page += 1) {
     const { items, totalPages } = await listWeeklyReportUsers(page);

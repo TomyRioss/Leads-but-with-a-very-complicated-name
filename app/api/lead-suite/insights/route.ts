@@ -8,6 +8,7 @@ import {
   localParts,
   MIN_CONTACTS_FOR_ANALYSIS,
   requestDailyAnalysis,
+  WEEKLY_HISTORY_MS,
   type DailyAnalysis,
   type InsightLocale,
 } from "@/lib/server/lead-suite-insights";
@@ -107,7 +108,8 @@ export async function GET(request: Request) {
   try {
     const from = new Date(fromMs).toISOString();
     const to = new Date(toMs).toISOString();
-    const previousFrom = new Date(fromMs - (toMs - fromMs)).toISOString();
+    // Un solo pedido cubre el período anterior (variación por rango) y las 5 semanas de la comparación semanal.
+    const previousFrom = new Date(Math.min(fromMs - (toMs - fromMs), toMs - WEEKLY_HISTORY_MS)).toISOString();
     const [contacts, leads, analysis] = await Promise.all([
       loadContacts(userId, previousFrom, to),
       listLeadDirectory(userId),
@@ -117,7 +119,7 @@ export async function GET(request: Request) {
       if (force) refreshSlots.set(slotKey, slot - 1);
       return analysis;
     }
-    const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone });
+    const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone, weekly: true });
     return NextResponse.json(
       { metrics, analysis, refreshesLeft: MAX_REFRESHES_PER_DAY - slot },
       { headers: { "Cache-Control": "private, no-store" } },

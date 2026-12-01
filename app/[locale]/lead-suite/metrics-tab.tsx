@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { ArrowDownRight, ArrowUpRight, CalendarClock, CircleAlert, Clock, MessageSquareReply, Minus, RefreshCw, Send, Sparkles, Trophy } from "lucide-react";
+import { CalendarClock, CircleAlert, Clock, MessageSquareReply, RefreshCw, Send, Sparkles, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { DailyAnalysis, Delta, InsightMetrics } from "@/lib/server/lead-suite-insights";
+import type { DailyAnalysis, InsightMetrics } from "@/lib/server/lead-suite-insights";
 import { BrandMark } from "@/app/brand-logo";
+import { BestChange, WeeklyDeltas } from "./kpi-compare";
 import "./metrics.css";
 
 type InsightsResponse = { metrics: InsightMetrics; analysis: DailyAnalysis; refreshesLeft: number };
@@ -19,25 +20,6 @@ const SERIES = { main: "var(--lime-dark)", soft: "var(--lime)", second: "var(--a
 const PIE_COLORS = ["var(--lime-dark)", "var(--ash-800)", "var(--lime)", "var(--ash-500)", "var(--ash-300)", "var(--ash-600)", "var(--ash-200)"];
 const AXIS_TICK = { fill: SERIES.axis, fontSize: 11 };
 const TOOLTIP_STYLE = { background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, color: "var(--ink)", fontSize: 12 };
-
-function DeltaBadge({ delta, kind, lowerIsBetter }: { delta: Delta; kind: "percent" | "number" | "hours"; lowerIsBetter?: boolean }) {
-  const t = useTranslations("leadSuite.metrics");
-  const format = useFormatter();
-  if (delta.value === null || delta.previous === null) return <span className="lsm-delta is-flat">{t("noPrevious")}</span>;
-  const diff = delta.value - delta.previous;
-  if (Math.abs(diff) < 1e-9) return <span className="lsm-delta is-flat"><Minus size={12} aria-hidden />{t("same")}</span>;
-  const good = lowerIsBetter ? diff < 0 : diff > 0;
-  const Icon = diff > 0 ? ArrowUpRight : ArrowDownRight;
-  const amount = kind === "percent"
-    ? t("points", { value: format.number(Math.abs(diff) * 100, { maximumFractionDigits: 0 }) })
-    : kind === "hours" ? t("hoursShort", { value: format.number(Math.abs(diff), { maximumFractionDigits: 1 }) }) : format.number(Math.abs(diff));
-  return (
-    <span className={`lsm-delta ${good ? "is-good" : "is-bad"}`}>
-      <Icon size={12} aria-hidden />
-      <span className="ls-sr">{diff > 0 ? t("up") : t("down")} </span>{amount}
-    </span>
-  );
-}
 
 function Kpi({ icon: Icon, label, value, children }: { icon: LucideIcon; label: string; value: string; children?: ReactNode }) {
   return (
@@ -61,6 +43,115 @@ function Card({ title, hint, children, className = "" }: { title: string; hint?:
   );
 }
 
+type HeatData = InsightMetrics["heat"];
+type HeatMode = "sent" | "replies";
+
+/** Texto de cada celda del heatmap (título + líneas); lo comparten el tooltip y el aria-label. */
+function useHeatInfo(heatData: HeatData, heatMode: HeatMode) {
+  const t = useTranslations("leadSuite.metrics");
+  const format = useFormatter();
+  const otherMode = heatMode === "sent" ? "replies" : "sent";
+  const heat = heatData[heatMode];
+  const total = heat.reduce((sum, row) => sum + row.reduce((a, b) => a + b, 0), 0);
+  const clock = (hour: number) => `${String(hour % 24).padStart(2, "0")}:00`;
+  const countText = (mode: HeatMode, count: number) => t(mode === "sent" ? "heatTipSent" : "heatTipReplies", { count });
+  return (day: number, hour: number) => {
+    const count = heat[day][hour];
+    const lines = [count === 0 ? t(heatMode === "sent" ? "heatTipNoneSent" : "heatTipNoneReplies") : countText(heatMode, count)];
+    if (count > 0) lines.push(t("heatTipShare", { percent: format.number(count / total, { style: "percent", maximumFractionDigits: 1 }) }));
+    lines.push(t("heatTipOther", { text: countText(otherMode, heatData[otherMode][day][hour]) }));
+    const dayName = format.dateTime(new Date(Date.UTC(2024, 0, 1 + day)), { weekday: "long", timeZone: "UTC" });
+    return { title: `${dayName} · ${clock(hour)}–${clock(hour + 1)}`, lines };
+  };
+}
+
+// Las 168 celdas solo se recalculan al cambiar de datos o de vista, no al mover el tooltip.
+const HeatRows = memo(function HeatRows({ heatData, heatMode }: { heatData: HeatData; heatMode: HeatMode }) {
+  const format = useFormatter();
+  const info = useHeatInfo(heatData, heatMode);
+  const heat = heatData[heatMode];
+  const max = Math.max(1, ...heat.flat());
+  return heat.map((row, day) => (
+    <tr key={day}>
+      <th scope="row">{format.dateTime(new Date(Date.UTC(2024, 0, 1 + day)), { weekday: "short", timeZone: "UTC" })}</th>
+      {row.map((count, hour) => {
+        const cell = info(day, hour);
+        return (
+          <td key={hour} data-day={day} data-hour={hour} tabIndex={day === 0 && hour === 0 ? 0 : -1} aria-label={`${cell.title}. ${cell.lines.join(". ")}`} data-empty={count === 0 || undefined} style={{ ["--lsm-heat" as string]: `${Math.round((count / max) * 100)}%` }} className="outline-offset-1 focus-visible:outline-2 focus-visible:outline-(color:--ink)" />
+        );
+      })}
+    </tr>
+  ));
+});
+
+/** Heatmap día × hora con un único tooltip (un elemento y un estado para las 168 celdas; no re-renderiza los gráficos). */
+function HeatCard({ heat: heatData }: { heat: HeatData }) {
+  const t = useTranslations("leadSuite.metrics");
+  const [heatMode, setHeatMode] = useState<HeatMode>("replies");
+  const [heatTip, setHeatTip] = useState<{ day: number; hour: number; x: number; y: number; below: boolean } | null>(null);
+  const info = useHeatInfo(heatData, heatMode);
+  const hourLabel = (hour: number) => t("hourLabel", { hour });
+  const cellOf = (target: EventTarget) => (target as HTMLElement).closest<HTMLElement>("td[data-day]");
+  const show = (cell: HTMLElement) => {
+    const day = Number(cell.dataset.day);
+    const hour = Number(cell.dataset.hour);
+    const rect = cell.getBoundingClientRect();
+    const x = Math.round(Math.min(Math.max(rect.left + rect.width / 2, 112), window.innerWidth - 112));
+    const below = rect.top < 120;
+    const y = Math.round(below ? rect.bottom + 8 : rect.top - 8);
+    setHeatTip((prev) => (prev && prev.day === day && prev.hour === hour && prev.x === x && prev.y === y ? prev : { day, hour, x, y, below }));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTableSectionElement>) => {
+    const cell = cellOf(event.target);
+    const delta = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, number[]>)[event.key];
+    if (!cell || !delta) return;
+    const day = Math.min(6, Math.max(0, Number(cell.dataset.day) + delta[0]));
+    const hour = Math.min(23, Math.max(0, Number(cell.dataset.hour) + delta[1]));
+    event.preventDefault();
+    event.currentTarget.querySelector<HTMLElement>(`td[data-day="${day}"][data-hour="${hour}"]`)?.focus();
+  };
+  const tip = heatTip ? info(heatTip.day, heatTip.hour) : null;
+
+  return (
+    <Card title={t("heatTitle")} hint={t("heatHint")} className="lsm-span-2">
+      <div role="radiogroup" aria-label={t("heatMode")} className="filter-segments lsm-heat-toggle">
+        {(["sent", "replies"] as const).map((mode) => (
+          <label key={mode} className={`filter-segment${heatMode === mode ? " is-selected" : ""}`}>
+            <input type="radio" name="lsm-heat" value={mode} checked={heatMode === mode} onChange={() => { setHeatMode(mode); setHeatTip(null); }} />
+            <span>{t(mode === "sent" ? "heatSent" : "heatReplies")}</span>
+          </label>
+        ))}
+      </div>
+      <div className="lsm-heat-scroll" onScroll={() => setHeatTip(null)}>
+        <table className="lsm-heat">
+          <caption className="ls-sr">{t("heatCaption", { mode: t(heatMode === "sent" ? "heatSent" : "heatReplies") })}</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span className="ls-sr">{t("heatDay")}</span></th>
+              {Array.from({ length: 24 }, (_, hour) => <th key={hour} scope="col" aria-label={hourLabel(hour)}>{hour % 3 === 0 ? hour : ""}</th>)}
+            </tr>
+          </thead>
+          <tbody
+            onPointerOver={(event: PointerEvent) => { const cell = cellOf(event.target); if (cell) show(cell); }}
+            onPointerLeave={() => setHeatTip(null)}
+            onFocus={(event: FocusEvent) => { const cell = cellOf(event.target); if (cell) show(cell); }}
+            onBlur={() => setHeatTip(null)}
+            onKeyDown={onKeyDown}
+          >
+            <HeatRows heatData={heatData} heatMode={heatMode} />
+          </tbody>
+        </table>
+      </div>
+      {heatTip && tip ? (
+        <div role="tooltip" data-testid="heat-tooltip" aria-hidden style={{ left: heatTip.x, top: heatTip.y }} className={`pointer-events-none fixed z-50 w-max max-w-56 -translate-x-1/2 rounded-lg border border-(color:--line) bg-(--paper) px-3 py-2 text-xs leading-snug text-(color:--ink) shadow-lg ${heatTip.below ? "" : "-translate-y-full"}`}>
+          <p className="font-semibold capitalize">{tip.title}</p>
+          {tip.lines.map((line, index) => <p key={index} className={index === 0 ? "mt-0.5 font-medium" : "text-(color:--muted)"}>{line}</p>)}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 /** Pestaña Métricas: gráficos, datos clave con variación y análisis diario de Leadtita. Carga solo cuando está visible. */
 export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number; reloadKey: number; active: boolean }) {
   const t = useTranslations("leadSuite.metrics");
@@ -70,8 +161,7 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
   const [result, setResult] = useState<Result | null>(null);
   const [retry, setRetry] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [heatMode, setHeatMode] = useState<"sent" | "replies">("sent");
-  const requested = useRef({ key: "", refresh: 0 });
+    const requested = useRef({ key: "", refresh: 0 });
 
   // Carga perezosa: solo con la pestaña visible y una vez por rango/recarga. "Actualizar análisis" pide un análisis nuevo (con límite diario en el servidor).
   useEffect(() => {
@@ -118,35 +208,41 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
   }
 
   const { metrics, analysis, refreshesLeft } = result.data;
-  const { kpis } = metrics;
+  const { kpis, weekly } = metrics;
   const percent = (value: number | null) => (value === null ? "—" : format.number(value, { style: "percent", maximumFractionDigits: 0 }));
   const hours = (value: number | null) => (value === null ? "—" : value < 24 ? t("hoursShort", { value: format.number(value, { maximumFractionDigits: 1 }) }) : t("daysShort", { value: format.number(value / 24, { maximumFractionDigits: 1 }) }));
   const hourLabel = (hour: number) => t("hourLabel", { hour });
   const dateLabel = (date: string) => format.dateTime(new Date(`${date}T12:00:00Z`), { day: "numeric", month: "numeric", timeZone: "UTC" });
-  const weekdays = Array.from({ length: 7 }, (_, index) => format.dateTime(new Date(Date.UTC(2024, 0, 1 + index)), { weekday: "short", timeZone: "UTC" }));
   const channelName = (channel: string) => ts(`channels.${channel}`);
   const hasData = metrics.totalContacts > 0;
 
   const trend = metrics.trend.map((point) => ({ ...point, label: dateLabel(point.date) }));
   const funnel = metrics.funnel.map((stage) => ({ ...stage, label: t(`funnel.${stage.stage}`), rateText: stage.rateFromPrev === null ? "" : percent(stage.rateFromPrev) }));
   const channelPie = metrics.channels.map((channel) => ({ name: channelName(channel.channel), value: channel.sent }));
-  const heat = metrics.heat[heatMode];
-  const heatMax = Math.max(1, ...heat.flat());
 
   return (
     <div className="lsm">
       <div className="lsm-kpis">
-        <Kpi icon={MessageSquareReply} label={t("kpiReplyRate")} value={percent(kpis.replyRate.value)}><DeltaBadge delta={kpis.replyRate} kind="percent" /></Kpi>
-        <Kpi icon={Clock} label={t("kpiReplyTime")} value={hours(kpis.avgReplyHours.value)}><DeltaBadge delta={kpis.avgReplyHours} kind="hours" lowerIsBetter /></Kpi>
-        <Kpi icon={Send} label={t("kpiContacts")} value={format.number(kpis.contacts.value ?? 0)}><DeltaBadge delta={kpis.contacts} kind="number" /></Kpi>
+        <Kpi icon={MessageSquareReply} label={t("kpiReplyRate")} value={percent(kpis.replyRate.value)}>
+          {weekly && <WeeklyDeltas current={weekly.current.replyRate} previous={weekly.previous.replyRate} average={weekly.average.replyRate} kind="percent" thisWeek={percent(weekly.current.replyRate)} />}
+        </Kpi>
+        <Kpi icon={Clock} label={t("kpiReplyTime")} value={hours(kpis.avgReplyHours.value)}>
+          {weekly && <WeeklyDeltas current={weekly.current.avgReplyHours} previous={weekly.previous.avgReplyHours} average={weekly.average.avgReplyHours} kind="hours" lowerIsBetter thisWeek={hours(weekly.current.avgReplyHours)} />}
+        </Kpi>
+        <Kpi icon={Send} label={t("kpiContacts")} value={format.number(kpis.contacts.value ?? 0)}>
+          {weekly && <WeeklyDeltas current={weekly.current.contacts} previous={weekly.previous.contacts} average={weekly.average.contacts} kind="number" thisWeek={format.number(weekly.current.contacts)} />}
+        </Kpi>
         <Kpi icon={Trophy} label={t("kpiBestChannel")} value={kpis.bestChannel ? channelName(kpis.bestChannel.channel) : "—"}>
           <span className="lsm-kpi-note">{kpis.bestChannel ? t("bestNote", { rate: percent(kpis.bestChannel.replyRate), leads: kpis.bestChannel.leads }) : t("needMoreData")}</span>
+          {weekly && <BestChange current={weekly.current.bestChannel} previous={weekly.previous.bestChannel} label={channelName} />}
         </Kpi>
         <Kpi icon={Clock} label={t("kpiBestHour")} value={kpis.bestHour ? hourLabel(kpis.bestHour.hour) : "—"}>
           <span className="lsm-kpi-note">{kpis.bestHour ? t("bestNote", { rate: percent(kpis.bestHour.replyRate), leads: kpis.bestHour.leads }) : t("needMoreData")}</span>
+          {weekly && <BestChange current={weekly.current.bestHour} previous={weekly.previous.bestHour} label={hourLabel} />}
         </Kpi>
         <Kpi icon={CalendarClock} label={t("kpiOverdue")} value={format.number(kpis.overdue)}>
           <span className="lsm-kpi-note">{t("overdueNote")}</span>
+          {weekly && <WeeklyDeltas current={weekly.current.overdue} previous={weekly.previous.overdue} average={weekly.average.overdue} kind="number" lowerIsBetter />}
         </Kpi>
       </div>
 
@@ -246,39 +342,7 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
             </div>
           </Card>
 
-          <Card title={t("heatTitle")} hint={t("heatHint")} className="lsm-span-2">
-            <div role="radiogroup" aria-label={t("heatMode")} className="filter-segments lsm-heat-toggle">
-              {(["sent", "replies"] as const).map((mode) => (
-                <label key={mode} className={`filter-segment${heatMode === mode ? " is-selected" : ""}`}>
-                  <input type="radio" name="lsm-heat" value={mode} checked={heatMode === mode} onChange={() => setHeatMode(mode)} />
-                  <span>{t(mode === "sent" ? "heatSent" : "heatReplies")}</span>
-                </label>
-              ))}
-            </div>
-            <div className="lsm-heat-scroll">
-              <table className="lsm-heat">
-                <caption className="ls-sr">{t("heatCaption", { mode: t(heatMode === "sent" ? "heatSent" : "heatReplies") })}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col"><span className="ls-sr">{t("heatDay")}</span></th>
-                    {Array.from({ length: 24 }, (_, hour) => <th key={hour} scope="col" aria-label={hourLabel(hour)}>{hour % 3 === 0 ? hour : ""}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {heat.map((row, day) => (
-                    <tr key={day}>
-                      <th scope="row">{weekdays[day]}</th>
-                      {row.map((count, hour) => (
-                        <td key={hour} title={`${weekdays[day]} ${hourLabel(hour)}: ${count}`} style={{ ["--lsm-heat" as string]: `${Math.round((count / heatMax) * 100)}%` }} data-empty={count === 0 || undefined}>
-                          <span className="ls-sr">{count}</span>
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <HeatCard heat={metrics.heat} />
 
           <Card title={t("rankingTitle")} hint={t("rankingHint")}>
             {[["categories", metrics.categories], ["cities", metrics.cities]].map(([key, groups]) => (

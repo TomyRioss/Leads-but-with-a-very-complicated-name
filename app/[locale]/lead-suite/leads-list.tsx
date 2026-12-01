@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
 import type { LeadContact, LeadContactStatus, LeadMatch } from "@/lib/lead-suite";
 import { BrandMark } from "@/app/brand-logo";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
@@ -10,10 +10,13 @@ import { LeadSuiteBatches, useLeadsView, writeLeadsView, type LeadsView } from "
 
 type Filter = "" | LeadContactStatus;
 type LeadsPage = { items: LeadMatch[]; page: number; totalPages: number };
-type State = { status: "loading" } | { status: "error" } | { status: "ready"; data: LeadsPage };
+type State = { status: "loading" } | { status: "error" } | { status: "ready"; data: LeadsPage; archived: boolean };
+type Toast = { id: number; text: string; undo?: { ids: string[]; archived: boolean } };
 
 const filters: Filter[] = ["", "not_contacted", "contacted", "replied", "meeting", "won", "lost"];
-const views: LeadsView[] = ["all", "lotes"];
+const views: LeadsView[] = ["all", "lotes", "archived"];
+const viewKeys = { all: "viewAll", lotes: "viewBatches", archived: "viewArchived" } as const;
+const TOAST_MS = 8000;
 const exportLinkClass = "auth-secondary-button ls-button min-h-10! px-3! text-[13px]!";
 
 type HistoryState = { leadId: string; key: number; items?: LeadContact[]; error?: boolean };
@@ -58,7 +61,8 @@ function LeadHistory({ leadId, reloadKey, saved, onEdit, onChanged }: { leadId: 
 export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; refreshKey: number }) {
   const t = useTranslations("leadSuite");
   const view = useLeadsView();
-  const isAll = view === "all";
+  const archivedView = view === "archived";
+  const isList = view !== "lotes";
   const [filter, setFilter] = useState<Filter>("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -70,6 +74,11 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   const [lastSaved, setLastSaved] = useState<LeadContact | null>(null);
   const [saved, setSaved] = useState("");
   const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const [reload, setReload] = useState(0);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [busy, setBusy] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce de la búsqueda para no pedir en cada tecla.
   useEffect(() => {
@@ -78,37 +87,86 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   }, [query]);
 
   useEffect(() => {
-    // En Lotes no se pide la lista; al volver a Todos se recarga.
-    if (!isAll) return;
+    // En Lotes no se pide la lista; al volver a Todos o Archivados se recarga.
+    if (!isList) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ page: String(page) });
     if (filter) params.set("status", filter);
     if (search) params.set("q", search);
+    if (archivedView) params.set("archived", "1");
     (async () => {
       try {
         const response = await fetch(`/api/lead-suite/leads?${params}`, { cache: "no-store", signal: controller.signal });
         const body = await response.json().catch(() => null) as LeadsPage | null;
         if (controller.signal.aborted) return;
-        setState(response.ok && body?.items ? { status: "ready", data: body } : { status: "error" });
+        setState(response.ok && body?.items ? { status: "ready", data: body, archived: archivedView } : { status: "error" });
       } catch {
         if (!controller.signal.aborted) setState({ status: "error" });
       }
     })();
     return () => controller.abort();
-  }, [isAll, filter, search, page, refreshKey]);
+  }, [isList, archivedView, filter, search, page, refreshKey, reload]);
 
-  const data = state.status === "ready" ? state.data : null;
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Mientras llega la lista de la otra vista (Todos <-> Archivados) no se muestra la anterior: tendria las acciones equivocadas.
+  const data = state.status === "ready" && state.archived === archivedView ? state.data : null;
+  const selectedCount = data ? data.items.filter((lead) => selected.has(lead.id)).length : 0;
+  const allSelected = Boolean(data?.items.length) && selectedCount === data?.items.length;
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = selectedCount > 0 && !allSelected;
+  }, [selectedCount, allSelected]);
   // Export de Todos: mismo filtro y búsqueda (debounced) que la lista; sin parámetros = ruta pelada.
   const exportParams = new URLSearchParams();
   if (filter) exportParams.set("status", filter);
   if (search) exportParams.set("q", search);
+  if (archivedView) exportParams.set("archived", "1");
   const exportQuery = exportParams.toString() ? `?${exportParams}` : "";
 
   // Actualiza la fila al instante; el refresco del dashboard la reordena o filtra después.
   function updateRow(lead: LeadMatch) {
     setState((current) => current.status === "ready"
-      ? { status: "ready", data: { ...current.data, items: current.data.items.map((item) => (item.id === lead.id ? lead : item)) } }
+      ? { ...current, data: { ...current.data, items: current.data.items.map((item) => (item.id === lead.id ? lead : item)) } }
       : current);
+  }
+
+  function toggleLead(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** Archiva o desarchiva con actualizacion optimista; si el servidor falla o no confirma todos los ids, vuelve a la lista previa. */
+  async function setArchived(ids: string[], archived: boolean, undoable = true) {
+    if (!ids.length || busy) return;
+    const before = state;
+    const gone = new Set(ids);
+    setBusy(true);
+    setSelected(new Set());
+    setOpenLead((current) => (current && gone.has(current) ? null : current));
+    setState((current) => current.status === "ready" ? { ...current, data: { ...current.data, items: current.data.items.filter((item) => !gone.has(item.id)) } } : current);
+    try {
+      const response = await fetch("/api/lead-suite/leads/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadIds: ids, archived }) });
+      const body = await response.json().catch(() => null) as { ids?: string[] } | null;
+      const confirmed = response.ok && Array.isArray(body?.ids) ? body.ids : [];
+      const done = ids.filter((id) => confirmed.includes(id));
+      if (done.length < ids.length) setState(before);
+      setToast(done.length
+        ? { id: Date.now(), text: t(archived ? "archivedToast" : "unarchivedToast", { count: done.length }), undo: undoable ? { ids: done, archived: !archived } : undefined }
+        : { id: Date.now(), text: t("archiveError") });
+    } catch {
+      setState(before);
+      setToast({ id: Date.now(), text: t("archiveError") });
+    } finally {
+      setBusy(false);
+      setReload((key) => key + 1);
+    }
   }
 
   return (
@@ -118,12 +176,12 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
         <div role="radiogroup" aria-label={t("viewLabel")} className="filter-segments">
           {views.map((option) => (
             <label key={option} className={`filter-segment${view === option ? " is-selected" : ""}`}>
-              <input type="radio" name="ls-leads-view" value={option} checked={view === option} onChange={() => writeLeadsView(option)} />
-              <span>{option === "all" ? t("viewAll") : t("viewBatches")}</span>
+              <input type="radio" name="ls-leads-view" value={option} checked={view === option} onChange={() => { setPage(1); setSelected(new Set()); writeLeadsView(option); }} />
+              <span>{t(viewKeys[option])}</span>
             </label>
           ))}
         </div>
-        {isAll && (
+        {isList && (
           <div className="flex flex-wrap gap-2">
             <a className={exportLinkClass} href={`/api/export/csv${exportQuery}`} download><Download size={15} aria-hidden />{t("exportCsv")}</a>
             <a className={exportLinkClass} href={`/api/export/xlsx${exportQuery}`} download><Download size={15} aria-hidden />{t("exportXlsx")}</a>
@@ -131,16 +189,16 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
         )}
       </div>
 
-      {!isAll ? <LeadSuiteBatches /> : <>
+      {!isList ? <LeadSuiteBatches /> : <>
       <div className="ls-leads-toolbar">
         <label className="ls-leads-search">
           <Search size={15} aria-hidden />
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchLeads")} aria-label={t("searchLeads")} maxLength={120} />
+          <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setSelected(new Set()); }} placeholder={t("searchLeads")} aria-label={t("searchLeads")} maxLength={120} />
         </label>
         <div role="radiogroup" aria-label={t("filterLeads")} className="filter-segments ls-leads-filters">
           {filters.map((option) => (
             <label key={option || "all"} className={`filter-segment${filter === option ? " is-selected" : ""}`}>
-              <input type="radio" name="ls-leads-filter" value={option} checked={filter === option} onChange={() => { setFilter(option); setPage(1); }} />
+              <input type="radio" name="ls-leads-filter" value={option} checked={filter === option} onChange={() => { setFilter(option); setPage(1); setSelected(new Set()); }} />
               <span>{option ? t(`statuses.${option}`) : t("allLeads")}</span>
             </label>
           ))}
@@ -154,14 +212,44 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
         ) : !data ? (
           <p role="status" className="ls-muted ls-leads-loading"><BrandMark className="brand-mark-loading ls-loading-mark" />{t("loading")}</p>
         ) : data.items.length === 0 ? (
-          <p className="ls-muted">{t("leadsEmpty")}</p>
+          <p className="ls-muted">{t(archivedView && !filter && !search ? "archivedEmpty" : "leadsEmpty")}</p>
         ) : (
+          <>
+          <div className="mb-2 flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-(--line) pb-2">
+            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-(color:--ash-700)">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                className="size-4 cursor-pointer accent-(--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ink)"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(data.items.map((lead) => lead.id)))}
+              />
+              {selectedCount > 0 ? t("selectedCount", { count: selectedCount }) : t("selectAll")}
+            </label>
+            {selectedCount > 0 && (
+              <div className="flex gap-2" role="group" aria-label={t("selectedCount", { count: selectedCount })}>
+                <button type="button" className="auth-secondary-button ls-button" disabled={busy} onClick={() => void setArchived(data.items.filter((lead) => selected.has(lead.id)).map((lead) => lead.id), !archivedView)}>
+                  {archivedView ? <ArchiveRestore size={15} aria-hidden /> : <Archive size={15} aria-hidden />}{archivedView ? t("unarchive") : t("archive")}
+                </button>
+                <button type="button" className="auth-secondary-button ls-button" onClick={() => setSelected(new Set())}>{t("cancelSelection")}</button>
+              </div>
+            )}
+          </div>
           <ul className="ls-leads">
             {data.items.map((lead) => (
               <li key={lead.id}>
-                <div className="ls-leads-info">
-                  <strong>{lead.name}</strong>
-                  <span className="ls-muted">{[lead.category, lead.city].filter(Boolean).join(" · ")}</span>
+                <div className="flex min-w-0 items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 cursor-pointer accent-(--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ink)"
+                    checked={selected.has(lead.id)}
+                    onChange={() => toggleLead(lead.id)}
+                    aria-label={t("selectLead", { name: lead.name })}
+                  />
+                  <div className="ls-leads-info">
+                    <strong>{lead.name}</strong>
+                    <span className="ls-muted">{[lead.category, lead.city].filter(Boolean).join(" · ")}</span>
+                  </div>
                 </div>
                 <span className="ls-chip" data-status={lead.contactStatus}>{t(`statuses.${lead.contactStatus}`)}</span>
                 <div className="ls-leads-actions">
@@ -177,8 +265,20 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
                       <History size={15} aria-hidden />{t("history")}<ChevronDown size={14} aria-hidden className="ls-history-chevron" />
                     </button>
                   )}
-                  <button type="button" className="auth-secondary-button ls-button" onClick={(event) => { returnFocus.current = event.currentTarget; setSaved(""); setEditing({ lead }); }} aria-label={`${t("logContact")}: ${lead.name}`}>
-                    <UserRoundPlus size={15} aria-hidden />{t("logContact")}
+                  {!archivedView && (
+                    <button type="button" className="auth-secondary-button ls-button" onClick={(event) => { returnFocus.current = event.currentTarget; setSaved(""); setEditing({ lead }); }} aria-label={`${t("logContact")}: ${lead.name}`}>
+                      <UserRoundPlus size={15} aria-hidden />{t("logContact")}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="auth-secondary-button ls-button size-9! min-h-9! flex-none! p-0!"
+                    disabled={busy}
+                    onClick={() => void setArchived([lead.id], !archivedView)}
+                    aria-label={t(archivedView ? "unarchiveAria" : "archiveAria", { name: lead.name })}
+                    title={t(archivedView ? "unarchive" : "archive")}
+                  >
+                    {archivedView ? <ArchiveRestore size={15} aria-hidden /> : <Archive size={15} aria-hidden />}
                   </button>
                 </div>
                 {openLead === lead.id && (
@@ -195,17 +295,34 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
               </li>
             ))}
           </ul>
+          </>
         )}
       </div>
 
       {data && data.totalPages > 1 && (
         <nav className="ls-leads-pager" aria-label={t("pagination")}>
-          <button type="button" className="auth-secondary-button ls-icon-button" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label={t("prevPage")}><ChevronLeft size={15} aria-hidden /></button>
+          <button type="button" className="auth-secondary-button ls-icon-button" disabled={page <= 1} onClick={() => { setPage(page - 1); setSelected(new Set()); }} aria-label={t("prevPage")}><ChevronLeft size={15} aria-hidden /></button>
           <span className="ls-muted">{t("pageOf", { page: data.page, total: data.totalPages })}</span>
-          <button type="button" className="auth-secondary-button ls-icon-button" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)} aria-label={t("nextPage")}><ChevronRight size={15} aria-hidden /></button>
+          <button type="button" className="auth-secondary-button ls-icon-button" disabled={page >= data.totalPages} onClick={() => { setPage(page + 1); setSelected(new Set()); }} aria-label={t("nextPage")}><ChevronRight size={15} aria-hidden /></button>
         </nav>
       )}
       </>}
+      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex justify-center">
+        {toast && (
+          <div key={toast.id} className="pointer-events-auto flex max-w-full items-center gap-3 rounded-xl bg-(--ink) py-2 pr-2 pl-4 text-[13px] text-(color:--paper) shadow-lg">
+            <span>{toast.text}</span>
+            {toast.undo && (
+              <button
+                type="button"
+                className="min-h-9 rounded-lg px-3 font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--lime)"
+                onClick={() => { const undo = toast.undo!; setToast(null); void setArchived(undo.ids, undo.archived, false); }}
+              >
+                {t("undo")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <ContactForm
         target={editing}
         onClose={() => { setEditing(null); returnFocus.current?.focus(); }}

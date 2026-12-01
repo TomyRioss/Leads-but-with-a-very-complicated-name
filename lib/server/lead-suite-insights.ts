@@ -9,12 +9,28 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const OVERDUE_DAYS = 3;
 const MIN_SAMPLE = 2;
+const WEEK_MS = 7 * DAY_MS;
+/** Semana actual + 4 previas: es el tope de historia que pide la comparación semanal. */
+export const WEEKLY_HISTORY_MS = 5 * WEEK_MS;
 
 export type FunnelStage = "contacted" | "replied" | "meeting" | "won";
 export type Delta = { value: number | null; previous: number | null };
 export interface ChannelStat { channel: ContactChannel; sent: number; leads: number; replied: number; replyRate: number }
 export interface GroupStat { name: string; leads: number; replied: number; replyRate: number }
 export interface OverdueLead { id: string; name: string; category: string; lastContactedAt: string; days: number }
+/** Métricas de una ventana de 7 días terminada en `to` (o 7·n días antes). `overdue` es la foto al cierre de la ventana. */
+export interface WeekStat {
+  contacts: number;
+  replyRate: number | null;
+  avgReplyHours: number | null;
+  overdue: number | null;
+  bestChannel: ContactChannel | null;
+  bestHour: number | null;
+}
+/** Promedio de las 4 semanas previas a la actual (solo las que tienen contactos); null si ninguna tiene datos. */
+export interface WeeklyAverage { contacts: number | null; replyRate: number | null; avgReplyHours: number | null; overdue: number | null }
+export interface WeeklyComparison { current: WeekStat; previous: WeekStat; average: WeeklyAverage; previousWeeksWithData: number }
+
 export interface InsightMetrics {
   range: { from: string; to: string };
   timeZone: string;
@@ -36,6 +52,8 @@ export interface InsightMetrics {
   categories: GroupStat[];
   cities: GroupStat[];
   overdue: OverdueLead[];
+  /** Semana actual vs anterior y vs promedio de 4 semanas; null si el llamador no pidió `weekly`. */
+  weekly: WeeklyComparison | null;
 }
 
 type LocalParts = { date: string; weekday: number; hour: number };
@@ -124,6 +142,112 @@ function groupStats(leadIds: Iterable<string>, leadsById: Map<string, LeadMatch>
     .slice(0, 6);
 }
 
+type Slot = { leads: number; replied: number };
+
+/** Canal y hora de cada lead = los de su primer contacto del período; cuenta leads y leads que respondieron. */
+function attributeLeads(period: PeriodStats, leadsById: Map<string, LeadMatch>, replies: ReplySummary, timeZone: string) {
+  const channelLeads = new Map<ContactChannel, Slot>();
+  const hourLeads = new Map<number, Slot>();
+  for (const [leadId, list] of period.leads) {
+    const first = list[0];
+    const replied = leadReplied(leadId, list, leadsById, replies) ? 1 : 0;
+    const channel = channelLeads.get(first.channel) ?? { leads: 0, replied: 0 };
+    channel.leads++;
+    channel.replied += replied;
+    channelLeads.set(first.channel, channel);
+    const hour = localParts(first.contactedAt, timeZone).hour;
+    const slot = hourLeads.get(hour) ?? { leads: 0, replied: 0 };
+    slot.leads++;
+    slot.replied += replied;
+    hourLeads.set(hour, slot);
+  }
+  return { channelLeads, hourLeads };
+}
+
+/** Mejor tasa de respuesta con muestra mínima y al menos una respuesta; el empate lo gana el de más leads. */
+function pickBest<K>(entries: [K, Slot][]) {
+  const ranked = entries.filter(([, stat]) => stat.leads >= MIN_SAMPLE && stat.replied > 0)
+    .sort(([, a], [, b]) => ratio(b.replied, b.leads) - ratio(a.replied, a.leads) || b.leads - a.leads);
+  return ranked[0] ?? null;
+}
+
+const mean = (values: (number | null)[]) => {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length ? present.reduce((sum, value) => sum + value, 0) / present.length : null;
+};
+
+/**
+ * Seguimientos vencidos al cierre `end` de una semana pasada: sin respuesta y último contacto hace más de 3 días.
+ * Un lead sin contactos posteriores a `end` conserva hoy el mismo estado que tenía entonces; con contactos posteriores
+ * se reconstruye desde el último contacto anterior a `end` (solo hay historia dentro de la ventana cargada). Null si no hay datos.
+ */
+function overdueAt(end: number, leads: LeadMatch[], contactsByLead: Map<string, LeadContact[]>, replies: ReplySummary): number | null {
+  let count = 0;
+  let known = false;
+  for (const lead of leads) {
+    const list = contactsByLead.get(lead.id);
+    const last = lead.lastContactedAt ? Date.parse(lead.lastContactedAt) : NaN;
+    let contactedAt: number;
+    if (last <= end) {
+      if (effectiveLeadStatus(lead.id, lead.contactStatus, replies) !== "contacted") { known = true; continue; }
+      contactedAt = last;
+    } else {
+      let latest: LeadContact | undefined;
+      for (const contact of list ?? []) if (Date.parse(contact.contactedAt) <= end) latest = contact;
+      if (!latest) continue;
+      known = true;
+      if (isCountedReply(latest, replies)) continue;
+      contactedAt = Date.parse(latest.contactedAt);
+    }
+    known = true;
+    if (end - contactedAt > OVERDUE_DAYS * DAY_MS) count++;
+  }
+  return known ? count : null;
+}
+
+/**
+ * Semana actual (7 días hasta `to`) contra la anterior y contra el promedio de las 4 previas, en una sola pasada
+ * sobre `contacts` (que debe cubrir WEEKLY_HISTORY_MS hacia atrás). `currentOverdue` es el valor ya calculado del KPI.
+ */
+function weeklyComparison(contacts: LeadContact[], leads: LeadMatch[], leadsById: Map<string, LeadMatch>, replies: ReplySummary, opts: { toMs: number; timeZone: string; currentOverdue: number }): WeeklyComparison {
+  const buckets: LeadContact[][] = Array.from({ length: 5 }, () => []);
+  const contactsByLead = new Map<string, LeadContact[]>();
+  for (const contact of contacts) {
+    const age = opts.toMs - Date.parse(contact.contactedAt);
+    if (age < 0) continue;
+    const index = Math.floor(age / WEEK_MS);
+    if (index < buckets.length) buckets[index].push(contact);
+    const list = contactsByLead.get(contact.leadId);
+    if (list) list.push(contact);
+    else contactsByLead.set(contact.leadId, [contact]);
+  }
+  for (const list of contactsByLead.values()) list.sort((a, b) => a.contactedAt.localeCompare(b.contactedAt));
+  const weeks: WeekStat[] = buckets.map((bucket, index) => {
+    const period = periodStats(bucket, leadsById, replies);
+    const { channelLeads, hourLeads } = attributeLeads(period, leadsById, replies, opts.timeZone);
+    return {
+      contacts: period.contacts,
+      replyRate: period.replyRate,
+      avgReplyHours: period.avgReplyHours,
+      overdue: index === 0 ? opts.currentOverdue : overdueAt(opts.toMs - index * WEEK_MS, leads, contactsByLead, replies),
+      bestChannel: pickBest([...channelLeads])?.[0] ?? null,
+      bestHour: pickBest([...hourLeads])?.[0] ?? null,
+    };
+  });
+  const earlier = weeks.slice(1).filter((week) => week.contacts > 0);
+  return {
+    current: weeks[0],
+    previous: weeks[1],
+    average: {
+      contacts: mean(earlier.map((week) => week.contacts)),
+      replyRate: mean(earlier.map((week) => week.replyRate)),
+      avgReplyHours: mean(earlier.map((week) => week.avgReplyHours)),
+      overdue: mean(earlier.map((week) => week.overdue)),
+    },
+    previousWeeksWithData: earlier.length,
+  };
+}
+
 /**
  * Métricas del período [from, to] y del período anterior de igual duración (para las variaciones).
  * `contacts` puede traer ambos períodos; `leads` es el directorio de leads del usuario (estado actual).
@@ -131,7 +255,7 @@ function groupStats(leadIds: Iterable<string>, leadsById: Map<string, LeadMatch>
 export function computeInsightMetrics(
   contacts: LeadContact[],
   leads: LeadMatch[],
-  opts: { from: string; to: string; timeZone: string; now?: Date },
+  opts: { from: string; to: string; timeZone: string; now?: Date; weekly?: boolean },
 ): InsightMetrics {
   const now = opts.now ?? new Date();
   const fromMs = Date.parse(opts.from);
@@ -145,21 +269,7 @@ export function computeInsightMetrics(
   const prev = periodStats(previous, leadsById, replies);
 
   // Canal y hora se atribuyen al primer contacto del lead en el período.
-  const channelLeads = new Map<ContactChannel, { leads: number; replied: number }>();
-  const hourLeads = new Map<number, { leads: number; replied: number }>();
-  for (const [leadId, list] of cur.leads) {
-    const first = list[0];
-    const replied = leadReplied(leadId, list, leadsById, replies) ? 1 : 0;
-    const channel = channelLeads.get(first.channel) ?? { leads: 0, replied: 0 };
-    channel.leads++;
-    channel.replied += replied;
-    channelLeads.set(first.channel, channel);
-    const hour = localParts(first.contactedAt, opts.timeZone).hour;
-    const slot = hourLeads.get(hour) ?? { leads: 0, replied: 0 };
-    slot.leads++;
-    slot.replied += replied;
-    hourLeads.set(hour, slot);
-  }
+  const { channelLeads, hourLeads } = attributeLeads(cur, leadsById, replies, opts.timeZone);
   const sentByChannel = new Map<ContactChannel, number>();
   for (const contact of current) sentByChannel.set(contact.channel, (sentByChannel.get(contact.channel) ?? 0) + 1);
   const channels: ChannelStat[] = CHANNELS
@@ -170,11 +280,6 @@ export function computeInsightMetrics(
     .filter((stat) => stat.sent > 0)
     .sort((a, b) => b.sent - a.sent);
 
-  const pickBest = <K,>(entries: [K, { leads: number; replied: number }][]) => {
-    const ranked = entries.filter(([, stat]) => stat.leads >= MIN_SAMPLE && stat.replied > 0)
-      .sort(([, a], [, b]) => ratio(b.replied, b.leads) - ratio(a.replied, a.leads) || b.leads - a.leads);
-    return ranked[0] ?? null;
-  };
   const bestChannelEntry = pickBest([...channelLeads]);
   const bestHourEntry = pickBest([...hourLeads]);
 
@@ -244,6 +349,7 @@ export function computeInsightMetrics(
     categories: groupStats(cur.leads.keys(), leadsById, cur, replies, (lead) => lead.category),
     cities: groupStats(cur.leads.keys(), leadsById, cur, replies, (lead) => lead.city),
     overdue: overdue.slice(0, 10),
+    weekly: opts.weekly ? weeklyComparison(contacts, leads, leadsById, replies, { toMs, timeZone: opts.timeZone, currentOverdue: overdue.length }) : null,
   };
 }
 

@@ -3,18 +3,19 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, Sparkles, TrendingUp, Users } from "lucide-react";
+import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
-import type { LeadContact, LeadMatch, LeadSuiteMetrics, WeeklyReport } from "@/lib/lead-suite";
+import type { LeadContact, LeadMatch, LeadSuiteMetrics } from "@/lib/lead-suite";
 import { CardPager, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
 import { AutoUpdateToggle } from "./auto-update-toggle";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
+import { LeadSuiteWeeklyTab } from "./weekly-report-tab";
 
-type DashboardData = { metrics: LeadSuiteMetrics; recentContacts: LeadContact[]; latestReport: WeeklyReport | null };
+type DashboardData = { metrics: LeadSuiteMetrics; recentContacts: LeadContact[] };
 type LoadState = { status: "loading" } | { status: "error"; message: string; unauthorized: boolean } | { status: "ready"; data: DashboardData };
 
 const rangeOptions = [7, 30, 90] as const;
@@ -127,7 +128,6 @@ export function LeadSuiteDashboard() {
     return () => { cancelled = true; };
   }, [days, reloadKey, t]);
 
-  const formatDate = (value: string) => format.dateTime(new Date(value), { day: "numeric", month: "short" });
   const formatDateTime = (value: string) => format.dateTime(new Date(value), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
   // Patrón tablist: ←/→ e Inicio/Fin mueven el foco y activan la pestaña (solo entre las visibles).
@@ -195,30 +195,6 @@ export function LeadSuiteDashboard() {
     );
   }
 
-  let report: ReactNode = state.status === "ready" ? null : dataState;
-  if (data) {
-    const latestReport = data.latestReport;
-    report = latestReport ? (
-      <section className="ls-card ls-report" aria-label={t("report")}>
-        <h2 className="ls-card-title"><Sparkles size={15} aria-hidden />{t("report")} <span className="ls-muted">{t("reportWeek", { date: formatDate(latestReport.weekStart) })}</span></h2>
-        <p>{latestReport.summary}</p>
-        {latestReport.suggestions.length > 0 && (
-          <>
-            <h3>{t("suggestions")}</h3>
-            <ul>{latestReport.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}</ul>
-          </>
-        )}
-      </section>
-    ) : (
-      <div className="ls-empty">
-        <Sparkles size={22} aria-hidden />
-        <h2>{t("reportEmptyTitle")}</h2>
-        <p>{t("reportEmptyBody")}</p>
-        <button type="button" className="auth-secondary-button ls-button ls-empty-action" onClick={() => writeTab("leads")}>{t("goToLeads")}</button>
-      </div>
-    );
-  }
-
   const showRange = tab === "summary" || tab === "metrics";
 
   return (
@@ -271,7 +247,9 @@ export function LeadSuiteDashboard() {
           <section role="tabpanel" id="ls-panel-metrics" aria-labelledby="ls-tab-metrics" className="ls-panel" hidden={tab !== "metrics"}>
             <LeadSuiteMetricsTab days={days} reloadKey={reloadKey} active={tab === "metrics"} />
           </section>
-          <section role="tabpanel" id="ls-panel-report" aria-labelledby="ls-tab-report" className="ls-panel" hidden={tab !== "report"}>{report}</section>
+          <section role="tabpanel" id="ls-panel-report" aria-labelledby="ls-tab-report" className="ls-panel" hidden={tab !== "report"}>
+            <LeadSuiteWeeklyTab active={tab === "report"} reloadKey={reloadKey} onGoToLeads={() => writeTab("leads")} />
+          </section>
         </div>
       </main>
       <ContactForm target={editingContact} onClose={() => setEditingContact(null)} onSaved={({ contact }) => { setLastSaved(contact); setEditingContact(null); load(); }} />

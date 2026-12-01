@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // /lead-suite?tab=metrics con la API simulada: nada llega al servidor real (datos de producción).
 const user = { id: "ls-heat-e2e", email: "heat@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
@@ -20,14 +20,18 @@ const metrics = {
 };
 const analysis = { source: "fallback", generatedAt: "2026-12-01T12:00:00Z", observations: ["ok"] };
 
-test("LEAD SUITE MÉTRICAS: el heatmap conserva el verde de las celdas al pasar el mouse", async ({ page }) => {
+async function openMetrics(page: Page, heat: { sent: number[][]; replies: number[][] } = metrics.heat) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.addInitScript((email) => { try { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); } catch { /* sin storage */ } }, user.email);
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
-  await page.route("**/api/lead-suite/insights**", (route) => route.fulfill({ json: { metrics, analysis, refreshesLeft: 1 } }));
+  await page.route("**/api/lead-suite/insights**", (route) => route.fulfill({ json: { metrics: { ...metrics, heat }, analysis, refreshesLeft: 1 } }));
 
   await page.goto("/lead-suite?tab=metrics");
+}
+
+test("LEAD SUITE MÉTRICAS: el heatmap conserva el verde de las celdas al pasar el mouse", async ({ page }) => {
+  await openMetrics(page);
   const table = page.locator("table.lsm-heat");
   await expect(table).toBeVisible();
 
@@ -48,5 +52,54 @@ test("LEAD SUITE MÉTRICAS: el heatmap conserva el verde de las celdas al pasar 
 
   if (process.env.HEAT_SHOT_DIR) {
     await table.locator("xpath=ancestor::section[1]").screenshot({ path: `${process.env.HEAT_SHOT_DIR}/heat-hover-1440.png` });
+  }
+});
+
+test("LEAD SUITE MÉTRICAS: el heatmap arranca en Respuestas y muestra un tooltip con día, franja, cantidad, % semanal y la otra métrica", async ({ page }) => {
+  const heat = { sent: grid(), replies: grid() };
+  // Lunes 18-19: 1 envío y 3 respuestas; Lunes 19-20: sin respuestas ni envíos; Martes 09-10: 2 respuestas.
+  heat.sent[0][18] = 1; heat.replies[0][18] = 3; heat.sent[0][19] = 0; heat.replies[0][19] = 0; heat.replies[1][9] = 2;
+  await openMetrics(page, heat);
+
+  await expect(page.getByRole("radio", { name: "Respuestas" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Envíos" })).not.toBeChecked();
+
+  const tip = page.getByTestId("heat-tooltip");
+  const cell = (day: number, hour: number) => page.locator(`table.lsm-heat td[data-day="${day}"][data-hour="${hour}"]`);
+  await expect(tip).toHaveCount(0);
+
+  await cell(0, 18).hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("lunes · 18:00–19:00");
+  await expect(tip).toContainText("3 respuestas");
+  await expect(tip).toContainText("% del total de la semana");
+  await expect(tip).toContainText("Misma franja: 1 envío");
+
+  // Celda en 0: el tooltip sigue apareciendo.
+  await cell(0, 19).hover();
+  await expect(tip).toContainText("lunes · 19:00–20:00");
+  await expect(tip).toContainText("Sin respuestas");
+
+  // Cambio de vista: ahora cuenta envíos.
+  await page.getByText("Envíos", { exact: true }).click();
+  await cell(0, 18).hover();
+  await expect(tip).toContainText("1 envío");
+  await expect(tip).toContainText("Misma franja: 3 respuestas");
+
+  // Foco de teclado: mismo contenido en el tooltip y en el aria-label.
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  await cell(1, 9).focus();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("martes · 09:00–10:00");
+  await expect(cell(1, 9)).toHaveAttribute("aria-label", /martes · 09:00–10:00\. .*Misma franja: 2 respuestas/);
+  await page.keyboard.press("ArrowRight");
+  await expect(tip).toContainText("martes · 10:00–11:00");
+  await page.keyboard.press("Tab");
+  await expect(tip).toHaveCount(0);
+
+  if (process.env.HEAT_SHOT_DIR) {
+    await cell(0, 18).hover();
+    await page.locator("table.lsm-heat").locator("xpath=ancestor::section[1]").screenshot({ path: `${process.env.HEAT_SHOT_DIR}/heat-tooltip-1440.png` });
   }
 });

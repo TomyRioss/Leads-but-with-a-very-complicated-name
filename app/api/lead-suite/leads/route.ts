@@ -40,6 +40,7 @@ export async function GET(request: Request) {
       perPage: 20,
       status: (status as LeadContactStatus | null) ?? undefined,
       query: params.get("q") ?? undefined,
+      archived: params.get("archived") === "1",
     });
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

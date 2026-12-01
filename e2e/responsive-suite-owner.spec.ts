@@ -53,6 +53,12 @@ async function mockLeadSuite(page: Page, { empty = false } = {}) {
   await page.route("**/api/businesses**", (route) => route.fulfill({ json: { businesses: [{ id: "b1", name: "Loruppa Catálogo Digital para Comercios Gastronómicos", domain: "loruppa.com" }] } }));
   await page.route("**/api/leadtita/conversations**", (route) => route.fulfill({ json: { conversations: [] } }));
   await page.route("**/api/lead-suite/dashboard**", (route) => route.fulfill({ json: { metrics: lsMetrics(empty), recentContacts: empty ? [] : [1, 2, 3, 4].map(lsContact), latestReport: empty ? null : { weekStart: daysAgo(7), summary: "Esta semana contactaste 34 leads y respondieron 13. ".repeat(3), suggestions: ["Probá WhatsApp a la mañana, entre las 9 y las 11."], metrics: lsMetrics(false), sentAt: null } } }));
+  await page.route("**/api/lead-suite/report**", (route) => route.fulfill({ json: {
+    report: empty ? null : { weekStart: "2026-11-23", summary: "Esta semana contactaste 34 leads y respondieron 13. ".repeat(3), suggestions: ["Probá WhatsApp a la mañana, entre las 9 y las 11."], sentAt: null, stats: { contacts: 34, leads: 18, replies: 8, meetings: 1, replyRate: 0.38, pendingFollowUps: 5 }, rank: 4 },
+    distribution: empty ? null : { counts: [3, 8, 21, 40, 24, 9, 2], total: 107, sameRank: 23 },
+    prediction: { weekStart: "2026-11-30", rank: empty ? null : 3, current: { contacts: 20, replies: 3, meetings: 0 }, projected: { contacts: 45, replies: 7, meetings: 0 } },
+    nextReportAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+  } }));
   await page.route("**/api/lead-suite/leads?**", (route) => {
     if (new URL(route.request().url()).searchParams.get("mention")) return route.fulfill({ json: { items: [1, 2, 3].map(lsLead) } });
     return route.fulfill({ json: empty ? { items: [], page: 1, totalPages: 1 } : { items: Array.from({ length: 25 }, (_, i) => lsLead(i + 1)), page: 1, totalPages: 3 } });

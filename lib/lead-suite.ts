@@ -18,6 +18,10 @@ export interface LeadSuiteMetrics {
   byCategory: { category: string; count: number }[];
   byHour: number[];
   replyRate: number;
+  /** Leads distintos con respuesta humana (regla de 2 minutos) en el rango. Ausente en reportes guardados antes de este campo. */
+  repliesInRange?: number;
+  /** Leads distintos con reunión o venta registrada en el rango. Ausente en reportes viejos. */
+  meetingsInRange?: number;
   pendingFollowUps: LeadMatch[];
 }
 export interface WeeklyReport { weekStart: string; summary: string; suggestions: string[]; metrics: LeadSuiteMetrics; sentAt: string | null; }
@@ -173,6 +177,9 @@ export function computeLeadSuiteMetrics(
   const categoryCounts = new Map<string, number>();
   const allLeads = new Set<string>();
   const rangeLeads = new Set<string>();
+  const repliedLeads = new Set<string>();
+  const meetingLeads = new Set<string>();
+  const replies = summarizeReplies(contacts);
   let contactsInRange = 0;
 
   for (const contact of contacts) {
@@ -182,6 +189,8 @@ export function computeLeadSuiteMetrics(
     const time = new Date(contact.contactedAt).getTime();
     if (time < from || time > to) continue;
     contactsInRange++;
+    if (isCountedReply(contact, replies)) repliedLeads.add(contact.leadId);
+    if (contact.status === "meeting" || contact.status === "won") meetingLeads.add(contact.leadId);
     byChannel[contact.channel] = (byChannel[contact.channel] ?? 0) + 1;
     byHour[localHour(contact.contactedAt, timeZone)]++;
     if (!rangeLeads.has(contact.leadId)) {
@@ -193,7 +202,6 @@ export function computeLeadSuiteMetrics(
 
   let replied = 0;
   const pending: LeadMatch[] = [];
-  const replies = summarizeReplies(contacts);
   for (const leadId of allLeads) {
     const lead = leads.get(leadId);
     const status = effectiveLeadStatus(leadId, lead?.contactStatus ?? "contacted", replies);
@@ -215,6 +223,8 @@ export function computeLeadSuiteMetrics(
     byCategory: [...categoryCounts].map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count || a.category.localeCompare(b.category)).slice(0, 8),
     byHour,
     replyRate: allLeads.size ? replied / allLeads.size : 0,
+    repliesInRange: repliedLeads.size,
+    meetingsInRange: meetingLeads.size,
     pendingFollowUps: pending.slice(0, PENDING_FOLLOW_UPS_LIMIT),
   };
 }
