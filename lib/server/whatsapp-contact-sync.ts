@@ -1,5 +1,5 @@
 import "server-only";
-import { LEAD_SUITE_TIMEZONE } from "@/lib/lead-suite";
+import { LEAD_SUITE_TIMEZONE, summarizeReplies } from "@/lib/lead-suite";
 import { getUserLead, listLeadContacts, updateLeadContact } from "@/lib/server/lead-suite";
 import { getWhatsAppMessageStatuses } from "@/lib/server/whatsapp";
 import { recordAiUsage } from "@/lib/server/ai-usage";
@@ -111,7 +111,9 @@ export async function syncWhatsAppContacts(userId: string, rawItems: unknown) {
       if (!sent) return { leadId: lead.id, name: lead.name, outcome: "contact_pending" as const };
       const reply = contacts.find((contact) => contact.channel === "whatsapp" && contact.status === "replied" && contact.contactedAt >= sent.contactedAt);
       const replyText = reply?.notes.replace(/^Respuesta:\s*/i, "").trim() ?? "";
-      return { lead, sent, reply, replyText, outcome: "ready" as const };
+      // Regla de 2 minutos (lib/lead-suite.ts): una respuesta tan rápida es automática, sin preguntarle al modelo.
+      const fastReply = Boolean(reply && summarizeReplies(contacts).automaticIds.has(reply.id));
+      return { lead, sent, reply, replyText, fastReply, outcome: "ready" as const };
     } catch {
       return { leadId: item.leadId, outcome: "error" as const };
     }
@@ -119,12 +121,12 @@ export async function syncWhatsAppContacts(userId: string, rawItems: unknown) {
   await forEachLimit(items, 5, async (item) => { results.push(await prepareOne(item)); });
 
   const ready = results.filter((item): item is Extract<typeof item, { outcome: "ready" }> => item.outcome === "ready");
-  const replyTypes = await classifyReplies(ready.filter((item) => item.replyText).map((item) => ({ leadId: item.lead.id, text: item.replyText })), userId);
+  const replyTypes = await classifyReplies(ready.filter((item) => item.replyText && !item.fastReply).map((item) => ({ leadId: item.lead.id, text: item.replyText })), userId);
   const completed: { leadId: string; name: string; outcome: "loaded"; replied: boolean; replyType?: ReplyType }[] = [];
   const pending: { leadId: string; outcome: string }[] = results.flatMap((item) => item.outcome === "ready" ? [] : [{ leadId: "leadId" in item ? item.leadId : "", outcome: item.outcome }]);
 
   await forEachLimit(ready, 5, async (item) => {
-    const replyType = item.reply ? (item.replyText ? replyTypes[item.lead.id] ?? "unclear" : "unclear") : undefined;
+    const replyType = item.reply ? (item.fastReply ? "automatic" : item.replyText ? replyTypes[item.lead.id] ?? "unclear" : "unclear") : undefined;
     const detail = [
       `Rubro: ${item.lead.category || "Sin dato"}`,
       `Ubicación: ${item.lead.city || "Sin dato"}`,

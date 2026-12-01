@@ -359,7 +359,8 @@ async function deleteContacts(ids: string[], fallbackError: string): Promise<Del
  * Contactos registrados con todos sus datos. Acciones compactas por contacto (editar / eliminar con confirmación corta)
  * y selección múltiple con "Seleccionar todos" y "Eliminar (N)" con una sola confirmación, como la tabla de /buscar.
  */
-export function ContactList({ contacts, showLead, onEdit, onDeleted }: { contacts: LeadContact[]; showLead?: boolean; onEdit: (contact: LeadContact) => void; onDeleted: (result: DeleteResult) => void }) {
+/** `compact`: una línea de detalle (canal · fecha · nota recortada) para listas paginadas de altura fija. */
+export function ContactList({ contacts, showLead, compact, onEdit, onDeleted }: { contacts: LeadContact[]; showLead?: boolean; compact?: boolean; onEdit: (contact: LeadContact) => void; onDeleted: (result: DeleteResult) => void }) {
   const t = useTranslations("leadSuite");
   const format = useFormatter();
   const uid = useId();
@@ -442,9 +443,9 @@ export function ContactList({ contacts, showLead, onEdit, onDeleted }: { contact
           const confirming = !pending?.bulk && pending?.ids[0] === contact.id;
           const when = format.dateTime(new Date(contact.contactedAt), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
           return (
-            <li key={contact.id} className={`ls-contact-item${checked ? " is-selected" : ""}`}>
+            <li key={contact.id} className={`ls-contact-item${checked ? " is-selected" : ""}${compact ? " py-1.5!" : ""}`}>
               <input type="checkbox" className="ls-contact-item-check" checked={checked} onChange={() => toggle(contact.id)} aria-label={t("selectContactAria", { name: contact.leadName, date: when })} id={`${uid}-${contact.id}`} />
-              <div className="ls-contact-item-body">
+              <div className={`ls-contact-item-body${compact ? " gap-0.5!" : ""}`}>
                 <div className="ls-contact-item-head">
                   <span className="ls-contact-item-channel"><Icon size={15} aria-hidden="true" />{showLead ? contact.leadName : t(`channels.${contact.channel}`)}</span>
                   <span className="ls-chip" data-status={contact.status}>{t(`statuses.${contact.status}`)}</span>
@@ -453,9 +454,14 @@ export function ContactList({ contacts, showLead, onEdit, onDeleted }: { contact
                     <button type="button" className="ls-icon-action is-danger" onClick={() => setPending({ ids: [contact.id], bulk: false })} aria-label={t("deleteContactAria", { name: contact.leadName })} title={t("delete")}><Trash2 size={15} aria-hidden="true" /></button>
                   </div>
                 </div>
-                <time className="ls-muted" dateTime={contact.contactedAt}>{showLead ? `${t(`channels.${contact.channel}`)} · ` : ""}{when}</time>
-                {contact.message && <p className="ls-contact-item-text"><span className="ls-sr">{t("formMessage")}: </span>{contact.message}</p>}
-                {(() => {
+                {compact ? (
+                  <p className="ls-muted m-0 line-clamp-2 sm:line-clamp-none sm:truncate" title={contact.notes || undefined}>
+                    <time dateTime={contact.contactedAt}>{showLead ? `${t(`channels.${contact.channel}`)} · ` : ""}{when}</time>
+                    {contact.notes && <><span aria-hidden="true"> · </span><span className="ls-sr">{t("formNotes")}: </span>{contact.notes}</>}
+                  </p>
+                ) : <time className="ls-muted" dateTime={contact.contactedAt}>{showLead ? `${t(`channels.${contact.channel}`)} · ` : ""}{when}</time>}
+                {!compact && contact.message && <p className="ls-contact-item-text"><span className="ls-sr">{t("formMessage")}: </span>{contact.message}</p>}
+                {!compact && (() => {
                   const { event, meet, rest } = meetingLinks(contact.notes ?? "");
                   return (
                     <>

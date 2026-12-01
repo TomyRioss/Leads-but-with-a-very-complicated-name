@@ -1,3 +1,6 @@
 {
-  "crons": [{ "path": "/api/lead-suite/weekly-report", "schedule": "0 12 * * 1" }]
+  "crons": [
+    { "path": "/api/lead-suite/weekly-report", "schedule": "0 12 * * 1" },
+    { "path": "/api/lead-suite/contacts-auto-update", "schedule": "0 11 * * *" }
+  ]
 }

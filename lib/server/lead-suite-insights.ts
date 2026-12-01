@@ -1,9 +1,9 @@
 // Métricas extra de Lead Suite y análisis diario de Leadtita.
 // Solo imports de tipos: el cálculo es puro y se prueba con lead-suite-insights.selfcheck.mjs (node --experimental-strip-types).
-import type { ContactChannel, ContactStatus, LeadContact, LeadMatch } from "../lead-suite";
+import type { ContactChannel, LeadContact, LeadMatch } from "../lead-suite";
+import { effectiveLeadStatus, isCountedReply, isReplyStatus, summarizeReplies, type ReplySummary } from "../lead-suite";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 
-const REPLY_STATUSES: ReadonlySet<string> = new Set(["replied", "meeting", "won"]);
 const CHANNELS: ContactChannel[] = ["whatsapp", "email", "phone", "instagram", "linkedin", "in_person", "other"];
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -71,14 +71,15 @@ function mondayOf(date: string) {
   return addDays(date, -day);
 }
 
-const isReply = (status: ContactStatus | string) => REPLY_STATUSES.has(status);
+// Qué cuenta como respuesta (incluida la regla de 2 minutos) vive en lib/lead-suite.ts.
+const isReply = isReplyStatus;
 const ratio = (part: number, total: number) => (total > 0 ? part / total : 0);
 const grid = () => Array.from({ length: 7 }, () => Array<number>(24).fill(0));
 
 type PeriodStats = { contacts: number; leads: Map<string, LeadContact[]>; replyRate: number | null; avgReplyHours: number | null };
 
 /** Agrupa por lead y calcula tasa de respuesta y tiempo medio hasta respuesta del período. */
-function periodStats(contacts: LeadContact[], leadsById: Map<string, LeadMatch>): PeriodStats {
+function periodStats(contacts: LeadContact[], leadsById: Map<string, LeadMatch>, replies: ReplySummary): PeriodStats {
   const leads = new Map<string, LeadContact[]>();
   for (const contact of contacts) {
     const list = leads.get(contact.leadId);
@@ -89,9 +90,9 @@ function periodStats(contacts: LeadContact[], leadsById: Map<string, LeadMatch>)
   const replyHours: number[] = [];
   for (const [leadId, list] of leads) {
     list.sort((a, b) => a.contactedAt.localeCompare(b.contactedAt));
-    if (leadReplied(leadId, list, leadsById)) replied++;
+    if (leadReplied(leadId, list, leadsById, replies)) replied++;
     const first = list.find((contact) => !isReply(contact.status));
-    const reply = first && list.find((contact) => isReply(contact.status) && contact.contactedAt > first.contactedAt);
+    const reply = first && list.find((contact) => isCountedReply(contact, replies) && contact.contactedAt > first.contactedAt);
     if (first && reply) replyHours.push((Date.parse(reply.contactedAt) - Date.parse(first.contactedAt)) / HOUR_MS);
   }
   return {
@@ -102,12 +103,12 @@ function periodStats(contacts: LeadContact[], leadsById: Map<string, LeadMatch>)
   };
 }
 
-function leadReplied(leadId: string, list: LeadContact[], leadsById: Map<string, LeadMatch>) {
+function leadReplied(leadId: string, list: LeadContact[], leadsById: Map<string, LeadMatch>, replies: ReplySummary) {
   const status = leadsById.get(leadId)?.contactStatus;
-  return (status ? isReply(status) : false) || list.some((contact) => isReply(contact.status));
+  return (status ? isReply(effectiveLeadStatus(leadId, status, replies)) : false) || list.some((contact) => isCountedReply(contact, replies));
 }
 
-function groupStats(leadIds: Iterable<string>, leadsById: Map<string, LeadMatch>, period: PeriodStats, key: (lead: LeadMatch) => string): GroupStat[] {
+function groupStats(leadIds: Iterable<string>, leadsById: Map<string, LeadMatch>, period: PeriodStats, replies: ReplySummary, key: (lead: LeadMatch) => string): GroupStat[] {
   const groups = new Map<string, { leads: number; replied: number }>();
   for (const leadId of leadIds) {
     const lead = leadsById.get(leadId);
@@ -115,7 +116,7 @@ function groupStats(leadIds: Iterable<string>, leadsById: Map<string, LeadMatch>
     if (!lead || !name) continue;
     const group = groups.get(name) ?? { leads: 0, replied: 0 };
     group.leads++;
-    if (leadReplied(leadId, period.leads.get(leadId) ?? [], leadsById)) group.replied++;
+    if (leadReplied(leadId, period.leads.get(leadId) ?? [], leadsById, replies)) group.replied++;
     groups.set(name, group);
   }
   return [...groups].map(([name, group]) => ({ name, ...group, replyRate: ratio(group.replied, group.leads) }))
@@ -139,15 +140,16 @@ export function computeInsightMetrics(
   const leadsById = new Map(leads.map((lead) => [lead.id, lead]));
   const current = contacts.filter((contact) => { const t = Date.parse(contact.contactedAt); return t >= fromMs && t <= toMs; });
   const previous = contacts.filter((contact) => { const t = Date.parse(contact.contactedAt); return t >= prevFromMs && t < fromMs; });
-  const cur = periodStats(current, leadsById);
-  const prev = periodStats(previous, leadsById);
+  const replies = summarizeReplies(contacts);
+  const cur = periodStats(current, leadsById, replies);
+  const prev = periodStats(previous, leadsById, replies);
 
   // Canal y hora se atribuyen al primer contacto del lead en el período.
   const channelLeads = new Map<ContactChannel, { leads: number; replied: number }>();
   const hourLeads = new Map<number, { leads: number; replied: number }>();
   for (const [leadId, list] of cur.leads) {
     const first = list[0];
-    const replied = leadReplied(leadId, list, leadsById) ? 1 : 0;
+    const replied = leadReplied(leadId, list, leadsById, replies) ? 1 : 0;
     const channel = channelLeads.get(first.channel) ?? { leads: 0, replied: 0 };
     channel.leads++;
     channel.replied += replied;
@@ -191,10 +193,10 @@ export function computeInsightMetrics(
   for (const contact of current) {
     const bucket = trendMap.get(bucketOf(contact.contactedAt));
     const parts = localParts(contact.contactedAt, opts.timeZone);
-    if (isReply(contact.status)) {
+    if (isCountedReply(contact, replies)) {
       if (bucket) bucket.replies++;
       heat.replies[parts.weekday][parts.hour]++;
-    } else {
+    } else if (!isReply(contact.status)) {
       if (bucket) bucket.sent++;
       heat.sent[parts.weekday][parts.hour]++;
     }
@@ -209,7 +211,7 @@ export function computeInsightMetrics(
     const logged = new Set(list.map((contact) => contact.status));
     const isWon = status === "won" || logged.has("won");
     const isMeeting = isWon || status === "meeting" || logged.has("meeting");
-    if (isMeeting || leadReplied(leadId, list, leadsById)) replied++;
+    if (isMeeting || leadReplied(leadId, list, leadsById, replies)) replied++;
     if (isMeeting) meeting++;
     if (isWon) won++;
   }
@@ -218,7 +220,7 @@ export function computeInsightMetrics(
 
   // Seguimientos vencidos: sin respuesta y último contacto hace más de 3 días (histórico, no depende del rango).
   const overdue = leads
-    .filter((lead) => lead.contactStatus === "contacted" && lead.lastContactedAt && now.getTime() - Date.parse(lead.lastContactedAt) > OVERDUE_DAYS * DAY_MS)
+    .filter((lead) => effectiveLeadStatus(lead.id, lead.contactStatus, replies) === "contacted" && lead.lastContactedAt && now.getTime() - Date.parse(lead.lastContactedAt) > OVERDUE_DAYS * DAY_MS)
     .map((lead) => ({ id: lead.id, name: lead.name, category: lead.category, lastContactedAt: lead.lastContactedAt as string, days: Math.floor((now.getTime() - Date.parse(lead.lastContactedAt as string)) / DAY_MS) }))
     .sort((a, b) => b.days - a.days);
 
@@ -239,8 +241,8 @@ export function computeInsightMetrics(
     funnel,
     channels,
     heat,
-    categories: groupStats(cur.leads.keys(), leadsById, cur, (lead) => lead.category),
-    cities: groupStats(cur.leads.keys(), leadsById, cur, (lead) => lead.city),
+    categories: groupStats(cur.leads.keys(), leadsById, cur, replies, (lead) => lead.category),
+    cities: groupStats(cur.leads.keys(), leadsById, cur, replies, (lead) => lead.city),
     overdue: overdue.slice(0, 10),
   };
 }

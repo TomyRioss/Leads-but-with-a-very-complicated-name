@@ -2,6 +2,8 @@ import {
   computeLeadSuiteMetrics,
   fromPbDate,
   isContactStatus,
+  REPLY_STATUSES,
+  selectRecentReplies,
   normalizeChannel,
   normalizeForMatch,
   normalizeLeadStatus,
@@ -32,6 +34,8 @@ type ContactRow = {
 type ReportRow = { id: string; week_start: string; summary?: string; suggestions?: unknown; metrics?: LeadSuiteMetrics; sent_at?: string };
 
 const quote = (value: string) => JSON.stringify(value);
+/** Respuestas que viajan a la tarjeta "Respuestas recientes" (se paginan en el cliente). */
+const RECENT_REPLIES_LIMIT = 50;
 const listPath = (collection: string, params: Record<string, string>) => `/api/collections/${collection}/records?${new URLSearchParams(params).toString()}`;
 const recordPath = (collection: string, id: string) => `/api/collections/${collection}/records/${encodeURIComponent(id)}`;
 const LEAD_FIELDS = "id,name,category,phone,website,batch,contact_status,last_contacted_at,expand.batch.district,expand.batch.province";
@@ -373,16 +377,46 @@ async function fetchAllPages<T>(collection: string, params: Record<string, strin
   return rows;
 }
 
+/** Respuestas recientes que cuentan (regla de 2 minutos de summarizeReplies), más nuevas primero. */
+export async function listRecentReplies(userId: string, limit = RECENT_REPLIES_LIMIT): Promise<LeadContact[]> {
+  const size = clampInt(limit, 1, 100, RECENT_REPLIES_LIMIT);
+  const replyFilter = [...REPLY_STATUSES].map((status) => `status = ${quote(status)}`).join(" || ");
+  // Pide de más: las respuestas automáticas descartadas no deben dejar la página corta.
+  const result = await pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
+    filter: `user = ${quote(userId)} && (${replyFilter})`,
+    sort: "-contacted_at",
+    perPage: String(Math.min(100, size * 2)),
+    skipTotal: "1",
+    expand: "lead",
+    fields: CONTACT_FIELDS,
+  }));
+  const replies = result.items.map((row) => toContact(row));
+  const candidates = replies.filter((contact) => contact.status === "replied");
+  if (!candidates.length) return replies.slice(0, size);
+  // Envíos de los mismos leads (solo campos livianos) para medir el tiempo hasta la respuesta.
+  const leadIds = [...new Set(candidates.map((contact) => contact.leadId))];
+  const sentRows = await fetchAllPages<{ id: string; lead: string; contacted_at: string }>("lead_contacts", {
+    filter: `user = ${quote(userId)} && status = "contacted" && (${leadIds.map((id) => `lead = ${quote(id)}`).join(" || ")})`,
+    sort: "-contacted_at",
+    fields: "id,lead,contacted_at",
+  }, 2);
+  const sent: LeadContact[] = sentRows.map((row) => ({
+    id: row.id, leadId: row.lead, leadName: "", channel: "other", message: "", status: "contacted", notes: "",
+    contactedAt: fromPbDate(row.contacted_at) ?? row.contacted_at, created: "",
+  }));
+  return selectRecentReplies([...replies, ...sent], size);
+}
+
 export async function getLeadSuiteMetrics(userId: string, range: { from: string; to: string }): Promise<LeadSuiteMetrics> {
   const from = validIso(range.from);
   const to = validIso(range.to);
   if (!from || !to) throw new Error("Invalid range.");
   // Two independent queries in parallel: all contacts (light fields) and all contacted leads.
   const [contactRows, leadRows] = await Promise.all([
-    fetchAllPages<{ lead: string; channel: string; contacted_at: string }>("lead_contacts", {
+    fetchAllPages<{ id: string; lead: string; channel: string; status: string; contacted_at: string }>("lead_contacts", {
       filter: `user = ${quote(userId)}`,
       sort: "-contacted_at",
-      fields: "lead,channel,contacted_at",
+      fields: "id,lead,channel,status,contacted_at",
     }),
     fetchAllPages<LeadRow>("leads", {
       filter: `${ownLead(userId)} && last_contacted_at != ""`,
@@ -392,8 +426,10 @@ export async function getLeadSuiteMetrics(userId: string, range: { from: string;
     }),
   ]);
   const contacts: MetricsContactRow[] = contactRows.map((row) => ({
+    id: row.id,
     leadId: row.lead,
     channel: normalizeChannel(row.channel),
+    status: row.status,
     contactedAt: fromPbDate(row.contacted_at) ?? row.contacted_at,
   }));
   const leads = new Map(leadRows.map((row) => [row.id, toLead(row)]));

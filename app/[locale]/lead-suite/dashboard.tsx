@@ -7,7 +7,9 @@ import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, Sparkle
 import type { LucideIcon } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
-import type { LeadContact, LeadSuiteMetrics, WeeklyReport } from "@/lib/lead-suite";
+import type { LeadContact, LeadMatch, LeadSuiteMetrics, WeeklyReport } from "@/lib/lead-suite";
+import { CardPager, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
+import { AutoUpdateToggle } from "./auto-update-toggle";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
@@ -49,6 +51,43 @@ function Kpi({ icon: Icon, label, value }: { icon: LucideIcon; label: string; va
       <span className="ls-kpi-label">{label}</span>
       <strong className="ls-kpi-value">{value}</strong>
     </div>
+  );
+}
+
+// Tarjetas de "Contactados": paginadas (PENDING_PAGE_SIZE / REPLIES_PAGE_SIZE) para no pasar de ~730px.
+function PendingCard({ leads, formatDateTime }: { leads: LeadMatch[]; formatDateTime: (value: string) => string }) {
+  const t = useTranslations("leadSuite");
+  const { page, total, setPage, pageItems } = usePagedItems(leads, PENDING_PAGE_SIZE);
+  return (
+    <section className="ls-card flex flex-col" aria-label={t("pending")} data-testid="ls-pending-card">
+      <h2 className="ls-card-title">{t("pending")}</h2>
+      {leads.length ? (
+        <ul className="ls-list mb-3">
+          {pageItems.map((lead) => (
+            <li key={lead.id}>
+              <div className="ls-list-head"><strong>{lead.name}</strong>{lead.category && <span className="ls-chip">{lead.category}</span>}</div>
+              {lead.lastContactedAt && <span className="ls-muted">{t("lastContact", { date: formatDateTime(lead.lastContactedAt) })}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="ls-muted">{t("pendingEmpty")}</p>}
+      <CardPager section={t("pending")} page={page} total={total} onPage={setPage} />
+    </section>
+  );
+}
+
+/** Solo respuestas que cuentan: el servidor ya aplicó la regla de 2 minutos (lib/lead-suite.ts). */
+function RecentRepliesCard({ replies, onEdit, onDeleted }: { replies: LeadContact[]; onEdit: (contact: LeadContact) => void; onDeleted: () => void }) {
+  const t = useTranslations("leadSuite");
+  const { page, total, setPage, pageItems } = usePagedItems(replies, REPLIES_PAGE_SIZE);
+  return (
+    <section className="ls-card flex flex-col" aria-label={t("recent")} data-testid="ls-recent-replies">
+      <h2 className="ls-card-title">{t("recent")}</h2>
+      {replies.length ? (
+        <div className="mb-3"><ContactList contacts={pageItems} showLead compact onEdit={onEdit} onDeleted={onDeleted} /></div>
+      ) : <p className="ls-muted">{t("recentEmpty")}</p>}
+      <CardPager section={t("recent")} page={page} total={total} onPage={setPage} />
+    </section>
   );
 }
 
@@ -145,30 +184,12 @@ export function LeadSuiteDashboard() {
           <Kpi icon={CalendarClock} label={t("kpiPending")} value={format.number(metrics.pendingFollowUps.length)} />
         </div>
         <div className="ls-grid">
-          <section className="ls-card" aria-label={t("pending")}>
-            <h2 className="ls-card-title">{t("pending")}</h2>
-            {metrics.pendingFollowUps.length ? (
-              <ul className="ls-list">
-                {metrics.pendingFollowUps.map((lead) => (
-                  <li key={lead.id}>
-                    <div className="ls-list-head"><strong>{lead.name}</strong>{lead.category && <span className="ls-chip">{lead.category}</span>}</div>
-                    {lead.lastContactedAt && <span className="ls-muted">{t("lastContact", { date: formatDateTime(lead.lastContactedAt) })}</span>}
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="ls-muted">{t("pendingEmpty")}</p>}
-          </section>
-          <section className="ls-card" aria-label={t("recent")}>
-            <h2 className="ls-card-title">{t("recent")}</h2>
-            {recentContacts.length ? (
-              <ContactList
-                contacts={recentContacts.map((item) => (lastSaved && item.id === lastSaved.id ? lastSaved : item))}
-                showLead
-                onEdit={(item) => setEditingContact({ lead: { id: item.leadId, name: item.leadName }, contact: item })}
-                onDeleted={() => load()}
-              />
-            ) : <p className="ls-muted">{t("noData")}</p>}
-          </section>
+          <PendingCard leads={metrics.pendingFollowUps} formatDateTime={formatDateTime} />
+          <RecentRepliesCard
+            replies={recentContacts.map((item) => (lastSaved && item.id === lastSaved.id ? lastSaved : item))}
+            onEdit={(item) => setEditingContact({ lead: { id: item.leadId, name: item.leadName }, contact: item })}
+            onDeleted={load}
+          />
         </div>
       </>
     );
@@ -243,7 +264,7 @@ export function LeadSuiteDashboard() {
         </div>
 
         <div className="ls-panels">
-          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={tab !== "summary"} aria-live="polite">{summary}</section>
+          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={tab !== "summary"}><AutoUpdateToggle /><div aria-live="polite" className="flex min-w-0 flex-col gap-5">{summary}</div></section>
           <section role="tabpanel" id="ls-panel-leads" aria-labelledby="ls-tab-leads" className="ls-panel" hidden={tab !== "leads"}>
             <LeadSuiteLeads refreshKey={reloadKey} onSaved={load} />
           </section>

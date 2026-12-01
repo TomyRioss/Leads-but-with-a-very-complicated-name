@@ -1,6 +1,7 @@
 import { ensureLeadContacted, getUserLead, listLeadContacts, recordLeadContact } from "@/lib/server/lead-suite";
 import { isWorkerRequest } from "@/lib/server/whatsapp";
 import { settleScheduledWhatsApp } from "@/lib/server/scheduled-messages";
+import { saveContactWhatsAppRef } from "@/lib/server/contacts-auto-update";
 import { getBusinessOwnerId } from "@/lib/server/workspace/active";
 import { json } from "../../google/_shared";
 
@@ -56,10 +57,16 @@ export async function POST(request: Request) {
     if (event.type === "sent") {
       const message = typeof event.text === "string" ? event.text.slice(0, 4000) : "";
       if (!message) return json({ error: "invalid_body" }, 400);
-      const logged = await alreadyLogged(userId, leadId, since, (contact) => contact.channel === "whatsapp" && contact.message === message);
+      const { items: recent } = await listLeadContacts(userId, { leadId, from: since, perPage: 20 });
+      const logged = recent.find((contact) => contact.channel === "whatsapp" && contact.message === message);
       if (!logged) {
-        await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at });
-      } else await ensureLeadContacted(userId, leadId, at);
+        const created = await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at });
+        // Ref del worker en el contacto: el cron de "Actualización Automática" revisa con él si hubo respuesta.
+        await saveContactWhatsAppRef(created.id, event.ref);
+      } else {
+        await ensureLeadContacted(userId, leadId, at);
+        await saveContactWhatsAppRef(logged.id, event.ref);
+      }
       if (typeof event.ref === "string") await settleScheduledWhatsApp(userId, event.ref, "sent", at);
       return json({ ok: true });
     }

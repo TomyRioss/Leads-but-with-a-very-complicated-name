@@ -26,6 +26,8 @@ export interface WeeklyReport { weekStart: string; summary: string; suggestions:
 export const LEAD_SUITE_TIMEZONE = "America/Argentina/Buenos_Aires";
 const DAY_MS = 86_400_000;
 const FOLLOW_UP_AFTER_MS = 3 * DAY_MS;
+/** Seguimientos pendientes que viajan al cliente (la tarjeta los pagina). */
+export const PENDING_FOLLOW_UPS_LIMIT = 50;
 
 const CHANNEL_ALIASES: Record<string, ContactChannel> = {
   wa: "whatsapp", wpp: "whatsapp", whatsapp: "whatsapp", "whats app": "whatsapp",
@@ -74,7 +76,80 @@ function localHour(iso: string, timeZone: string) {
   return hour % 24;
 }
 
-export interface MetricsContactRow { leadId: string; channel: ContactChannel; contactedAt: string; }
+// --- Regla de dominio: qué cuenta como respuesta ---
+/** Estados de un registro de contacto o de un lead que indican que el lead respondió. */
+export const REPLY_STATUSES: ReadonlySet<string> = new Set<ContactStatus>(["replied", "meeting", "won"]);
+export const isReplyStatus = (status: string) => REPLY_STATUSES.has(status);
+/**
+ * Una respuesta ("replied") registrada a menos de 2 minutos del último envío ("contacted") al mismo lead
+ * es una autorrespuesta o un bot y NO cuenta como respuesta. Límite inclusivo: 1:59 no cuenta, 2:00 sí.
+ * Las respuestas sin envío previo registrado cuentan (no hay con qué comparar). "meeting" y "won" son avances
+ * manuales y siempre cuentan.
+ */
+export const MIN_HUMAN_REPLY_DELAY_MS = 2 * 60_000;
+
+export interface ReplyCheckRow { id: string; leadId: string; status: string; contactedAt: string }
+export interface ReplySummary {
+  /** Ids de registros "replied" descartados por llegar antes de MIN_HUMAN_REPLY_DELAY_MS. */
+  automaticIds: ReadonlySet<string>;
+  /** Leads con al menos un "replied" registrado y todos descartados. */
+  automaticOnlyLeads: ReadonlySet<string>;
+}
+
+/** Fuente única de la regla de 2 minutos: recibe los contactos (de uno o varios leads, cualquier orden). */
+export function summarizeReplies(contacts: readonly ReplyCheckRow[]): ReplySummary {
+  const byLead = new Map<string, ReplyCheckRow[]>();
+  for (const contact of contacts) {
+    const list = byLead.get(contact.leadId);
+    if (list) list.push(contact);
+    else byLead.set(contact.leadId, [contact]);
+  }
+  const automaticIds = new Set<string>();
+  const automaticOnlyLeads = new Set<string>();
+  for (const [leadId, list] of byLead) {
+    list.sort((a, b) => Date.parse(a.contactedAt) - Date.parse(b.contactedAt));
+    let lastSentAt: number | null = null;
+    let replies = 0;
+    let automatic = 0;
+    for (const contact of list) {
+      const at = Date.parse(contact.contactedAt);
+      if (contact.status === "contacted") lastSentAt = at;
+      else if (contact.status === "replied") {
+        replies++;
+        if (lastSentAt !== null && at - lastSentAt < MIN_HUMAN_REPLY_DELAY_MS) {
+          automaticIds.add(contact.id);
+          automatic++;
+        }
+      }
+    }
+    if (replies > 0 && automatic === replies) automaticOnlyLeads.add(leadId);
+  }
+  return { automaticIds, automaticOnlyLeads };
+}
+
+/** Un registro de contacto cuenta como respuesta. */
+export function isCountedReply(contact: { id: string; status: string }, summary: ReplySummary): boolean {
+  return isReplyStatus(contact.status) && !summary.automaticIds.has(contact.id);
+}
+
+/**
+ * Estado efectivo del lead: un "replied" cuyas únicas respuestas registradas fueron automáticas vuelve a "contacted"
+ * (sigue pendiente de seguimiento). Un "replied" puesto a mano sin registros de respuesta se respeta.
+ */
+export function effectiveLeadStatus(leadId: string, status: LeadContactStatus, summary: ReplySummary): LeadContactStatus {
+  return status === "replied" && summary.automaticOnlyLeads.has(leadId) ? "contacted" : status;
+}
+
+/** Respuestas que cuentan, más nuevas primero. `contacts` trae las respuestas y los envíos de esos leads. */
+export function selectRecentReplies<T extends ReplyCheckRow>(contacts: readonly T[], limit: number): T[] {
+  const summary = summarizeReplies(contacts);
+  return contacts
+    .filter((contact) => isCountedReply(contact, summary))
+    .sort((a, b) => Date.parse(b.contactedAt) - Date.parse(a.contactedAt))
+    .slice(0, limit);
+}
+
+export interface MetricsContactRow { id: string; leadId: string; channel: ContactChannel; status: string; contactedAt: string; }
 
 /** Single pass over all of a user's contacts plus the contacted leads. */
 export function computeLeadSuiteMetrics(
@@ -116,12 +191,13 @@ export function computeLeadSuiteMetrics(
 
   let replied = 0;
   const pending: LeadMatch[] = [];
+  const replies = summarizeReplies(contacts);
   for (const leadId of allLeads) {
     const lead = leads.get(leadId);
-    const status = lead?.contactStatus ?? "contacted";
+    const status = effectiveLeadStatus(leadId, lead?.contactStatus ?? "contacted", replies);
     const effective = status === "not_contacted" ? "contacted" : status;
     byStatus[effective]++;
-    if (effective === "replied" || effective === "meeting" || effective === "won") replied++;
+    if (isReplyStatus(effective)) replied++;
     if (lead && effective === "contacted" && lead.lastContactedAt && now.getTime() - new Date(lead.lastContactedAt).getTime() > FOLLOW_UP_AFTER_MS) pending.push(lead);
   }
   pending.sort((a, b) => (a.lastContactedAt! < b.lastContactedAt! ? -1 : 1));
@@ -137,7 +213,7 @@ export function computeLeadSuiteMetrics(
     byCategory: [...categoryCounts].map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count || a.category.localeCompare(b.category)).slice(0, 8),
     byHour,
     replyRate: allLeads.size ? replied / allLeads.size : 0,
-    pendingFollowUps: pending.slice(0, 10),
+    pendingFollowUps: pending.slice(0, PENDING_FOLLOW_UPS_LIMIT),
   };
 }
 

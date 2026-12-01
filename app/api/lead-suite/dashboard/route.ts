@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/auth";
-import { getLatestWeeklyReport, getLeadSuiteMetrics, listLeadContacts } from "@/lib/server/lead-suite";
+import { getLatestWeeklyReport, getLeadSuiteMetrics, listRecentReplies } from "@/lib/server/lead-suite";
 import { PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { errorTranslator } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
@@ -24,10 +24,11 @@ export async function GET(request: Request) {
   try {
     const [metrics, recent, latestReport] = await Promise.all([
       getLeadSuiteMetrics(userId, range),
-      listLeadContacts(userId, { page: 1, perPage: 10 }),
+      listRecentReplies(userId),
       getLatestWeeklyReport(userId),
     ]);
-    return NextResponse.json({ metrics, recentContacts: recent.items, latestReport }, { headers: { "Cache-Control": "no-store" } });
+    // `recentContacts` = solo respuestas que cuentan (regla de 2 minutos en lib/lead-suite.ts).
+    return NextResponse.json({ metrics, recentContacts: recent, latestReport }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     // status/detail de PocketBase (mensaje de validación, sin token ni datos del usuario) para diagnosticar colecciones o campos faltantes.
     const pb = error instanceof PocketBaseRequestError ? { status: error.status, operation: error.operation, detail: error.detail.slice(0, 500) } : null;
