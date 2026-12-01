@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
+import { parsePhoneNumberFromString } from "libphonenumber-js/min";
+import { flagUrl } from "@/lib/country-flag";
 import { Activity, Check, Minus, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import {
   blockClass, confirmBox, controlClass, exclusivePill, countBadge, dangerButton, errorBox, ghostButton,
@@ -32,7 +34,13 @@ const live = ["authorized", "paused", "pending"];
 function whatsappLink(phone: string | undefined, label: string) {
   const digits = (phone ?? "").replace(/\D/g, "").replace(/^00/, "");
   if (digits.length < 8) return "—";
-  return <a href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" aria-label={label} className="whitespace-nowrap rounded text-xs font-semibold text-(color:--ink) underline decoration-(--ash-300) underline-offset-[3px] hover:decoration-(--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ash-950)">{phone}</a>;
+  const country = parsePhoneNumberFromString(`+${digits}`)?.country ?? "";
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <a href={`https://wa.me/${digits}`} target="_blank" rel="noopener noreferrer" aria-label={label} className="rounded text-xs font-semibold text-(color:--ink) underline decoration-(--ash-300) underline-offset-[3px] hover:decoration-(--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ash-950)">{phone}</a>
+      {country && <img src={flagUrl(country)} alt={country} title={country} width={20} height={14} loading="lazy" className="h-3.5 w-5 shrink-0 rounded-[3px] object-cover" />}
+    </span>
+  );
 }
 
 export default function UsersSection({ onUnauthorized, onAction }: { onUnauthorized: () => void; onAction?: OnAction }) {

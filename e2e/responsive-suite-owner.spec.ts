@@ -216,6 +216,13 @@ const OW_SECTIONS = [
   { key: "auditoria", ready: OW_TABLE },
 ] as const;
 
+test("owner usuarios: bandera del país a la derecha del WhatsApp según el prefijo", async ({ page }) => {
+  await mockOwner(page);
+  await page.goto("/owner?s=usuarios");
+  const cell = page.locator(`${OW_TABLE} td`).filter({ has: page.locator('a[href="https://wa.me/5493511234567"]') }).first();
+  await expect(cell.locator('img[src="https://flagcdn.com/w40/ar.png"]')).toBeVisible();
+});
+
 for (const width of WIDTHS) {
   for (const section of OW_SECTIONS) {
     test(`owner ${section.key} @ ${width}px: sin desborde horizontal`, async ({ page }) => {
