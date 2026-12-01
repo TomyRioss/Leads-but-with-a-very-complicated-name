@@ -3,6 +3,7 @@ import { isWorkerRequest } from "@/lib/server/whatsapp";
 import { settleScheduledWhatsApp } from "@/lib/server/scheduled-messages";
 import { saveContactWhatsAppRef } from "@/lib/server/contacts-auto-update";
 import { getBusinessOwnerId } from "@/lib/server/workspace/active";
+import { summarizeReplies } from "@/lib/lead-suite";
 import { json } from "../../google/_shared";
 
 // Worker → app callbacks (shared secret, never a browser). Retried by the worker, so each effect is idempotent.
@@ -10,8 +11,11 @@ import { json } from "../../google/_shared";
 const ID = /^[a-zA-Z0-9]{15}$/;
 const MAX_BODY_BYTES = 16_000;
 const REPLY_NOTE_MAX = 500;
-// Lead statuses a reply may move forward (never downgrade a meeting / won / lost).
-const BEFORE_REPLY = new Set(["not_contacted", "contacted"]);
+// Lead statuses a reply may move forward (never downgrade a meeting / won / lost). "replied" is accepted so a human
+// reply can follow an auto-reply (< MIN_HUMAN_REPLY_DELAY_MS) that the worker also reports.
+const BEFORE_REPLY = new Set(["not_contacted", "contacted", "replied"]);
+// Contacts read to dedupe a reply: enough to hold the last send and the replies after it.
+const REPLY_CHECK_CONTACTS = 50;
 
 // Sessions are keyed by business: `businessId` is resolved to its owner. Legacy `userId` (callbacks queued before the change) is used as-is.
 type WorkerEvent = { type?: unknown; businessId?: unknown; userId?: unknown; leadId?: unknown; ref?: unknown; text?: unknown; at?: unknown; reason?: unknown };
@@ -19,11 +23,6 @@ type WorkerEvent = { type?: unknown; businessId?: unknown; userId?: unknown; lea
 function eventTime(value: unknown) {
   const date = new Date(typeof value === "string" ? value : "");
   return Number.isNaN(date.getTime()) || date.getTime() > Date.now() + 60_000 ? new Date().toISOString() : date.toISOString();
-}
-
-async function alreadyLogged(userId: string, leadId: string, fromIso: string, match: (contact: { message: string; status: string; channel: string }) => boolean) {
-  const { items } = await listLeadContacts(userId, { leadId, from: fromIso, perPage: 20 });
-  return items.some(match);
 }
 
 export async function POST(request: Request) {
@@ -75,7 +74,14 @@ export async function POST(request: Request) {
       const lead = await getUserLead(userId, leadId);
       if (!lead) return json({ ok: true, ignored: "lead_not_found" });
       if (!BEFORE_REPLY.has(lead.contactStatus)) return json({ ok: true, ignored: "status" });
-      if (await alreadyLogged(userId, leadId, since, (contact) => contact.channel === "whatsapp" && contact.status === "replied")) return json({ ok: true });
+      const { items: history } = await listLeadContacts(userId, { leadId, to: at, perPage: REPLY_CHECK_CONTACTS });
+      const atMs = Date.parse(at);
+      // Worker retry of this same event.
+      if (history.some((contact) => contact.channel === "whatsapp" && contact.status === "replied" && Date.parse(contact.contactedAt) === atMs)) return json({ ok: true });
+      // A reply that counts (2-minute rule) is already logged after the last send: only an auto-reply lets a new one in.
+      const summary = summarizeReplies(history);
+      const lastSentAt = Math.max(0, ...history.filter((contact) => contact.status === "contacted").map((contact) => Date.parse(contact.contactedAt)));
+      if (history.some((contact) => contact.status === "replied" && Date.parse(contact.contactedAt) >= lastSentAt && !summary.automaticIds.has(contact.id))) return json({ ok: true });
       // The lead's text is untrusted data: stored as a plain note, never interpreted.
       const reply = typeof event.text === "string" ? event.text.trim().slice(0, REPLY_NOTE_MAX) : "";
       await recordLeadContact(userId, { leadId, channel: "whatsapp", status: "replied", message: "", notes: reply ? `Respuesta: ${reply}` : "", contactedAt: at });

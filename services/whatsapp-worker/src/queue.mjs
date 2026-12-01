@@ -197,6 +197,7 @@ async function sendHead(businessId, u, sock) {
     return;
   }
 
+  const sentAt = Date.now();
   u.queue.shift();
   pushRef(u, "sentRefs", item.ref);
   accountState(businessId).sentMonth += 1;
@@ -209,10 +210,10 @@ async function sendHead(businessId, u, sock) {
     if (l) lid = l.split('@')[0].split(':')[0];
   } catch { /* optional */ }
   const jidDigits = item.jid.split('@')[0].split(':')[0];
-  rememberContact(businessId, { leadId: item.leadId, phones: [...new Set([item.phone, jidDigits])], lid });
+  rememberContact(businessId, { leadId: item.leadId, phones: [...new Set([item.phone, jidDigits])], lid, sentAt });
 
   logger.info({ businessId, ref: item.ref }, 'message sent');
-  emitCallback({ type: 'sent', businessId, leadId: item.leadId, ref: item.ref, text: item.text, at: new Date().toISOString() });
+  emitCallback({ type: 'sent', businessId, leadId: item.leadId, ref: item.ref, text: item.text, at: new Date(sentAt).toISOString() });
 }
 
 function pushRef(u, key, ref) {

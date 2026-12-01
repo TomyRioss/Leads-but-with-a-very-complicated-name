@@ -78,7 +78,8 @@ const queueWriter = makeWriter(QUEUE_FILE, () => state);
 export const saveState = () => queueWriter.schedule();
 
 // ---- per-business contacts: DATA_DIR/users/<businessId>/contacts.json ----
-// { phones: { [digits]: leadId }, lids: { [lidUser]: leadId }, replied: { [leadId]: true } }
+// { phones: { [digits]: leadId }, lids: { [lidUser]: leadId }, replied: { [leadId]: true | 'bot' }, sentAt: { [leadId]: ms } }
+// replied: true = human reply reported (final); 'bot' = only an auto-reply reported so far (see replies.mjs).
 const MAX_CONTACTS = 5000;
 const contactsCache = new Map(); // businessId -> { data, writer }
 
@@ -90,7 +91,7 @@ function contactsEntry(businessId) {
   let entry = contactsCache.get(businessId);
   if (!entry) {
     const raw = readJson(contactsFile(businessId), {});
-    const data = { phones: raw.phones || {}, lids: raw.lids || {}, replied: raw.replied || {} };
+    const data = { phones: raw.phones || {}, lids: raw.lids || {}, replied: raw.replied || {}, sentAt: raw.sentAt || {} };
     entry = { data, writer: makeWriter(contactsFile(businessId), () => data) };
     contactsCache.set(businessId, entry);
   }
@@ -102,8 +103,15 @@ function trim(obj) {
   for (let i = 0; i < keys.length - MAX_CONTACTS; i++) delete obj[keys[i]];
 }
 
-export function rememberContact(businessId, { leadId, phones, lid }) {
+export function rememberContact(businessId, { leadId, phones, lid, sentAt }) {
   const { data, writer } = contactsEntry(businessId);
+  if (sentAt) {
+    delete data.sentAt[leadId];
+    data.sentAt[leadId] = sentAt;
+    trim(data.sentAt);
+    // New send (follow-up): restart the bot/human cycle so the replies to it are reported.
+    delete data.replied[leadId];
+  }
   for (const p of phones) {
     delete data.phones[p]; // re-insert to keep recency order
     data.phones[p] = leadId;
@@ -119,13 +127,18 @@ export function findLead(businessId, { phone, lid }) {
   return (phone && data.phones[phone]) || (lid && data.lids[lid]) || null;
 }
 
-export function hasReplied(businessId, leadId) {
-  return !!contactsEntry(businessId).data.replied[leadId];
+export function getReplyState(businessId, leadId) {
+  return contactsEntry(businessId).data.replied[leadId];
 }
 
-export function markReplied(businessId, leadId) {
+export function lastSentAt(businessId, leadId) {
+  return contactsEntry(businessId).data.sentAt[leadId];
+}
+
+export function setReplyState(businessId, leadId, value) {
   const { data, writer } = contactsEntry(businessId);
-  data.replied[leadId] = true;
+  if (data.replied[leadId] === value) return;
+  data.replied[leadId] = value;
   trim(data.replied);
   writer.schedule();
 }

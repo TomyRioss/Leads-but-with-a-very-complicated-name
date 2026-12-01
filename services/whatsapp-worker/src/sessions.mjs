@@ -15,7 +15,8 @@ import makeWASocket, {
   useMultiFileAuthState,
 } from 'baileys';
 import { config, logger, baileysLogger } from './config.mjs';
-import { findLead, hasReplied, markReplied, dropContacts } from './store.mjs';
+import { findLead, getReplyState, lastSentAt, setReplyState, dropContacts } from './store.mjs';
+import { nextReplyState } from './replies.mjs';
 import { emitCallback } from './callbacks.mjs';
 import { pump, stats, dropQueue, setSessionProvider } from './queue.mjs';
 
@@ -265,16 +266,20 @@ async function handleIncoming(businessId, sock, msg) {
   }
 
   const leadId = findLead(businessId, { phone, lid });
-  if (!leadId || hasReplied(businessId, leadId)) return;
-  markReplied(businessId, leadId);
+  if (!leadId) return;
   const ts = Number(msg.messageTimestamp) || 0;
-  logger.info({ businessId, leadId }, 'lead replied');
+  const replyAt = ts ? ts * 1000 : Date.now();
+  // A reply < 2 min after the send (bot) does not close the lead: the next human reply is still reported.
+  const { emit, state } = nextReplyState(getReplyState(businessId, leadId), lastSentAt(businessId, leadId), replyAt);
+  setReplyState(businessId, leadId, state);
+  if (!emit) return;
+  logger.info({ businessId, leadId, bot: state === 'bot' }, 'lead replied');
   emitCallback({
     type: 'replied',
     businessId,
     leadId,
     text: textOf(msg.message).slice(0, 500),
-    at: new Date(ts ? ts * 1000 : Date.now()).toISOString(),
+    at: new Date(replyAt).toISOString(),
   });
 }
 
