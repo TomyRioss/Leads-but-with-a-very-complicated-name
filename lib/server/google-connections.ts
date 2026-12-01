@@ -171,17 +171,18 @@ function toConnection(row: ConnectionRow): GoogleConnection {
 
 const recordPath = (id: string) => `/api/collections/${COLLECTION}/records/${encodeURIComponent(id)}`;
 
-export async function getConnection(userId: string): Promise<GoogleConnection | null> {
-  const row = await findRow(userId);
+/** `businessId` (verified as the user's) picks that business's connection instead of the active one. */
+export async function getConnection(userId: string, businessId?: string): Promise<GoogleConnection | null> {
+  const row = await findRow(userId, businessId);
   return row ? toConnection(row) : null;
 }
 
-export async function hasGmail(userId: string): Promise<boolean> {
-  return scopesInclude((await findRow(userId))?.scopes, GOOGLE_SCOPES.gmailSend);
+export async function hasGmail(userId: string, businessId?: string): Promise<boolean> {
+  return scopesInclude((await findRow(userId, businessId))?.scopes, GOOGLE_SCOPES.gmailSend);
 }
 
-export async function hasCalendar(userId: string): Promise<boolean> {
-  return scopesInclude((await findRow(userId))?.scopes, GOOGLE_SCOPES.calendarEvents);
+export async function hasCalendar(userId: string, businessId?: string): Promise<boolean> {
+  return scopesInclude((await findRow(userId, businessId))?.scopes, GOOGLE_SCOPES.calendarEvents);
 }
 
 export async function saveConnection(userId: string, data: SaveConnectionData, businessId: string): Promise<GoogleConnection> {
@@ -237,9 +238,9 @@ export async function deleteConnection(userId: string): Promise<void> {
   await pocketBaseFetch(recordPath(row.id), { method: "DELETE" });
 }
 
-/** Stored access token while valid; otherwise refreshes it. invalid_grant → connection removed + GoogleNotConnectedError. */
-export async function getValidAccessToken(userId: string): Promise<string> {
-  const row = await findRow(userId);
+/** Stored access token while valid; otherwise refreshes it. invalid_grant → connection removed + GoogleNotConnectedError. `businessId`: that business's connection (verified as the user's), not the active one. */
+export async function getValidAccessToken(userId: string, businessId?: string): Promise<string> {
+  const row = await findRow(userId, businessId);
   if (!row?.refresh_token_enc) throw new GoogleNotConnectedError();
   const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at.replace(" ", "T")) : 0;
   if (row.access_token_enc && expiresAt - EXPIRY_MARGIN_MS > Date.now()) {

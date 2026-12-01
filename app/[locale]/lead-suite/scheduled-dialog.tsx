@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CalendarClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { defaultSendAt, fromLocalInput, SCHEDULED_EVENT, sendAtValid, toLocalInput } from "./schedule-picker";
 import "@/app/modal-dialog.css";
 import "./scheduled.css";
@@ -23,19 +24,33 @@ export function ScheduledButton() {
   const [freeLeft, setFreeLeft] = useState<number | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [open, setOpen] = useState(false);
+  // Los programados son del negocio activo: al cambiar se descartan los del anterior y se cierra el diálogo.
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setItems(null);
+    setFreeLeft(null);
+    setLoadError(false);
+    setOpen(false);
+  }
+  const latestBusiness = useRef(businessId);
+  useEffect(() => { latestBusiness.current = businessId; }, [businessId]);
 
   const load = useCallback(async () => {
+    const requestedFor = businessId;
     try {
       const response = await fetch("/api/scheduled", { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
-      const payload = await response.json() as { items?: Item[]; freeLeft?: number | null };
+      const payload = await response.json() as { items?: Item[]; freeLeft?: number | null; businessId?: string };
+      if (latestBusiness.current !== requestedFor || !isForActiveBusiness(requestedFor, payload.businessId)) return;
       setItems(payload.items ?? []);
       setFreeLeft(typeof payload.freeLeft === "number" ? payload.freeLeft : null);
       setLoadError(false);
     } catch {
       setLoadError(true);
     }
-  }, []);
+  }, [businessId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial load of the pending count
@@ -61,7 +76,7 @@ export function ScheduledButton() {
         {pending ? <span className="ls-scheduled-button__count">{pending}</span> : null}
         {failed ? <span className="ls-scheduled-button__failed">{t("failedCount", { count: failed })}</span> : null}
       </button>
-      <ScheduledDialog open={open} onClose={() => setOpen(false)} items={items} freeLeft={freeLeft} loadError={loadError} onReload={load} onChange={(next) => setItems((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current)} />
+      <ScheduledDialog key={businessId} open={open} onClose={() => setOpen(false)} items={items} freeLeft={freeLeft} loadError={loadError} onReload={load} onChange={(next) => setItems((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current)} />
     </div>
   );
 }

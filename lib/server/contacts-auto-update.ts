@@ -1,5 +1,6 @@
 import "server-only";
 import { buildAutoUpdateItems, type AutoUpdateContactRow } from "@/lib/contacts-auto-update";
+import { groupByBusiness, type BusinessContactRow } from "@/lib/send-business";
 import { toPbDate } from "@/lib/lead-suite";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { syncWhatsAppContacts } from "@/lib/server/whatsapp-contact-sync";
@@ -67,15 +68,20 @@ async function listAutoUpdateUsers(page: number): Promise<List<{ id: string }>> 
   }
 }
 
-async function pendingContacts(userId: string, now: number): Promise<AutoUpdateContactRow[]> {
+type PendingContact = AutoUpdateContactRow & BusinessContactRow;
+
+async function pendingContacts(userId: string, now: number): Promise<PendingContact[]> {
   const since = toPbDate(new Date(now - LOOKBACK_DAYS * 86_400_000));
   try {
-    const result = await pocketBaseFetch<List<AutoUpdateContactRow>>(`/api/collections/lead_contacts/records?${new URLSearchParams({
+    // `business` del contacto, o el del lote de su lead (expand) para contactos anteriores a la migración: cada grupo se
+    // consulta en la sesión de WhatsApp de su negocio, no en la del negocio activo.
+    const result = await pocketBaseFetch<List<PendingContact>>(`/api/collections/lead_contacts/records?${new URLSearchParams({
       filter: `user = ${quote(userId)} && channel = "whatsapp" && status = "contacted" && whatsapp_ref != "" && contacted_at >= ${quote(since)}`,
       sort: "-contacted_at",
       perPage: String(CONTACTS_PER_USER),
       skipTotal: "1",
-      fields: "lead,message,whatsapp_ref",
+      expand: "lead.batch",
+      fields: "lead,message,whatsapp_ref,business,expand.lead.expand.batch.business",
     })}`);
     return result.items;
   } catch (error) {
@@ -87,15 +93,23 @@ async function pendingContacts(userId: string, now: number): Promise<AutoUpdateC
 type Outcome = "synced" | "skipped";
 export type AutoUpdateRunResult = { processed: number; synced: number; skipped: number; failed: number; stoppedEarly: boolean };
 
-/** Por usuario: el mismo caso de uso que la sincronización de WhatsApp del chat, con los refs guardados. */
+/**
+ * Por usuario y por negocio: el mismo caso de uso que la sincronización de WhatsApp del chat, con los refs guardados,
+ * contra la sesión del negocio que envió cada mensaje. Los contactos sin negocio (datos viejos) usan el activo, como antes.
+ * Los negocios de un usuario se procesan en serie: comparten el límite del worker de la cuenta.
+ */
 async function processUser(userId: string, now: number): Promise<Outcome> {
-  const items = buildAutoUpdateItems(await pendingContacts(userId, now));
-  if (!items.length) return "skipped";
-  const result = await syncWhatsAppContacts(userId, items);
-  // 503 = WhatsApp sin sesión o worker caído: se reintenta mañana.
-  if (result.status === 503) return "skipped";
-  if (result.status !== 200) throw new Error(`sync_${result.status}`);
-  return "synced";
+  let synced = false;
+  for (const [businessId, contacts] of groupByBusiness(await pendingContacts(userId, now))) {
+    const items = buildAutoUpdateItems(contacts);
+    if (!items.length) continue;
+    const result = await syncWhatsAppContacts(userId, items, businessId || undefined);
+    // 503 = WhatsApp sin sesión o worker caído en ese negocio: se reintenta mañana.
+    if (result.status === 503) continue;
+    if (result.status !== 200) throw new Error(`sync_${result.status}`);
+    synced = true;
+  }
+  return synced ? "synced" : "skipped";
 }
 
 /** Recorre los usuarios con la preferencia activa, de a páginas y con concurrencia acotada. Se detiene antes de `deadline`. */

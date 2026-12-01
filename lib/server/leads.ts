@@ -1,4 +1,6 @@
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { withScope } from "@/lib/server/business-scope";
+import type { Owner } from "@/lib/business-scope";
 
 export const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
 export const MAX_DELETE_LEADS = 200;
@@ -7,14 +9,14 @@ const DELETE_CONCURRENCY = 5;
 export type DeleteLeadsResult = { deleted: number; deletedIds: string[]; failed: string[] } | { error: "batch_not_found" };
 
 /**
- * Borra leads de un lote del usuario. Solo borra ids que pertenecen a ese lote; los ajenos se ignoran
+ * Borra leads de un lote del dueño (con scope: del negocio activo). Solo borra ids que pertenecen a ese lote; los ajenos se ignoran
  * (aparecen en `failed`, sin revelar si existen). El dedupe de búsquedas vive en el monitor de Apify,
  * no en estos registros, así que borrar no hace reaparecer locales. No reembolsa créditos.
  */
-export async function deleteBatchLeads(userId: string, batchId: string, leadIds: string[]): Promise<DeleteLeadsResult> {
-  const batch = await pocketBaseFetch<{ items: { id: string; result_count?: number }[] }>(
-    `/api/collections/lead_batches/records?perPage=1&skipTotal=1&filter=${encodeURIComponent(`id = "${batchId}" && user = "${userId}"`)}`,
-  );
+export async function deleteBatchLeads(owner: Owner, batchId: string, leadIds: string[]): Promise<DeleteLeadsResult> {
+  const batch = await withScope(owner, (filters) => pocketBaseFetch<{ items: { id: string; result_count?: number }[] }>(
+    `/api/collections/lead_batches/records?perPage=1&skipTotal=1&filter=${encodeURIComponent(`id = ${JSON.stringify(batchId)} && ${filters.batch}`)}`,
+  ));
   const owned = batch.items[0];
   if (!owned) return { error: "batch_not_found" };
 

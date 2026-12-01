@@ -4,7 +4,7 @@ export const CONTACT_STATUSES = ["contacted", "replied", "meeting", "won", "lost
 export type ContactStatus = (typeof CONTACT_STATUSES)[number];
 export type LeadContactStatus = "not_contacted" | ContactStatus;
 
-export interface LeadMatch { id: string; name: string; category: string; city: string; phone: string; website: string; batchId: string; contactStatus: LeadContactStatus; lastContactedAt: string | null; }
+export interface LeadMatch { id: string; name: string; category: string; city: string; phone: string; website: string; batchId: string; /** Negocio del lote ("" si todavía no tiene). */ businessId?: string; /** Nombre del otro negocio de la cuenta donde el lead ya estaba registrado (se agregó aquí sin cobrar). */ registeredIn?: string; contactStatus: LeadContactStatus; lastContactedAt: string | null; }
 export interface LeadContact { id: string; leadId: string; leadName: string; channel: ContactChannel; message: string; status: ContactStatus; notes: string; contactedAt: string; created: string; }
 export interface RecordContactInput { leadId: string; channel: ContactChannel; message: string; contactedAt: string; status?: ContactStatus; notes?: string; }
 export interface LeadSuiteMetrics {

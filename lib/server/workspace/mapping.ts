@@ -50,6 +50,8 @@ export type BusinessRow = {
   id: string; name?: string; domain?: string; summary?: string; location?: string; country?: string; headline?: string;
   value_props?: unknown; buyer_searches?: unknown; competitors?: unknown; created?: string;
   markets?: unknown; business_types?: unknown; offer_confirmed_at?: string; markets_confirmed_at?: string; channels?: unknown; onboarding_step?: string;
+  /** Borrado lógico (migración 1796300000): false = el usuario lo borró; ausente (migración sin aplicar) = activo. */
+  active?: boolean;
 };
 export type CampaignRow = { id: string; business: string; name?: string; icon?: string; fit?: number; pitch?: string; pain?: string; criteria?: unknown; examples?: unknown; keywords?: unknown; batches?: unknown; created?: string };
 export type ProposalRow = { id: string; business: string; campaign?: string; source?: string; lead?: string; lead_name?: string; channel?: string; to?: string; subject?: string; body?: string; status?: string; error?: string; sent_at?: string; created?: string };

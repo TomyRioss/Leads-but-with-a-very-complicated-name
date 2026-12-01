@@ -6,6 +6,8 @@ import { NextResponse } from "next/server";
 import { TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { CONTACT_STATUSES, type LeadContactStatus } from "@/lib/lead-suite";
 import { withArchiveFilter } from "@/lib/server/lead-suite";
+import { withScope } from "@/lib/server/business-scope";
+import type { BusinessScope, Owner } from "@/lib/business-scope";
 
 export type ExportTable = { columns: { key: LeadColumnKey; label: string }[]; rows: string[][] };
 export type UserExportFilters = { status?: LeadContactStatus; query?: string; archived?: boolean };
@@ -31,13 +33,12 @@ function buildExportTable(request: Request, leads: Lead[]): ExportTable {
 }
 
 /**
- * Export of one batch. Returns null when the batch doesn't exist or isn't the user's.
+ * Export of one batch. Returns null when the batch doesn't exist or isn't the owner's (with a scope: the active business's).
  */
-export async function loadExportTable(request: Request, userId: string, batchId: string): Promise<ExportTable | null> {
-  const ownedFilter = encodeURIComponent(`id = "${batchId}" && user = "${userId}"`);
-  const ownedBatch = await pocketBaseFetch<{ items: { id: string }[] }>(
-    `/api/collections/lead_batches/records?perPage=1&filter=${ownedFilter}`,
-  );
+export async function loadExportTable(request: Request, owner: Owner, batchId: string): Promise<ExportTable | null> {
+  const ownedBatch = await withScope(owner, (filters) => pocketBaseFetch<{ items: { id: string }[] }>(
+    `/api/collections/lead_batches/records?perPage=1&skipTotal=1&fields=id&filter=${encodeURIComponent(`id = ${quote(batchId)} && ${filters.batch}`)}`,
+  ));
   if (!ownedBatch.items.length) return null;
 
   const leadsFilter = encodeURIComponent(`batch = "${batchId}"`);
@@ -48,11 +49,15 @@ export async function loadExportTable(request: Request, userId: string, batchId:
 }
 
 /**
- * Export of all the user's leads (ownership: batch.user), with the same status / name filters as
+ * Export of all the active business's leads (ownership: batch.user + batch.business), with the same status / name filters as
  * GET /api/lead-suite/leads. Archived leads are left out unless `archived` is set (Archivados view). Capped at USER_EXPORT_MAX_ROWS.
  */
-export async function loadUserExportTable(request: Request, userId: string, filters: UserExportFilters): Promise<ExportTable> {
-  const conditions = [`batch.user = ${quote(userId)}`];
+export async function loadUserExportTable(request: Request, scope: BusinessScope, filters: UserExportFilters): Promise<ExportTable> {
+  return withScope(scope, (scopeFilters) => loadScopedExportTable(request, scopeFilters.lead, filters));
+}
+
+async function loadScopedExportTable(request: Request, ownLead: string, filters: UserExportFilters): Promise<ExportTable> {
+  const conditions = [ownLead];
   // PocketBase stores the not-contacted state as "".
   if (filters.status) conditions.push(`contact_status = ${quote(filters.status === "not_contacted" ? "" : filters.status)}`);
   const term = filters.query?.trim().slice(0, 120);
@@ -80,23 +85,23 @@ export async function loadUserExportTable(request: Request, userId: string, filt
 const EXPORT_STATUSES: readonly string[] = ["not_contacted", ...CONTACT_STATUSES];
 
 /**
- * Resolves the export of a request for both routes: `?batchId=` exports one owned batch; without it,
- * all the user's leads filtered by `?status=` and `?q=`. `baseName` is the file name without extension.
+ * Resolves the export of a request for both routes: `?batchId=` exports one batch of the active business; without it,
+ * all the business's leads filtered by `?status=` and `?q=`. `baseName` is the file name without extension.
  */
 export async function resolveExport(
   request: Request,
-  userId: string,
+  scope: BusinessScope,
 ): Promise<{ table: ExportTable; baseName: string } | { error: "invalidBatch" | "invalidStatus" | "notFound" }> {
   const params = new URL(request.url).searchParams;
   const batchId = params.get("batchId");
   if (batchId !== null) {
     if (!/^[a-zA-Z0-9]{15}$/.test(batchId)) return { error: "invalidBatch" };
-    const table = await loadExportTable(request, userId, batchId);
+    const table = await loadExportTable(request, scope, batchId);
     return table ? { table, baseName: `leadta-${batchId}` } : { error: "notFound" };
   }
   const status = params.get("status");
   if (status && !EXPORT_STATUSES.includes(status)) return { error: "invalidStatus" };
-  const table = await loadUserExportTable(request, userId, {
+  const table = await loadUserExportTable(request, scope, {
     status: (status || undefined) as LeadContactStatus | undefined,
     query: params.get("q") ?? undefined,
     archived: params.get("archived") === "1",

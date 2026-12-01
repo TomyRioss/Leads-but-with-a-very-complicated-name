@@ -1,6 +1,8 @@
 import type { AppUser } from "@/lib/server/auth";
 import { apiResultFrom, type ApiResult } from "@/lib/server/api-result";
-import { activeServiceOffering } from "@/lib/server/workspace/active";
+import { activeServiceOffering, resolveBusinessScope } from "@/lib/server/workspace/active";
+import { withScope } from "@/lib/server/business-scope";
+import type { BusinessScope } from "@/lib/business-scope";
 import { CreditOperationBusyError, CREDITS_PER_PAIN_ANALYSIS, InsufficientCreditsError, reserveCreditAmount } from "@/lib/server/credits";
 import { featurePricing } from "@/lib/server/campaigns";
 import { freeLimit, reserveFreeUsage, type FreeUsageReservation } from "@/lib/server/usage-limits";
@@ -639,7 +641,7 @@ async function forEachLimit<T>(items: T[], limit: number, task: (item: T) => Pro
 }
 
 /** POST /api/analysis after auth: pain-point analysis or enrichment of a batch (or one row), with free caps and credits. */
-export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBody: unknown, opts: { locale: Locale; onProgress?: (event: { leadId: string; leadName: string; state: "started" | "finished"; completed: number; total: number }) => void }): Promise<ApiResult> {
+export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBody: unknown, opts: { locale: Locale; /** Negocio activo ya verificado; si falta se resuelve acá (nunca se analiza un lote de otro negocio). */ scope?: BusinessScope; onProgress?: (event: { leadId: string; leadName: string; state: "started" | "finished"; completed: number; total: number }) => void }): Promise<ApiResult> {
   const locale = opts.locale;
   const t = getTranslator(locale, "Errors");
 
@@ -677,10 +679,10 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
   const completedEnrichments = new Set<string>();
   const completedCount = () => action === "pain_points" ? completedPainAnalyses.size : completedEnrichments.size;
   try {
-    const batchFilter = encodeURIComponent(`id = "${batchId}" && user = "${user.id}"`);
-    const ownedBatch = await pocketBaseFetch<{ items: { id: string }[] }>(
-      `/api/collections/lead_batches/records?perPage=1&filter=${batchFilter}`,
-    );
+    const scope = opts.scope ?? await resolveBusinessScope(user.id);
+    const ownedBatch = await withScope(scope, (filters) => pocketBaseFetch<{ items: { id: string }[] }>(
+      `/api/collections/lead_batches/records?perPage=1&skipTotal=1&fields=id&filter=${encodeURIComponent(`id = "${batchId}" && ${filters.batch}`)}`,
+    ));
     if (!ownedBatch.items.length) return { status: 404, body: { error: t("batchNotFound") } };
 
     const leadFilter = encodeURIComponent(`batch = "${batchId}"`);

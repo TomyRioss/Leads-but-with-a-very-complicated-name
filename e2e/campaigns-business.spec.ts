@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// /campanas?business=<id>: resumen del negocio (competidores + rubros que mejor van) y estado vacío con "Generar campañas".
+// /campanas (negocio activo): resumen del negocio (competidores + rubros que mejor van) y estado vacío con "Generar campañas".
 // Sesión y API simuladas en el navegador: ningún request toca PocketBase ni la IA (e2e corre contra producción).
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
@@ -37,10 +37,12 @@ const loruppaCampaigns = [campaign("c1", "b1", "Ferreterías", 71), campaign("c2
 const generatedCampaigns = [campaign("g1", "b2", "Gimnasios", 64), campaign("g2", "b2", "Clínicas", 88)];
 
 type Reply = { status: number; json: unknown };
-type Overrides = { businesses?: unknown[]; campaigns?: ReturnType<typeof campaign>[]; generate?: Reply };
+type Overrides = { businesses?: unknown[]; campaigns?: ReturnType<typeof campaign>[]; generate?: Reply; active?: string };
 
 async function mockWorkspace(page: Page, overrides: Overrides = {}) {
   const calls: { method: string; path: string; body: unknown }[] = [];
+  // Negocio activo del servidor simulado: PATCH /api/businesses/active lo cambia y las campañas salen siempre del activo.
+  let active = overrides.active ?? "b1";
   const list = [...(overrides.campaigns ?? loruppaCampaigns)];
   await page.addInitScript((email) => localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"), user.email);
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
@@ -52,15 +54,18 @@ async function mockWorkspace(page: Page, overrides: Overrides = {}) {
     const body = request.postDataJSON?.() ?? null;
     calls.push({ method, path: url.pathname + url.search, body });
     const path = url.pathname;
-    if (path === "/api/businesses") return route.fulfill({ json: { businesses: overrides.businesses ?? [loruppa, pymeRocket] } });
+    if (path === "/api/businesses") return route.fulfill({ json: { businesses: overrides.businesses ?? [loruppa, pymeRocket], activeId: active } });
+    if (path === "/api/businesses/active" && method === "PATCH") {
+      active = (body as { businessId: string }).businessId;
+      return route.fulfill({ json: { activeId: active } });
+    }
     if (path === "/api/sales-campaigns/generate" && method === "POST") {
       const reply = overrides.generate ?? { status: 200, json: { campaigns: generatedCampaigns, generated: true } };
       if (reply.status === 200) list.push(...((reply.json as { campaigns: ReturnType<typeof campaign>[] }).campaigns));
       return route.fulfill({ status: reply.status, json: reply.json });
     }
     if (path === "/api/sales-campaigns") {
-      const filter = url.searchParams.get("business");
-      return route.fulfill({ json: { campaigns: filter ? list.filter((item) => item.businessId === filter) : list } });
+      return route.fulfill({ json: { businessId: active, campaigns: list.filter((item) => item.businessId === active) } });
     }
     if (/^\/api\/sales-campaigns\/[^/]+\/leads$/.test(path)) return route.fulfill({ json: { leads: [] } });
     if (path === "/api/proposals") return route.fulfill({ json: { proposals: [] } });
@@ -101,13 +106,13 @@ async function expectLoruppaSummary(page: Page) {
 
 test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: competidores Locales/Internacionales y rubros ordenados por encaje", async ({ page }) => {
   await mockWorkspace(page);
-  await page.goto("/campanas?business=b1");
+  await page.goto("/campanas");
   await expectLoruppaSummary(page);
 });
 
 test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: competidores sin scope se muestran en una lista plana", async ({ page }) => {
   await mockWorkspace(page, { businesses: [{ ...loruppa, competitors: legacyCompetitors }, pymeRocket] });
-  await page.goto("/campanas?business=b1");
+  await page.goto("/campanas");
   const summary = page.getByRole("region", { name: "Resumen de Loruppa" });
   await expect(summary.getByRole("heading", { name: "Competidores", exact: true })).toBeVisible();
   await expect(summary.getByText("2 competidores", { exact: true })).toBeVisible();
@@ -118,8 +123,8 @@ test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: competidores sin scope se muestran en un
 });
 
 test("GENERAR CAMPAÑAS DE UN NEGOCIO: estado vacío, POST con el negocio y luego tarjetas y rubros", async ({ page }) => {
-  const calls = await mockWorkspace(page);
-  await page.goto("/campanas?business=b2");
+  const calls = await mockWorkspace(page, { active: "b2" });
+  await page.goto("/campanas");
   await expect(page.getByRole("heading", { name: "PymeRocket todavía no tiene campañas" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Analizar en Explorar" })).toHaveAttribute("href", /\/explorar$/);
   const summary = page.getByRole("region", { name: "Resumen de PymeRocket" });
@@ -139,30 +144,46 @@ test("GENERAR CAMPAÑAS DE UN NEGOCIO: estado vacío, POST con el negocio y lueg
 });
 
 test("GENERAR CAMPAÑAS DE UN NEGOCIO: si falla muestra el error y deja reintentar", async ({ page }) => {
-  await mockWorkspace(page, { generate: { status: 502, json: { error: "generate_failed" } } });
-  await page.goto("/campanas?business=b2");
+  await mockWorkspace(page, { active: "b2", generate: { status: 502, json: { error: "generate_failed" } } });
+  await page.goto("/campanas");
   const button = page.getByRole("button", { name: "Generar campañas" });
   await button.click();
   await expect(page.getByText("No pudimos generar las campañas. Probá de nuevo.")).toBeVisible();
   await expect(button).toBeEnabled();
 });
 
-test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: negocio desconocido muestra no encontrado", async ({ page }) => {
-  await mockWorkspace(page);
-  await page.goto("/campanas?business=zz-desconocido");
-  await expect(page.getByRole("heading", { name: "No encontramos este negocio" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ver mis negocios" })).toHaveAttribute("href", /\/negocios$/);
+test("CAMBIAR NEGOCIO ACTIVO: Mis campañas recarga con las campañas del negocio elegido y sin 'Quitar filtro'", async ({ page }) => {
+  const calls = await mockWorkspace(page, { campaigns: [...loruppaCampaigns, campaign("p1", "b2", "Gimnasios", 64)] });
+  await page.goto("/campanas");
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Gimnasios/ })).toHaveCount(0);
+  await expect(page.getByText("Negocio: Loruppa")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Quitar filtro" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Quitar filtro" })).toHaveCount(0);
+  // Nunca se pide con ?business=: el servidor usa el negocio activo.
+  expect(calls.some((call) => call.path.startsWith("/api/sales-campaigns?business="))).toBe(false);
+
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
+  await nav.getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "PymeRocket" }).click();
+  await expect(page.getByRole("button", { name: /Gimnasios/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toHaveCount(0);
+  await expect(page.getByText("Negocio: PymeRocket")).toBeVisible();
+  expect(calls.filter((call) => call.method === "PATCH" && call.path === "/api/businesses/active")).toHaveLength(1);
 });
 
 for (const width of [390, 1440]) {
   test(`RESUMEN DEL NEGOCIO EN CAMPAÑAS: sin scroll horizontal a ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await mockWorkspace(page);
-    await page.goto("/campanas?business=b1");
+    await page.goto("/campanas");
     await expectLoruppaSummary(page);
     await expectNoHorizontalOverflow(page);
 
-    await page.goto("/campanas?business=b2");
+    // El selector del sidebar no se ve a 390px: se activa el otro negocio en el servidor simulado y se recarga.
+    await page.evaluate(() => fetch("/api/businesses/active", { method: "PATCH", body: JSON.stringify({ businessId: "b2" }) }));
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto("/campanas");
     await expect(page.getByRole("heading", { name: "PymeRocket todavía no tiene campañas" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Generar campañas" })).toBeVisible();
     await expectNoHorizontalOverflow(page);

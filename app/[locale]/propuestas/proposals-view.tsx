@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { useFormatter, useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -34,7 +35,8 @@ export function ProposalsView() {
   const router = useRouter();
   const params = useSearchParams();
   const campaignId = params.get("campaign") ?? "";
-  const businessId = params.get("business") ?? "";
+  // Las propuestas son las del negocio activo (el servidor resuelve cuál); no hay filtro por negocio en la URL.
+  const businessId = useActiveBusinessId();
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [feed, setFeed] = useState<ProposalFeedItem[] | null>(null);
   const [campaignName, setCampaignName] = useState("");
@@ -53,14 +55,40 @@ export function ProposalsView() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
 
+  // Cambiar de negocio descarta feed, borradores, búsqueda y avisos del anterior; ?campaign= (de otro negocio) se cierra abajo.
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setProposals(null);
+    setFeed(null);
+    setCampaignName("");
+    setError("");
+    setActiveKey("");
+    setMobileView("list");
+    setQuery("");
+    setSearchQ("");
+    setTotalItems(null);
+    setNextCursor(null);
+    setLoadingMore(false);
+    setDrafts({});
+    setBusy("");
+    setNotice(null);
+  }
+  const previousBusiness = useRef(businessId);
+  useEffect(() => {
+    const previous = previousBusiness.current;
+    previousBusiness.current = businessId;
+    // "" -> id es el negocio que termina de resolverse al cargar: no cierra un ?campaign= abierto por enlace.
+    if (previous && previous !== businessId && params.get("campaign")) router.replace("/propuestas");
+  }, [businessId, params, router]);
+
   const feedUrl = useCallback((cursor?: string) => {
     const search = new URLSearchParams();
     if (campaignId) search.set("campaign", campaignId);
-    if (businessId) search.set("business", businessId);
     if (searchQ) search.set("q", searchQ);
     if (cursor) search.set("cursor", cursor);
     return `/api/proposals${search.size ? `?${search}` : ""}`;
-  }, [businessId, campaignId, searchQ]);
+  }, [campaignId, searchQ]);
 
   // Primera página (al entrar, al cambiar el filtro o la búsqueda). Las respuestas viejas se descartan.
   const load = useCallback(async () => {
@@ -75,7 +103,7 @@ export function ProposalsView() {
       requestJson<Partial<ProposalFeedPage>>(feedUrl()),
       campaignId ? requestJson<{ campaigns: SalesCampaign[] }>("/api/sales-campaigns") : Promise.resolve(null),
     ]);
-    if (request !== requestRef.current) return;
+    if (request !== requestRef.current || (result.ok && !isForActiveBusiness(businessId, result.data.businessId))) return;
     if (campaigns?.ok) setCampaignName(campaigns.data.campaigns?.find((item) => item.id === campaignId)?.name ?? "");
     if (!result.ok) {
       if (result.status === 401) return router.replace("/");
@@ -88,7 +116,7 @@ export function ProposalsView() {
     setTotalItems(typeof result.data.totalItems === "number" ? result.data.totalItems : null);
     setNextCursor(result.data.nextCursor ?? null);
     setActiveKey((current) => (items.some((item) => item.key === current) ? current : items[0]?.key ?? ""));
-  }, [campaignId, errorMessage, feedUrl, router, t]);
+  }, [businessId, campaignId, errorMessage, feedUrl, router, t]);
 
   // Página siguiente: se suma al final (sin repetir ítems ni propuestas).
   async function loadMore() {
@@ -96,7 +124,7 @@ export function ProposalsView() {
     const request = requestRef.current;
     setLoadingMore(true);
     const result = await requestJson<Partial<ProposalFeedPage>>(feedUrl(nextCursor));
-    if (request !== requestRef.current) return;
+    if (request !== requestRef.current || (result.ok && !isForActiveBusiness(businessId, result.data.businessId))) return;
     setLoadingMore(false);
     if (!result.ok) {
       if (result.status === 401) return router.replace("/");
@@ -223,7 +251,7 @@ export function ProposalsView() {
     return Number.isNaN(date.getTime()) ? value : format.dateTime(date, { dateStyle: "medium", timeStyle: "short" });
   }
 
-  const filtered = Boolean(campaignId || businessId);
+  const filtered = Boolean(campaignId);
   const activeNotice = notice && active && notice.id === active.id ? notice : null;
   // Con búsqueda activa la lista sigue visible aunque no haya resultados (muestra "sin coincidencias").
   const hasItems = Boolean(items?.length) || Boolean(items && searchQ);

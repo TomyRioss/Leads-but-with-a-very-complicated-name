@@ -33,11 +33,11 @@ async function mockWorkspace(page: Page, overrides: Overrides = {}) {
     const method = request.method();
     calls.push({ method, path: url.pathname + url.search, body: request.postDataJSON?.() ?? null });
     const path = url.pathname;
-    if (path === "/api/businesses") return route.fulfill({ json: { businesses: overrides.businesses ?? [business] } });
+    if (path === "/api/businesses") return route.fulfill({ json: { businesses: overrides.businesses ?? [business], activeId: "b1" } });
     if (path === "/api/sales-campaigns") {
       const list = (overrides.campaigns ?? campaigns) as typeof campaigns;
       const filter = url.searchParams.get("business");
-      return route.fulfill({ json: { campaigns: filter ? list.filter((item) => item.businessId === filter) : list } });
+      return route.fulfill({ json: { businessId: "b1", campaigns: filter ? list.filter((item) => item.businessId === filter) : list } });
     }
     const leadsMatch = /^\/api\/sales-campaigns\/([^/]+)\/leads$/.exec(path);
     if (leadsMatch) return route.fulfill({ json: { leads: leadsMatch[1] === "c1" ? [lead("l1", "Café Uno"), lead("l2", "Café Dos")] : [] } });
@@ -93,7 +93,7 @@ test("EXPLORAR NEGOCIO DESDE LA APP: estado vacío de Mis negocios arranca la ex
 });
 
 test("EXPLORAR NEGOCIO DESDE LA APP: Mis campañas muestra el input; sin cupo, error sin límite", async ({ page }) => {
-  await mockWorkspace(page, { campaigns: [], proposals: [] });
+  await mockWorkspace(page, { businesses: [], campaigns: [], proposals: [] });
   await mockExploreStart(page, { status: 429, json: { error: "account_quota" } });
   await page.goto("/campanas");
   const main = page.getByRole("main");
@@ -117,13 +117,13 @@ test("EXPLORAR NEGOCIO DESDE LA APP: el botón Nuevo negocio de Mis negocios abr
   await expect(page.locator("#explore-business").getByRole("textbox")).toBeVisible();
 });
 
-test("VER CAMPAÑAS DE UN NEGOCIO: el botón filtra por negocio", async ({ page }) => {
+test("VER CAMPAÑAS DE UN NEGOCIO: el botón del negocio activo lleva a /campanas sin filtro por URL", async ({ page }) => {
   const calls = await mockWorkspace(page);
   await page.goto("/negocios");
   await page.getByRole("link", { name: "Ver campañas" }).click();
-  await expect(page).toHaveURL(/\/campanas\?business=b1$/);
+  await expect(page).toHaveURL(/\/campanas$/);
   await expect(page.getByText("Negocio: Loruppa")).toBeVisible();
-  expect(calls.some((call) => call.path === "/api/sales-campaigns?business=b1")).toBe(true);
+  expect(calls.some((call) => call.path.includes("business="))).toBe(false);
 });
 
 test("VER MIS CAMPAÑAS: tarjetas con afinidad y cantidad de leads", async ({ page }) => {

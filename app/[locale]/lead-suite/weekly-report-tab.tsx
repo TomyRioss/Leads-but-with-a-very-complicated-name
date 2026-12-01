@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { CalendarClock, CircleAlert, Sparkles, Trophy } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { countdownParts, WEEKLY_RANKS } from "@/lib/lead-suite-weekly-rank";
 import type { WeeklyView } from "@/lib/server/lead-suite-weekly-view";
 
@@ -175,6 +176,13 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
   const [state, setState] = useState<State>({ status: "loading" });
   const [retryKey, setRetryKey] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  // El reporte es del negocio activo: al cambiar de negocio se descarta el anterior y se vuelve a cargar.
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setState({ status: "loading" });
+  }
 
   useEffect(() => {
     if (!active) return;
@@ -182,8 +190,8 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
     (async () => {
       try {
         const response = await fetch("/api/lead-suite/report", { cache: "no-store" });
-        const body = await response.json().catch(() => null) as (WeeklyView & { error?: string }) | null;
-        if (cancelled) return;
+        const body = await response.json().catch(() => null) as (WeeklyView & { error?: string; businessId?: string }) | null;
+        if (cancelled || !isForActiveBusiness(businessId, body?.businessId)) return;
         if (!response.ok || !body?.prediction) setState({ status: "error", message: body?.error || t("error"), unauthorized: response.status === 401 });
         else {
           setNow(Date.now());
@@ -194,7 +202,7 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
       }
     })();
     return () => { cancelled = true; };
-  }, [active, reloadKey, retryKey, t]);
+  }, [active, reloadKey, retryKey, businessId, t]);
 
   // Cuenta regresiva en el cliente: solo se re-renderiza, no vuelve a pedir datos.
   const ready = state.status === "ready";

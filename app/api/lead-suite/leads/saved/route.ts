@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { setBatchLeadsSaved, setLeadSaved, setLeadsSaved } from "@/lib/server/lead-suite";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { errorTranslator } from "@/lib/server/locale";
 
 /** Saves/unsaves a lead for the Leadtita sidebar ("Leads guardados"). Body: { leadId, saved }. */
@@ -29,18 +30,21 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Lotes y leads solo del negocio activo: el resto responde 404 / se ignora.
+    const scope = await resolveBusinessScope(session.user.id);
+    const { businessId } = scope;
     if (typeof body.batchId === "string") {
-      const savedIds = await setBatchLeadsSaved(session.user.id, body.batchId, body.saved);
+      const savedIds = await setBatchLeadsSaved(scope, body.batchId, body.saved);
       if (!savedIds) return NextResponse.json({ error: t("generic") }, { status: 404 });
-      return withRefreshedSession(NextResponse.json({ saved: body.saved, savedIds }), session.token);
+      return withRefreshedSession(NextResponse.json({ businessId, saved: body.saved, savedIds }), session.token);
     }
     if (Array.isArray(body.leadIds)) {
-      const savedIds = await setLeadsSaved(session.user.id, body.leadIds as string[], body.saved);
-      return withRefreshedSession(NextResponse.json({ saved: body.saved, savedIds }), session.token);
+      const savedIds = await setLeadsSaved(scope, body.leadIds as string[], body.saved);
+      return withRefreshedSession(NextResponse.json({ businessId, saved: body.saved, savedIds }), session.token);
     }
     const leadId = body.leadId as string;
-    if (!(await setLeadSaved(session.user.id, leadId, body.saved))) return NextResponse.json({ error: t("generic") }, { status: 404 });
-    return withRefreshedSession(NextResponse.json({ saved: body.saved, savedIds: [leadId] }), session.token);
+    if (!(await setLeadSaved(scope, leadId, body.saved))) return NextResponse.json({ error: t("generic") }, { status: 404 });
+    return withRefreshedSession(NextResponse.json({ businessId, saved: body.saved, savedIds: [leadId] }), session.token);
   } catch (error) {
     console.error("Lead save failed:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: t("generic") }, { status: 502 });

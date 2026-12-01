@@ -5,6 +5,7 @@ import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode, Re
 import { useLocale, useTranslations } from "next-intl";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { BrandMark } from "@/app/brand-logo";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, BrainCircuit, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarPlus, ChartNoAxesCombined, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, ClipboardPlus, Coins, ContactRound, Copy, Download, FilePlus2, FileSearch, FileText, FileUp, Filter, FolderOpen, FolderSearch, Globe, History, Image as ImageIcon, Layers3, ListChecks, ListFilter, ListPlus, LoaderCircle, Mail, MailPlus, Mails, MessagesSquare, Maximize2, MessageCircle, MessageSquarePlus, MessageSquareText, PackagePlus, PencilLine, Plus, RotateCcw, ScanSearch, Search, Send, Sheet, Sparkles, Square, SquarePen, Star, StickyNote, Tag, Trash2, Upload, UserPen, UserPlus, UserRoundPen, UserRoundPlus, UserRoundX, UserSearch, X, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ContactChannel, ContactStatus } from "@/lib/lead-suite";
@@ -333,7 +334,7 @@ const batchHref = (_kind: PendingKind, batchId: string) => `/lead-suite?tab=lead
 /** WhatsAppContact expects an international number; a wa.me link carries the digits. */
 const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.phone || (lead.whatsapp.match(/(\d{8,15})/)?.[1] ? `+${lead.whatsapp.match(/(\d{8,15})/)![1]}` : "");
 const RESULT_KINDS: PendingKind[] = ["search_businesses", "search_people", "import_leads", "topup_batch"];
-type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; eventLink?: string; meetLink?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number };
+type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; eventLink?: string; meetLink?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
 const SPEND_KINDS: PendingKind[] = ["search_businesses", "search_people", "analyze_pains", "topup_batch"];
 /** Lead fields update_lead can change (the card shows one chip per changed field). */
 const LEAD_EDIT_FIELDS = ["name", "phone", "email", "website", "category", "address"] as const;
@@ -501,6 +502,15 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const [mentionLeads, setMentionLeads] = useState<MentionLead[]>([]);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionLoading, setMentionLoading] = useState(false);
+  // Los @leads son del negocio activo: al cambiar de negocio se cierra la mención abierta y se descartan sus resultados.
+  const businessId = useActiveBusinessId();
+  const [mentionBusiness, setMentionBusiness] = useState(businessId);
+  if (mentionBusiness !== businessId) {
+    setMentionBusiness(businessId);
+    setMention(null);
+    setMentionLeads([]);
+    setMentionLoading(false);
+  }
   const [sending, setSending] = useState(false);
   const [messageModels, setMessageModels] = useState<Record<string, string>>({});
   const [messageModelBusy, setMessageModelBusy] = useState<Record<string, boolean>>({});
@@ -643,8 +653,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch(`/api/lead-suite/leads?mention=1&q=${encodeURIComponent(query)}`, { cache: "no-store" });
-        const data = response.ok ? await response.json() as { items?: MentionLead[] } : null;
-        if (mentionRequest.current !== requestId) return;
+        const data = response.ok ? await response.json() as { items?: MentionLead[]; businessId?: string } : null;
+        if (mentionRequest.current !== requestId || !isForActiveBusiness(businessId, data?.businessId)) return;
         const items = data?.items ?? [];
         setMentionLeads(items);
         if (!items.length && query.includes(" ")) mentionDeadEnd.current = query;
@@ -655,7 +665,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       }
     }, query ? 140 : 0);
     return () => window.clearTimeout(timer);
-  }, [mention]);
+  }, [mention, businessId]);
 
   /** `spans`: mentions already shifted for `value` (state may not have caught up yet). */
   const draftMentionsRef = useRef(draftMentions);
@@ -1421,6 +1431,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       }), resultCard);
       // Places the user already had from earlier batches: left out and not charged.
       if (summary.skippedOwned) appendAssistant(t("result.skippedOwned", { count: summary.skippedOwned }));
+      if (summary.alreadyRegisteredNote) appendAssistant(summary.alreadyRegisteredNote);
       if (kind === "send_email_batch" && summary.limitReached) appendAssistant(t("gmailDailyLimitReached"));
       onActivity?.();
       focusComposer();

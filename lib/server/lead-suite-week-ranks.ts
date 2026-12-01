@@ -14,7 +14,10 @@ const weekValue = (weekStart: string) => toPbDate(new Date(`${weekStart.slice(0,
 /** Falta la colección o el campo (migración sin aplicar): se trata como "sin datos" en vez de romper el cron o el tab. */
 const isMissingSchema = (error: unknown) => error instanceof PocketBaseRequestError && (error.status === 404 || error.status === 400);
 
-/** Cuenta los reportes de la semana por rango (7 conteos en paralelo) y guarda el agregado. Idempotente. */
+/**
+ * Cuenta los reportes de la semana por rango (7 conteos en paralelo) y guarda el agregado. Idempotente.
+ * Cada fila de lead_suite_reports es un (usuario, negocio, semana): un usuario con dos negocios aporta dos entradas, una por negocio.
+ */
 export async function saveWeekDistribution(weekStart: string): Promise<number[] | null> {
   const week = weekValue(weekStart);
   try {
@@ -48,5 +51,23 @@ export async function getWeekDistribution(weekStart: string): Promise<number[] |
   } catch (error) {
     if (!isMissingSchema(error)) throw error;
     return null;
+  }
+}
+
+/**
+ * Otras entradas del MISMO usuario (sus demás negocios) con el mismo rango esa semana: no son "otros usuarios",
+ * así que `sameRank` las descuenta además de la propia. 0 si la migración de negocios no está aplicada.
+ */
+export async function countOwnOtherEntries(userId: string, businessId: string, weekStart: string, rankIndex: number): Promise<number> {
+  try {
+    const page = await pocketBaseFetch<Page<{ id: string }>>(listPath("lead_suite_reports", {
+      filter: `user = ${quote(userId)} && week_start = ${quote(weekValue(weekStart))} && week_rank = ${rankIndex + 1} && business != ${quote(businessId)}`,
+      perPage: "1",
+      fields: "id",
+    }));
+    return page.totalItems ?? 0;
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    return 0;
   }
 }

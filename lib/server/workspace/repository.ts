@@ -2,6 +2,7 @@ import "server-only";
 import type { Lead } from "@/lib/types";
 import type { Business, Proposal, SalesCampaign } from "@/lib/workspace/types";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { withScope } from "@/lib/server/business-scope";
 import {
   campaignBatchIds,
   isRecordId,
@@ -37,20 +38,32 @@ async function findOwn<T>(collection: string, userId: string, id: string): Promi
 
 // ---------- Negocios ----------
 
+// Borrado lógico: un negocio con active = false sigue en la base pero el usuario ya no lo ve. Se filtra en memoria (sin filtro PocketBase)
+// para no romper si la migración 1796300000 todavía no se aplicó (campo ausente = activo).
+const isLive = (row: BusinessRow) => row.active !== false;
+
 export async function listBusinesses(userId: string): Promise<Business[]> {
   const list = await pocketBaseFetch<List<BusinessRow>>(listPath("businesses", { filter: own(userId), sort: "-created", perPage: String(WORKSPACE_LIMITS.businesses) }));
-  return list.items.map(toBusiness);
+  return list.items.filter(isLive).map(toBusiness);
 }
 
+/** Negocio propio y no borrado; null si no existe, es de otro o está inactivo. */
 export async function getBusiness(userId: string, id: string): Promise<Business | null> {
   const row = await findOwn<BusinessRow>("businesses", userId, id);
-  return row ? toBusiness(row) : null;
+  return row && isLive(row) ? toBusiness(row) : null;
+}
+
+/** Borrado lógico de un negocio propio: active = false, nada se elimina. false si no es del usuario. */
+export async function deactivateBusiness(userId: string, id: string): Promise<boolean> {
+  if (!(await findOwn<{ id: string }>("businesses", userId, id))) return false;
+  await pocketBaseFetch(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ active: false }) });
+  return true;
 }
 
 /** Crea el negocio de una corrida; si ya existe (índice único landing_run) devuelve el existente. */
 export async function createBusinessForRun(record: { user: string; landing_run: string } & Record<string, unknown>): Promise<string> {
   try {
-    return (await pocketBaseFetch<{ id: string }>(records("businesses"), { method: "POST", body: JSON.stringify(record) })).id;
+    return (await pocketBaseFetch<{ id: string }>(records("businesses"), { method: "POST", body: JSON.stringify({ ...record, active: true }) })).id;
   } catch (error) {
     if (!(error instanceof PocketBaseRequestError) || error.status !== 400) throw error;
     const existing = await findBusinessIdForRun(record.user, record.landing_run);
@@ -67,15 +80,17 @@ export async function findBusinessIdForRun(userId: string, runId: string): Promi
 
 /** Crea un negocio del usuario (onboarding). `user` siempre sale de la sesión, nunca de `fields`. */
 export async function createBusiness(userId: string, fields: Record<string, unknown>): Promise<Business> {
-  const row = await pocketBaseFetch<BusinessRow>(records("businesses"), { method: "POST", body: JSON.stringify({ ...fields, user: userId }) });
+  const row = await pocketBaseFetch<BusinessRow>(records("businesses"), { method: "POST", body: JSON.stringify({ ...fields, user: userId, active: true }) });
   return toBusiness(row);
 }
 
 /** PATCH de un negocio solo si es del usuario; null si no existe o es de otro. */
 export async function updateBusiness(userId: string, id: string, patch: Record<string, unknown>): Promise<Business | null> {
-  if (!(await findOwn<{ id: string }>("businesses", userId, id))) return null;
+  const current = await findOwn<BusinessRow>("businesses", userId, id);
+  if (!current || !isLive(current)) return null;
   const data = { ...patch };
   delete data.user; // el dueño no cambia nunca
+  delete data.active; // solo deactivateBusiness lo cambia
   const row = await pocketBaseFetch<BusinessRow>(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify(data) });
   return toBusiness(row);
 }
@@ -100,9 +115,9 @@ const PROPOSAL_MAX_PAGES = 10;
  * Propuestas por campaña del usuario, contadas en memoria (solo el campo campaign, sin N+1): la página 1 trae totalItems
  * y las demás (hasta PROPOSAL_MAX_PAGES) van en paralelo. Más de 5000 propuestas: complete = false (conteo desconocido).
  */
-async function proposalCounts(userId: string, businessId?: string): Promise<ProposalCounts> {
+async function proposalCounts(userId: string, businessId: string): Promise<ProposalCounts> {
   const page = (n: number) => pocketBaseFetch<List<{ campaign?: string }> & { totalItems?: number }>(listPath("proposals", {
-    filter: own(userId, businessId ? `business = ${quote(businessId)}` : ""), sort: "-created,id", fields: "campaign", perPage: String(PROPOSAL_PAGE), page: String(n), ...(n === 1 ? { skipTotal: "0" } : {}),
+    filter: own(userId, `business = ${quote(businessId)}`), sort: "-created,id", fields: "campaign", perPage: String(PROPOSAL_PAGE), page: String(n), ...(n === 1 ? { skipTotal: "0" } : {}),
   }));
   const first = await page(1);
   // Sin totalItems válido (-1 con skipTotal): se asume completo solo si la página 1 no se llenó.
@@ -116,8 +131,10 @@ async function proposalCounts(userId: string, businessId?: string): Promise<Prop
   return { counts, complete: rows.length >= total };
 }
 
-export async function listCampaigns(userId: string, businessId?: string): Promise<SalesCampaign[]> {
-  const filter = own(userId, businessId ? `business = ${quote(businessId)}` : "");
+/** Campañas de UN negocio del usuario (el activo o uno validado por el endpoint); nunca todas las de la cuenta. */
+export async function listCampaigns(userId: string, businessId: string): Promise<SalesCampaign[]> {
+  if (!isRecordId(businessId)) return [];
+  const filter = own(userId, `business = ${quote(businessId)}`);
   const proposalsPending = proposalCounts(userId, businessId);
   proposalsPending.catch(() => undefined);
   const list = await pocketBaseFetch<List<CampaignRow>>(listPath("sales_campaigns", { filter, sort: "-fit,-created", perPage: String(WORKSPACE_LIMITS.campaigns) }));
@@ -125,10 +142,10 @@ export async function listCampaigns(userId: string, businessId?: string): Promis
   return list.items.map((row) => toSalesCampaign(row, counts, proposals));
 }
 
-// Solo server-side (leads, búsqueda): sin conteo de propuestas (proposalCount null).
+// Solo server-side (leads, búsqueda): sin conteo de propuestas (proposalCount null). Null si el negocio de la campaña fue borrado (inactivo).
 export async function getCampaign(userId: string, id: string): Promise<SalesCampaign | null> {
   const row = await findOwn<CampaignRow>("sales_campaigns", userId, id);
-  if (!row) return null;
+  if (!row || !(await getBusiness(userId, row.business))) return null;
   return toSalesCampaign(row, await batchResultCounts(userId, campaignBatchIds(row)));
 }
 
@@ -153,15 +170,17 @@ export async function listCampaignLeads(userId: string, batchIds: string[]): Pro
 
 // ---------- Propuestas ----------
 
-export async function listProposals(userId: string, opts: { campaignId?: string; businessId?: string }): Promise<Proposal[]> {
-  const extra = [opts.campaignId && `campaign = ${quote(opts.campaignId)}`, opts.businessId && `business = ${quote(opts.businessId)}`].filter(Boolean).join(" && ");
+export async function listProposals(userId: string, opts: { campaignId?: string; businessId: string }): Promise<Proposal[]> {
+  if (!isRecordId(opts.businessId)) return [];
+  const extra = [opts.campaignId && `campaign = ${quote(opts.campaignId)}`, `business = ${quote(opts.businessId)}`].filter(Boolean).join(" && ");
   const list = await pocketBaseFetch<List<ProposalRow>>(listPath("proposals", { filter: own(userId, extra), sort: "-created", perPage: String(WORKSPACE_LIMITS.proposals) }));
   return list.items.map(toProposal);
 }
 
+/** Propuesta propia cuyo negocio sigue activo; null si no existe, es de otro o su negocio fue borrado. */
 export async function getProposal(userId: string, id: string): Promise<Proposal | null> {
   const row = await findOwn<ProposalRow>("proposals", userId, id);
-  return row ? toProposal(row) : null;
+  return row && (await getBusiness(userId, row.business)) ? toProposal(row) : null;
 }
 
 export async function createProposal(record: Record<string, unknown>): Promise<string> {
@@ -173,9 +192,17 @@ export async function patchProposal(id: string, data: Record<string, unknown>): 
   return toProposal(await pocketBaseFetch<ProposalRow>(recordPath("proposals", id), { method: "PATCH", body: JSON.stringify(data) }));
 }
 
-/** Email del lead (si es del usuario), para propuestas Gmail sin destinatario. */
-export async function getLeadEmail(userId: string, leadId: string): Promise<string> {
+/** Email del lead (si es del usuario y, con businessId, de ese negocio), para propuestas Gmail sin destinatario. */
+export async function getLeadEmail(userId: string, leadId: string, businessId?: string): Promise<string> {
   if (!isRecordId(leadId)) return "";
-  const list = await pocketBaseFetch<List<{ email?: string }>>(listPath("leads", { filter: `id = ${quote(leadId)} && batch.user = ${quote(userId)}`, fields: "email", perPage: "1" }));
+  const owner = businessId ? { userId, businessId } : userId;
+  const list = await withScope(owner, (filters) => pocketBaseFetch<List<{ email?: string }>>(listPath("leads", { filter: `id = ${quote(leadId)} && ${filters.lead}`, fields: "email", perPage: "1" })));
   return list.items[0]?.email?.trim() ?? "";
+}
+
+/** El lead es del usuario y pertenece al negocio (lote del negocio). Un lead de otro negocio no se manda con las credenciales de este. */
+export async function leadInBusiness(userId: string, leadId: string, businessId: string): Promise<boolean> {
+  if (!isRecordId(leadId) || !isRecordId(businessId)) return false;
+  const list = await withScope({ userId, businessId }, (filters) => pocketBaseFetch<List<{ id: string }>>(listPath("leads", { filter: `id = ${quote(leadId)} && ${filters.lead}`, fields: "id", perPage: "1" })));
+  return list.items.length > 0;
 }

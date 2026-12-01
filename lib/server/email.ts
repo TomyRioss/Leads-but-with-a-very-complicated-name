@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { renderFeedbackHtml, renderFeedbackThanksEmail, renderLeadSuiteWeeklyReportEmail, renderPasswordResetEmail, renderSubscriptionReceiptEmail, renderVerificationEmail, renderWelcomeEmail } from "@/lib/server/email-templates";
 import { renderReceiptPdf } from "@/lib/server/receipt-pdf";
-import type { WeeklyReport } from "@/lib/lead-suite";
+import type { WeeklyEmailSection } from "@/lib/server/email-templates";
 import type { Locale } from "@/lib/server/locale";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 
@@ -217,19 +217,11 @@ export async function sendSubscriptionReceiptEmail(input: { to: string; name?: s
 
 const reportSender = "Leadta <noreply@leadta.app>";
 
-export async function sendLeadSuiteWeeklyReport(input: { userId: string; to: string; name?: string; locale: Locale; report: WeeklyReport }) {
-  const { report } = input;
-  const email = renderLeadSuiteWeeklyReportEmail({
-    locale: input.locale,
-    origin: appOrigin(),
-    name: input.name,
-    weekStart: report.weekStart,
-    summary: report.summary,
-    suggestions: report.suggestions,
-    contacts: report.metrics.contactsInRange,
-    leads: report.metrics.leadsContactedInRange,
-    replyRate: report.metrics.replyRate,
-    pendingFollowUps: report.metrics.pendingFollowUps.length,
-  });
-  await sendEmail({ from: reportSender, to: input.to, ...email, idempotencyKey: `leadta-lead-suite-weekly-${input.userId}-${report.weekStart.slice(0, 10)}` });
+/**
+ * Un solo email por cuenta y semana con una sección por negocio. La Idempotency-Key de Resend (usuario + semana) hace que un reintento
+ * del cron no duplique el email aunque falle el guardado posterior de sentAt.
+ */
+export async function sendLeadSuiteWeeklyReport(input: { userId: string; to: string; name?: string; locale: Locale; weekStart: string; sections: WeeklyEmailSection[] }) {
+  const email = renderLeadSuiteWeeklyReportEmail({ locale: input.locale, origin: appOrigin(), name: input.name, weekStart: input.weekStart, sections: input.sections });
+  await sendEmail({ from: reportSender, to: input.to, ...email, idempotencyKey: `leadta-lead-suite-weekly-${input.userId}-${input.weekStart.slice(0, 10)}` });
 }

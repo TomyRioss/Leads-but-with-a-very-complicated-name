@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { FaWhatsapp } from "react-icons/fa";
+import { useActiveBusinessId } from "@/app/active-business";
 
 type Pref = { enabled: boolean; available: boolean };
 type State = { status: "loading" } | { status: "ready"; pref: Pref; saving: boolean; error: string | null };
@@ -12,6 +13,13 @@ export function AutoUpdateToggle() {
   const t = useTranslations("leadSuite.autoUpdate");
   const hintId = useId();
   const [state, setState] = useState<State>({ status: "loading" });
+  // La disponibilidad depende de la sesión de WhatsApp del negocio activo: al cambiar de negocio se vuelve a consultar.
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setState({ status: "loading" });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +35,7 @@ export function AutoUpdateToggle() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [businessId]);
 
   async function toggle(enabled: boolean) {
     if (state.status !== "ready") return;

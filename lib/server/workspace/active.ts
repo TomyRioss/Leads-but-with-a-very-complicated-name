@@ -1,4 +1,5 @@
 import "server-only";
+import type { BusinessScope } from "@/lib/business-scope";
 import type { Business } from "@/lib/workspace/types";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { createBusiness, getBusiness, listBusinesses } from "@/lib/server/workspace/repository";
@@ -20,17 +21,40 @@ export async function getActiveBusiness(userId: string): Promise<Business | null
   return id ? getBusiness(userId, id) : null;
 }
 
+/**
+ * Alcance de Lead Suite del request: usuario + negocio activo, verificado en UNA lectura (users con expand de active_business).
+ * businessId = "" si no hay activo, si se borró (inactivo) o si no es del usuario: nunca se confía en el id guardado ni en uno del cliente.
+ */
+export async function resolveBusinessScope(userId: string): Promise<BusinessScope> {
+  const params = new URLSearchParams({ fields: "active_business,expand.active_business.id,expand.active_business.user,expand.active_business.active", expand: "active_business" });
+  const record = await pocketBaseFetch<{ active_business?: unknown; expand?: { active_business?: { id?: unknown; user?: unknown; active?: unknown } } }>(
+    `/api/collections/users/records/${encodeURIComponent(userId)}?${params}`,
+  );
+  const business = record.expand?.active_business;
+  const valid = isRecordId(record.active_business) && business?.id === record.active_business && business.user === userId && business.active !== false;
+  return { userId, businessId: valid ? (record.active_business as string) : "" };
+}
+
+/**
+ * Negocio de un listado (campañas, propuestas): `override` (?business=) solo si es un negocio vivo del usuario; sin override, el activo.
+ * Devuelve { businessId } ("" = sin negocio activo: el listado va vacío) o { invalid: true } cuando el override no es válido (el endpoint responde 404).
+ */
+export async function resolveListBusiness(userId: string, override?: string | null): Promise<{ businessId: string } | { invalid: true }> {
+  if (override === undefined || override === null) return { businessId: (await resolveBusinessScope(userId)).businessId };
+  return (await getBusiness(userId, override)) ? { businessId: override } : { invalid: true };
+}
+
 /** Id del negocio activo; "" si no hay, si se borró o si no es del usuario. */
 export async function getActiveBusinessId(userId: string): Promise<string> {
   return (await getActiveBusiness(userId))?.id ?? "";
 }
 
-/** Dueño (users.id) de un negocio; "" si no existe. Los callbacks del worker solo conocen el negocio. */
+/** Dueño (users.id) de un negocio; "" si no existe o fue borrado (inactivo). Los callbacks del worker solo conocen el negocio. */
 export async function getBusinessOwnerId(businessId: string): Promise<string> {
   if (!isRecordId(businessId)) return "";
   try {
-    const record = await pocketBaseFetch<{ user?: unknown }>(`/api/collections/businesses/records/${encodeURIComponent(businessId)}?fields=user`);
-    return isRecordId(record.user) ? record.user : "";
+    const record = await pocketBaseFetch<{ user?: unknown; active?: unknown }>(`/api/collections/businesses/records/${encodeURIComponent(businessId)}?fields=user,active`);
+    return isRecordId(record.user) && record.active !== false ? record.user : "";
   } catch (error) {
     // Otros errores se propagan: el caller responde 5xx y el worker reintenta.
     if (error instanceof PocketBaseRequestError && error.status === 404) return "";

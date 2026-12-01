@@ -7,6 +7,7 @@ import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, Trendin
 import type { LucideIcon } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import type { LeadContact, LeadMatch, LeadSuiteMetrics } from "@/lib/lead-suite";
 import { CardPager, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
 import { AutoUpdateToggle } from "./auto-update-toggle";
@@ -102,6 +103,15 @@ export function LeadSuiteDashboard() {
   const tab = useSyncExternalStore(subscribeTab, readTab, serverTab);
   const [editingContact, setEditingContact] = useState<ContactFormTarget>(null);
   const [lastSaved, setLastSaved] = useState<LeadContact | null>(null);
+  // Cambiar de negocio descarta todo lo del anterior (datos, formulario abierto) y vuelve a cargar: nunca se ve el negocio viejo.
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setState({ status: "loading" });
+    setEditingContact(null);
+    setLastSaved(null);
+  }
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
   // En móvil la barra de pestañas scrollea: mantiene la activa a la vista (también al entrar con ?tab=).
@@ -117,8 +127,8 @@ export function LeadSuiteDashboard() {
     (async () => {
       try {
         const response = await fetch(`/api/lead-suite/dashboard?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`, { cache: "no-store" });
-        const body = await response.json().catch(() => null) as (DashboardData & { error?: string }) | null;
-        if (cancelled) return;
+        const body = await response.json().catch(() => null) as (DashboardData & { error?: string; businessId?: string }) | null;
+        if (cancelled || !isForActiveBusiness(businessId, body?.businessId)) return;
         if (!response.ok || !body?.metrics) setState({ status: "error", message: body?.error || t("error"), unauthorized: response.status === 401 });
         else setState({ status: "ready", data: body });
       } catch {
@@ -126,7 +136,7 @@ export function LeadSuiteDashboard() {
       }
     })();
     return () => { cancelled = true; };
-  }, [days, reloadKey, t]);
+  }, [days, reloadKey, businessId, t]);
 
   const formatDateTime = (value: string) => format.dateTime(new Date(value), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 

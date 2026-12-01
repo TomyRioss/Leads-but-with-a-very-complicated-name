@@ -8,11 +8,12 @@ import type { LucideIcon } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { DailyAnalysis, InsightMetrics } from "@/lib/server/lead-suite-insights";
 import { BrandMark } from "@/app/brand-logo";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { BestChange, WeeklyDeltas } from "./kpi-compare";
 import "./metrics.css";
 
 type InsightsResponse = { metrics: InsightMetrics; analysis: DailyAnalysis; refreshesLeft: number };
-type Result = { key: string; data: InsightsResponse; error?: undefined } | { key: string; data?: undefined; error: string };
+type Result = { key: string; business: string; data: InsightsResponse; error?: undefined } | { key: string; business: string; data?: undefined; error: string };
 
 const DAY_MS = 86_400_000;
 // Paleta AGENTS.md: lime para la serie principal, ash para las secundarias.
@@ -161,12 +162,13 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
   const [result, setResult] = useState<Result | null>(null);
   const [retry, setRetry] = useState(0);
   const [refresh, setRefresh] = useState(0);
-    const requested = useRef({ key: "", refresh: 0 });
+  const businessId = useActiveBusinessId();
+  const requested = useRef({ key: "", refresh: 0 });
 
   // Carga perezosa: solo con la pestaña visible y una vez por rango/recarga. "Actualizar análisis" pide un análisis nuevo (con límite diario en el servidor).
   useEffect(() => {
     if (!active) return;
-    const key = `${days}:${reloadKey}:${retry}:${refresh}`;
+    const key = `${businessId}:${days}:${reloadKey}:${retry}:${refresh}`;
     if (requested.current.key === key) return;
     const forceAnalysis = refresh > requested.current.refresh;
     requested.current = { key, refresh };
@@ -182,20 +184,21 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
     (async () => {
       try {
         const response = await fetch(`/api/lead-suite/insights?${params}`, { cache: "no-store", signal: controller.signal });
-        const body = await response.json().catch(() => null) as (InsightsResponse & { error?: string }) | null;
-        if (controller.signal.aborted) return;
-        setResult(response.ok && body?.metrics ? { key, data: body } : { key, error: body?.error || ts("error") });
+        const body = await response.json().catch(() => null) as (InsightsResponse & { error?: string; businessId?: string }) | null;
+        if (controller.signal.aborted || !isForActiveBusiness(businessId, body?.businessId)) return;
+        setResult(response.ok && body?.metrics ? { key, business: businessId, data: body } : { key, business: businessId, error: body?.error || ts("error") });
       } catch {
-        if (!controller.signal.aborted) setResult({ key, error: ts("error") });
+        if (!controller.signal.aborted) setResult({ key, business: businessId, error: ts("error") });
       }
     })();
     return () => {
       controller.abort();
       requested.current = { key: "", refresh: requested.current.refresh };
     };
-  }, [active, days, reloadKey, retry, refresh, locale, ts]);
+  }, [active, days, reloadKey, retry, refresh, businessId, locale, ts]);
 
-  if (!result) {
+  // Lo del negocio anterior nunca se muestra: hasta que llegue el nuevo, estado de carga.
+  if (!result || result.business !== businessId) {
     return <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{ts("loadingMetrics")}</p>;
   }
   if (!result.data) {

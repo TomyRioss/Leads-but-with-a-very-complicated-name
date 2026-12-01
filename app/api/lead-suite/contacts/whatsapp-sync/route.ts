@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { syncWhatsAppContacts } from "@/lib/server/whatsapp-contact-sync";
-import { requireUser, serverError } from "../validate";
+import { requireScope, serverError } from "../validate";
 
 export async function POST(request: Request) {
-  const auth = await requireUser(request);
+  const auth = await requireScope(request);
   if ("response" in auth) return auth.response;
   let body: { items?: unknown } | null;
   try {
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_items" }, { status: 400 });
   }
   try {
-    const result = await syncWhatsAppContacts(auth.userId, body?.items);
+    const result = await syncWhatsAppContacts(auth.userId, body?.items, auth.scope.businessId || undefined);
     return NextResponse.json(result.body, { status: result.status, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return serverError(request, "WhatsApp contact sync", error);

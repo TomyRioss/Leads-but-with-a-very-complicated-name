@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { useLocale, useTranslations } from "next-intl";
 import { AtSign, ChevronRight, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { LEAD_DRAG_TYPE, requestLeadMention, type MentionLeadOption } from "@/app/[locale]/lead-suite/lead-mention-popover";
 
 type View = "saved" | "recent" | "contacted";
@@ -54,6 +55,15 @@ export function LeadsSidebar() {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const expandedModelDialogRef = useRef<HTMLDialogElement>(null);
   const term = query.trim();
+  // Los leads son del negocio activo: al cambiar se vacía la lista del anterior (y la búsqueda) y se vuelve a pedir.
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setLeads([]);
+    setQuery("");
+    setStatus("loading");
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -64,14 +74,16 @@ export function LeadsSidebar() {
         const url = term ? `/api/lead-suite/leads?mention=1&limit=20&q=${encodeURIComponent(term)}` : `/api/lead-suite/leads?view=${view}`;
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(String(response.status));
-        setLeads(((await response.json()) as { items?: Lead[] }).items ?? []);
+        const payload = (await response.json()) as { items?: Lead[]; businessId?: string };
+        if (controller.signal.aborted || !isForActiveBusiness(businessId, payload.businessId)) return;
+        setLeads(payload.items ?? []);
         setStatus("ready");
       } catch {
         if (!controller.signal.aborted) setStatus("error");
       }
     }, term ? 200 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [open, view, term, reload]);
+  }, [open, view, term, reload, businessId]);
 
   useEffect(() => {
     if (!open || activeTab !== "messages" || modelsStatus === "ready") return;

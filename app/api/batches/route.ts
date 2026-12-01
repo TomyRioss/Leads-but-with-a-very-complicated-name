@@ -4,9 +4,10 @@ import { isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase
 import { uiError } from "@/lib/server/public-error";
 import type { LeadBatch } from "@/lib/types";
 import { errorTranslator } from "@/lib/server/locale";
+import { withScope } from "@/lib/server/business-scope";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 const defaultPerPage = 20;
-const pocketBaseString = (value: string) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
 export async function GET(request: Request) {
   const t = errorTranslator(request);
@@ -34,19 +35,20 @@ export async function GET(request: Request) {
   }
 
   try {
-    // kind: business (default; legacy batches have kind ""), person, or all. Fixed literals only; user id escaped.
+    // kind: business (default; legacy batches have kind ""), person, or all. Fixed literals only; user and business ids come from the verified scope.
     const kindFilter = kind === "all" ? "" : kind === "person" ? ` && kind = "person"` : ` && (kind = "" || kind = "business")`;
-    const filter = encodeURIComponent(`user = "${pocketBaseString(session.user.id)}"${kindFilter}`);
-    const response = await pocketBaseFetch<{
+    const scope = await resolveBusinessScope(session.user.id);
+    const response = await withScope(scope, (filters) => pocketBaseFetch<{
       items: LeadBatch[];
       page: number;
       perPage: number;
       totalItems: number;
       totalPages: number;
     }>(
-      `/api/collections/lead_batches/records?page=${page}&perPage=${perPage}&sort=-created_at&filter=${filter}`,
-    );
+      `/api/collections/lead_batches/records?page=${page}&perPage=${perPage}&sort=-created_at&filter=${encodeURIComponent(`${filters.batch}${kindFilter}`)}`,
+    ));
     return withRefreshedSession(NextResponse.json({
+      businessId: scope.businessId,
       batches: response.items,
       page: response.page,
       perPage: response.perPage,

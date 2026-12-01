@@ -5,6 +5,8 @@ import { errorTranslator } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, type ContactChannel, type ContactStatus, type LeadContact } from "@/lib/lead-suite";
 import { getLeadPainBrief, updateLeadContact } from "@/lib/server/lead-suite";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import type { BusinessScope } from "@/lib/business-scope";
 import { CalendarNotConnectedError, createCalendarEvent } from "@/lib/server/google-calendar";
 import { isValidEmail } from "@/lib/server/google-gmail";
 
@@ -58,6 +60,17 @@ export async function requireUser(request: Request): Promise<{ userId: string; r
   }
 }
 
+/** Sesión + negocio activo verificado (una lectura de users): rutas de datos de Lead Suite. */
+export async function requireScope(request: Request): Promise<{ userId: string; role: string; scope: BusinessScope } | { response: NextResponse }> {
+  const auth = await requireUser(request);
+  if ("response" in auth) return auth;
+  try {
+    return { ...auth, scope: await resolveBusinessScope(auth.userId) };
+  } catch (error) {
+    return { response: serverError(request, "business scope", error) };
+  }
+}
+
 /** Error de servidor con el patrón existente (detalle solo en dev). */
 export function serverError(request: Request, label: string, error: unknown) {
   const t = errorTranslator(request);
@@ -89,11 +102,11 @@ export function parseMeetingRequest(body: unknown): MeetingRequest | null | "inv
  * Creates the Calendar event for a contact saved as Reunión and appends its link to the contact notes (so it shows in
  * the contact history). The contact is already saved: a Calendar failure is reported, never undoes it.
  */
-export async function scheduleMeeting(userId: string, contact: LeadContact, request: MeetingRequest): Promise<{ contact: LeadContact; calendarError?: "needs_calendar" | "failed" }> {
+export async function scheduleMeeting(scope: BusinessScope, contact: LeadContact, request: MeetingRequest): Promise<{ contact: LeadContact; calendarError?: "needs_calendar" | "failed" }> {
   try {
-    const brief = await getLeadPainBrief(userId, contact.leadId);
+    const brief = await getLeadPainBrief(scope, contact.leadId);
     const email = brief?.email ?? "";
-    const event = await createCalendarEvent(userId, {
+    const event = await createCalendarEvent(scope.userId, {
       title: `Reunión con ${contact.leadName}`,
       start: request.start,
       end: new Date(Date.parse(request.start) + request.durationMinutes * 60_000).toISOString(),
@@ -104,7 +117,7 @@ export async function scheduleMeeting(userId: string, contact: LeadContact, requ
     });
     const link = [`Evento: ${event.htmlLink}`, event.meetLink ? `Meet: ${event.meetLink}` : ""].filter(Boolean).join("\n");
     const notes = [contact.notes, link].filter(Boolean).join("\n").slice(0, MAX_NOTES);
-    return { contact: await updateLeadContact(userId, contact.id, { notes }) };
+    return { contact: await updateLeadContact(scope, contact.id, { notes }) };
   } catch (error) {
     if (error instanceof CalendarNotConnectedError) return { contact, calendarError: "needs_calendar" };
     console.error("Lead Suite calendar event failed:", error instanceof Error ? error.name : "unknown");

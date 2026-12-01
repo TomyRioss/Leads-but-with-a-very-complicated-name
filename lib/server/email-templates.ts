@@ -93,15 +93,23 @@ export function renderSubscriptionReceiptEmail(input: { locale: Locale; origin: 
   };
 }
 
-export function renderLeadSuiteWeeklyReportEmail(input: { locale: Locale; origin: string; name?: string; weekStart: string; summary: string; suggestions: string[]; contacts: number; leads: number; replyRate: number; pendingFollowUps: number }) {
+export type WeeklyEmailSection = { businessName: string; summary: string; suggestions: string[]; contacts: number; leads: number; replyRate: number; pendingFollowUps: number };
+
+/** Un email por cuenta: una sección por negocio (el nombre solo se muestra si hay más de una o la sección trae nombre). */
+export function renderLeadSuiteWeeklyReportEmail(input: { locale: Locale; origin: string; name?: string; weekStart: string; sections: WeeklyEmailSection[] }) {
   const c = weeklyReportCopy[input.locale === "en" ? "en" : "es"];
   const url = new URL(localizedPath(input.locale, "/lead-suite"), input.origin).toString();
   const greeting = input.name ? c.greetingNamed.replace("{name}", input.name) : c.greeting;
   const intro = c.intro.replace("{week}", input.weekStart.slice(0, 10));
-  const stats: [string, string][] = [[c.contacts, String(input.contacts)], [c.leads, String(input.leads)], [c.replyRate, `${Math.round(input.replyRate * 100)}%`], [c.pending, String(input.pendingFollowUps)]];
+  const blocks = input.sections.map((section) => {
+    const stats: [string, string][] = [[c.contacts, String(section.contacts)], [c.leads, String(section.leads)], [c.replyRate, `${Math.round(section.replyRate * 100)}%`], [c.pending, String(section.pendingFollowUps)]];
+    const text = [...(section.businessName ? [section.businessName.toUpperCase()] : []), section.summary, "", ...stats.map(([k, v]) => `${k}: ${v}`), "", `${c.suggestions}:`, ...section.suggestions.map((suggestion) => `- ${suggestion}`)].join("\n");
+    const html = `<div style="margin:0 0 24px">${section.businessName ? `<h2 style="font-size:16px;margin:0 0 8px">${escapeHtml(section.businessName)}</h2>` : ""}<p style="margin:0 0 8px">${escapeHtml(section.summary)}</p><table style="border-collapse:collapse;margin:8px 0">${stats.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#676e67">${escapeHtml(k)}</td><td style="padding:4px 0;font-weight:700">${escapeHtml(v)}</td></tr>`).join("")}</table><p style="font-weight:700;margin-bottom:4px">${escapeHtml(c.suggestions)}</p><ul style="padding-left:20px;margin-top:0">${section.suggestions.map((suggestion) => `<li>${escapeHtml(suggestion)}</li>`).join("")}</ul></div>`;
+    return { text, html };
+  });
   return {
     subject: c.subject,
-    text: [`${greeting},`, "", intro, "", input.summary, "", ...stats.map(([k, v]) => `${k}: ${v}`), "", `${c.suggestions}:`, ...input.suggestions.map((s) => `- ${s}`), "", `${c.cta}: ${url}`].join("\n"),
-    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#202320;line-height:1.6"><p>${escapeHtml(greeting)},</p><p>${escapeHtml(intro)}</p><p>${escapeHtml(input.summary)}</p><table style="border-collapse:collapse;margin:16px 0">${stats.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#676e67">${escapeHtml(k)}</td><td style="padding:4px 0;font-weight:700">${escapeHtml(v)}</td></tr>`).join("")}</table><p style="font-weight:700;margin-bottom:4px">${escapeHtml(c.suggestions)}</p><ul style="padding-left:20px;margin-top:0">${input.suggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul><p>${button(url, escapeHtml(c.cta))}</p></div>`,
+    text: [`${greeting},`, "", intro, "", blocks.map((block) => block.text).join("\n\n"), "", `${c.cta}: ${url}`].join("\n"),
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#202320;line-height:1.6"><p>${escapeHtml(greeting)},</p><p>${escapeHtml(intro)}</p>${blocks.map((block) => block.html).join("")}<p>${button(url, escapeHtml(c.cta))}</p></div>`,
   };
 }

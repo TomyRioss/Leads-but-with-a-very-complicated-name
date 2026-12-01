@@ -14,7 +14,9 @@ import { resolveLocation, type LocationResolution, type ResolvedLocation } from 
 import { isFreeTopUp, isWaReplaceAllowed, matchesLeadRules, parseLeadRules, TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { verifyPendingChange } from "@/lib/server/lead-suite-agent";
 import { checkWhatsAppNumbers, whatsAppDigits } from "@/lib/server/whatsapp";
-import { OWNED_LOOKUP_CHUNK, OWNED_LOOKUP_CONCURRENCY, chunk, matchOwned, ownedLeadsFilter, ownedProbe, placeIdentity, retryPlaceLimit, type OwnedProbe } from "@/lib/server/lead-dedupe";
+import { OWNED_LOOKUP_CHUNK, OWNED_LOOKUP_CONCURRENCY, OWNED_LOOKUP_FIELDS, chunk, classifyOwned, ownedLeadsFilter, ownedProbe, ownedSavedFromRow, placeIdentity, retryPlaceLimit, type OwnedMatch, type OwnedProbe, type OwnedRow } from "@/lib/server/lead-dedupe";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { listBusinesses } from "@/lib/server/workspace/repository";
 
 const actorId = "tBH60CegtoC2QNtaR";
 const allowedCounts = new Set([5, 10, 25, 50, 75, 100, 125, 150]);
@@ -222,11 +224,22 @@ export async function actorSearch(
   return results as ActorPlace[];
 }
 
+/** Names of the other businesses where the account already had places of this run (one read, no N+1). Null when there were none. */
+async function alreadyRegisteredIn(userId: string, businessIds: string[], count: number): Promise<{ count: number; businesses: string[] } | null> {
+  if (count <= 0) return null;
+  const wanted = new Set(businessIds);
+  // Deleted (inactive) businesses are not listed: they still count as "another business", just without a name.
+  const names = await listBusinesses(userId).then((list) => list.filter((business) => wanted.has(business.id)).map((business) => business.name)).catch(() => [] as string[]);
+  return { count, businesses: [...new Set(names.filter(Boolean))] };
+}
+
 /**
  * POST /api/search after auth: validates the body, reserves credits, runs the Apify searches and saves the batch.
  * `startedAt`: when the request began (time budgets count from there).
+ * `businessId`: business that owns the new batch (campaigns pass theirs); default = the user's active business, "" = none.
+ * A place the account already has in ANOTHER business is added here free of charge (registered_in_business) instead of skipped.
  */
-export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unknown, opts: { locale: Locale; startedAt?: number }): Promise<ApiResult> {
+export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unknown, opts: { locale: Locale; startedAt?: number; businessId?: string }): Promise<ApiResult> {
   const startedAt = opts.startedAt ?? Date.now();
   const t = getTranslator(opts.locale, "Errors");
 
@@ -395,6 +408,9 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
   const monitorName = monitorFor(location);
   let currentBatchId: string | null = null;
   let persistedCount = 0;
+  // Leads of this run that the account already had in another business: saved without charge.
+  let crossCount = 0;
+  const paidCount = (persisted: number) => Math.max(0, persisted - crossCount);
   let creditReservation: Awaited<ReturnType<typeof reserveLeadCredits>> | null = null;
   // Top-up state: the existing batch's counts before this run, and whether its result_count already includes this run.
   let topUpBase: { requested: number; results: number } | null = null;
@@ -414,11 +430,12 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     // The reservation's per-user lock also serializes top-ups of the same batch (round check + claim below).
     creditReservation = await reserveLeadCredits(user.id, count, topUp && topUpFree ? () => 0 : cost);
     let batchId: string;
+    let businessId = opts.businessId ?? "";
     const knownUrls = new Set<string>();
     if (topUp) {
       const own = encodeURIComponent(`id = "${topUpBatchId}" && user = "${user.id}"`);
-      const found = await pocketBaseFetch<{ items: { id: string; requested_count?: number; result_count?: number; topup_rounds?: number }[] }>(
-        `/api/collections/lead_batches/records?page=1&perPage=1&skipTotal=1&fields=id,requested_count,result_count,topup_rounds&filter=${own}`,
+      const found = await pocketBaseFetch<{ items: { id: string; requested_count?: number; result_count?: number; topup_rounds?: number; business?: string }[] }>(
+        `/api/collections/lead_batches/records?page=1&perPage=1&skipTotal=1&fields=id,requested_count,result_count,topup_rounds,business&filter=${own}`,
       );
       const existing = found.items[0];
       if (!existing) return { status: 400, body: { error: t("invalidRequestBody") } };
@@ -437,7 +454,11 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       for (const item of previous.items) if (item.maps_url) knownUrls.add(item.maps_url);
       batchId = existing.id;
       topUpBase = { requested, results };
+      // A top-up refills the batch where it lives: its business, not the active one.
+      if (typeof existing.business === "string") businessId = existing.business;
+      else businessId ||= (await resolveBusinessScope(user.id)).businessId;
     } else {
+      businessId ||= (await resolveBusinessScope(user.id)).businessId;
       const batch = await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
         method: "POST",
         body: JSON.stringify({
@@ -446,6 +467,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
           province: target.province,
           district: target.district,
           user: user.id,
+          business: businessId,
           requested_count: count,
           result_count: 0,
           status: "running",
@@ -462,7 +484,9 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     let searchTarget = waVerify ? Math.min(150, Math.max(15, count * 5)) : count;
     const tried = new Set<string>();
     // Places this user already got in an earlier batch (any filters): never delivered again, so never charged again.
-    const ownedKeys = new Set<string>();
+    // Where each already-owned place lives: this business (skipped) or another one of the account (added free of charge).
+    const ownedMatches = new Map<string, OwnedMatch>();
+    const crossBy = new Map<string, string>(); // source_key of a lead of this run -> business where the account already had it
     const checkedKeys = new Set<string>();
     const skippedOwned = new Set<string>();
     const loadOwned = async (places: ActorPlace[]) => {
@@ -474,10 +498,10 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       // Only this run's candidates are looked up (batched, bounded), never the user's whole history.
       await mapLimited(chunk([...probes.values()], OWNED_LOOKUP_CHUNK), OWNED_LOOKUP_CONCURRENCY, async (group) => {
         const filter = encodeURIComponent(ownedLeadsFilter(user.id, group));
-        const found = await pocketBaseFetch<{ items: { maps_url?: string }[] }>(
-          `/api/collections/leads/records?page=1&perPage=200&skipTotal=1&fields=maps_url&filter=${filter}`,
+        const found = await pocketBaseFetch<{ items: OwnedRow[] }>(
+          `/api/collections/leads/records?page=1&perPage=200&skipTotal=1&expand=batch&fields=${encodeURIComponent(OWNED_LOOKUP_FIELDS)}&filter=${filter}`,
         );
-        for (const key of matchOwned(group, found.items.map((item) => item.maps_url ?? ""))) ownedKeys.add(key);
+        for (const [key, match] of classifyOwned(group, found.items.map(ownedSavedFromRow), businessId)) ownedMatches.set(key, match);
       });
       for (const key of probes.keys()) checkedKeys.add(key);
     };
@@ -492,11 +516,13 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         if (!matchesLeadRules(mapped, rules)) continue;
         if (mapped.maps_url && knownUrls.has(mapped.maps_url)) continue;
         const identity = placeIdentity(mapped.maps_url, asText(actorPlace.placeId));
-        if (identity && ownedKeys.has(identity)) {
+        const owned = identity ? ownedMatches.get(identity) : undefined;
+        if (owned?.kind === "same") {
           skippedOwned.add(identity);
           continue;
         }
         if (waVerify && (tried.has(mapped.source_key) || !whatsAppDigits(mapped.phone))) continue;
+        if (owned?.kind === "other") crossBy.set(mapped.source_key, owned.businessId);
         leads.set(mapped.source_key, mapped);
         if (leads.size >= searchTarget) break;
       }
@@ -600,7 +626,10 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     // PocketBase date format; this run's leads are the batch's leads created from here on.
     const runStart = new Date().toISOString().replace("T", " ");
     const leadCost = topUp && topUpFree ? 0 : cost(1);
-    const records = [...leads.values()].map((lead) => ({
+    // Places the account already had in another business: saved here at no cost and marked with where they were registered.
+    const crossOf = (key: string) => crossBy.get(key) ?? "";
+    crossCount = [...leads.keys()].filter((key) => crossOf(key)).length;
+    const records = [...leads.entries()].map(([key, lead]) => ({
       name: lead.name,
       maps_url: lead.maps_url,
       address: lead.address,
@@ -617,7 +646,8 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       enrichment: lead.enrichment,
       pain_points_detail: lead.pain_points_detail,
       enrichment_detail: lead.enrichment_detail,
-      credit_cost: leadCost,
+      credit_cost: crossOf(key) ? 0 : leadCost,
+      ...(crossOf(key) ? { registered_in_business: crossOf(key) } : {}),
       ...(waVerify ? { whatsapp_status: "verified" } : {}),
       created_at: new Date().toISOString(),
     }));
@@ -639,7 +669,9 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       body: JSON.stringify(topUp ? { "result_count+": persistedCount } : { result_count: persistedCount, status }),
     });
     topUpCounted = true;
-    const credits = await creditReservation.settle(persistedCount);
+    // Reserved for `count` leads; only the paid ones are charged, the cross-business ones go back to the balance.
+    const credits = await creditReservation.settle(paidCount(persistedCount));
+    const alreadyRegistered = await alreadyRegisteredIn(user.id, [...crossBy.values()], Math.min(crossCount, persistedCount));
 
     const filter = encodeURIComponent(topUp ? `batch = "${batchId}" && created_at >= "${runStart}"` : `batch = "${batchId}"`);
     const saved = await pocketBaseFetch<{ items: Record<string, unknown>[] }>(
@@ -653,13 +685,14 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         leads: saved.items,
         status,
         credits,
-        creditsUsed: leadCost === 0 ? 0 : cost(persistedCount),
+        creditsUsed: leadCost === 0 ? 0 : cost(paidCount(persistedCount)),
         warning: [actorError, persistenceError].filter(Boolean).join(" ") || undefined,
         shortfall,
         requested,
         missing: Math.max(0, requested - (topUpBase?.results ?? 0) - persistedCount),
         // Repeats of earlier batches left out (not saved, not charged); the UI tells the user.
         ...(skippedOwned.size > 0 ? { skippedOwned: skippedOwned.size } : {}),
+        ...(alreadyRegistered ? { alreadyRegistered } : {}),
         ...(topUp ? { round: topUpRound } : {}),
       },
       refreshSession: true,
@@ -668,7 +701,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     let credits: number | undefined;
     if (creditReservation) {
       try {
-        credits = await creditReservation.settle(persistedCount);
+        credits = await creditReservation.settle(paidCount(persistedCount));
       } catch {
         credits = creditReservation.balance;
       }

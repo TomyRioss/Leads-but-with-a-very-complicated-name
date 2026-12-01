@@ -3,6 +3,7 @@ import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { exportErrorResponse, resolveExport, toCsv } from "@/lib/server/export-rows";
 
 /** Same columns, auth, filters and ownership check as /api/export/xlsx, as CSV. */
@@ -21,7 +22,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await resolveExport(request, session.user.id);
+    const result = await resolveExport(request, await resolveBusinessScope(session.user.id));
     if ("error" in result) return exportErrorResponse(t, result.error);
     return withRefreshedSession(new NextResponse(toCsv(result.table), {
       headers: {

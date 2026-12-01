@@ -103,10 +103,7 @@
       "generate": "Generate campaigns",
       "generating": "Generating campaigns…",
       "errGenerate": "We couldn't generate the campaigns. Try again.",
-      "analyzeInExplore": "Analyze in Explore",
-      "businessNotFoundTitle": "We couldn't find this business",
-      "businessNotFoundText": "It may no longer exist or belong to another account.",
-      "viewBusinesses": "See my businesses"
+      "analyzeInExplore": "Analyze in Explore"
     },
     "proposals": {
       "pageTitle": "My proposals",

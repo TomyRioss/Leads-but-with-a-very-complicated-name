@@ -65,6 +65,7 @@
     "unarchivedToast": "{count, plural, one {# lead unarchived} other {# leads unarchived}}",
     "undo": "Undo",
     "archiveError": "We couldn't update the leads. Try again.",
+    "registeredIn": "Already registered in: {business}",
     "archivedEmpty": "You have no archived leads.",
     "exportCsv": "Export CSV",
     "exportXlsx": "Export Excel",

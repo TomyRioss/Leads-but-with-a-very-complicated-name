@@ -1,4 +1,5 @@
 import { conversationJson as json, sameOrigin, sessionUserId } from "@/lib/server/leadtita-conversations";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { createScheduled, listScheduled, schedulesLeft, ScheduleError } from "@/lib/server/scheduled-messages";
 
 const MAX_BODY_BYTES = 16_000;
@@ -8,8 +9,9 @@ export async function GET(request: Request) {
   const userId = await sessionUserId(request);
   if (typeof userId !== "string") return userId;
   try {
-    const [items, left] = await Promise.all([listScheduled(userId), schedulesLeft(userId)]);
-    return json({ items, freeLeft: Number.isFinite(left) ? left : null });
+    const scope = await resolveBusinessScope(userId);
+    const [items, left] = await Promise.all([listScheduled(scope), schedulesLeft(userId)]);
+    return json({ businessId: scope.businessId, items, freeLeft: Number.isFinite(left) ? left : null });
   } catch (error) {
     console.error("Scheduled list failed", error instanceof Error ? error.name : "unknown");
     return json({ error: "list_failed" }, 503);

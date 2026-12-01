@@ -12,7 +12,7 @@ import { uiError } from "@/lib/server/public-error";
 import { parsePeopleRequest, sensitiveSegmentResponse } from "@/app/api/people/_shared";
 
 /** POST /api/people/search after auth: reserves credits, runs the search and charges only people delivered with contact. */
-export async function runPeopleSearchRequest(user: Pick<AppUser, "id" | "role">, body: unknown, opts: { locale: Locale; signal?: AbortSignal }): Promise<ApiResult> {
+export async function runPeopleSearchRequest(user: Pick<AppUser, "id" | "role">, body: unknown, opts: { locale: Locale; signal?: AbortSignal; businessId?: string }): Promise<ApiResult> {
   const t = getTranslator(opts.locale, "Errors");
 
   if (!isPocketBaseConfigured()) return { status: 503, body: { error: uiError(t("pocketbaseNotConfigured"), t("generic")) } };
@@ -29,7 +29,7 @@ export async function runPeopleSearchRequest(user: Pick<AppUser, "id" | "role">,
   let reservation: Awaited<ReturnType<typeof reserveCreditAmount>> | null = null;
   try {
     reservation = await reserveCreditAmount(user.id, reserved);
-    const result = await runPeopleSearch(user.id, parsed, opts.signal);
+    const result = await runPeopleSearch(user.id, parsed, opts.signal, opts.businessId);
     // Charge only people delivered with contact; the rest of the reservation goes back.
     const { charged, refund } = settleCredits(reserved, cost(result.leads.length));
     const credits = await reservation.settle(charged);

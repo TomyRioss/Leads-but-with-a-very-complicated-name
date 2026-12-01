@@ -21,13 +21,15 @@ import {
 import { chunk, parseArchiveIds } from "@/lib/lead-archive";
 import { activityFromMetrics, storedRank, weeklyRankIndex } from "@/lib/lead-suite-weekly-rank";
 import { PocketBaseRequestError, createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { withScope, ownerUserId, type BusinessScope, type Owner } from "@/lib/server/business-scope";
 import type { AnalysisDetail } from "@/lib/types";
 
 type List<T> = { items: T[]; page: number; totalPages: number };
 type LeadRow = {
   id: string; name?: string; category?: string; phone?: string; website?: string; batch: string;
   contact_status?: string; last_contacted_at?: string;
-  expand?: { batch?: { district?: string; province?: string } };
+  registered_in_business?: string;
+  expand?: { batch?: { district?: string; province?: string; business?: string }; registered_in_business?: { name?: string } };
 };
 type ContactRow = {
   id: string; lead: string; channel: string; message?: string; status: string; notes?: string; contacted_at: string; created: string;
@@ -40,9 +42,10 @@ const quote = (value: string) => JSON.stringify(value);
 const RECENT_REPLIES_LIMIT = 50;
 const listPath = (collection: string, params: Record<string, string>) => `/api/collections/${collection}/records?${new URLSearchParams(params).toString()}`;
 const recordPath = (collection: string, id: string) => `/api/collections/${collection}/records/${encodeURIComponent(id)}`;
-const LEAD_FIELDS = "id,name,category,phone,website,batch,contact_status,last_contacted_at,expand.batch.district,expand.batch.province";
+const LEAD_FIELDS = "id,name,category,phone,website,batch,contact_status,last_contacted_at,registered_in_business,expand.batch.district,expand.batch.province,expand.batch.business,expand.registered_in_business.name";
+/** Relaciones que toLead lee: el lote (ciudad y negocio) y el negocio donde el lead ya estaba registrado. */
+const LEAD_EXPAND = "batch,registered_in_business";
 const CONTACT_FIELDS = "id,lead,channel,message,status,notes,contacted_at,created,expand.lead.name";
-const ownLead = (userId: string) => `batch.user = ${quote(userId)}`;
 const clampInt = (value: number | undefined, min: number, max: number, fallback: number) =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value!))) : fallback;
 
@@ -56,6 +59,8 @@ function toLead(row: LeadRow): LeadMatch {
     phone: row.phone ?? "",
     website: row.website ?? "",
     batchId: row.batch,
+    businessId: batch?.business ?? "",
+    ...(row.expand?.registered_in_business?.name ? { registeredIn: row.expand.registered_in_business.name } : {}),
     contactStatus: normalizeLeadStatus(row.contact_status),
     lastContactedAt: fromPbDate(row.last_contacted_at),
   };
@@ -81,18 +86,18 @@ function validIso(value: string | undefined) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-export async function findUserLeads(userId: string, query: string, limit = 10): Promise<LeadMatch[]> {
+export async function findUserLeads(scope: BusinessScope, query: string, limit = 10): Promise<LeadMatch[]> {
   const term = query.trim().slice(0, 120);
   if (!term) return [];
-  const result = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
+  const result = await withScope(scope, (f) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
     // PocketBase `~` is a case-insensitive contains (LIKE).
-    filter: `${ownLead(userId)} && name ~ ${quote(term)}`,
+    filter: `${f.lead} && name ~ ${quote(term)}`,
     sort: "-last_contacted_at,name",
     perPage: String(clampInt(limit, 1, 10, 10)),
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
-  }));
+  })));
   return result.items.map(toLead);
 }
 
@@ -115,31 +120,35 @@ const SIDEBAR_QUERY: Record<SidebarView, { filter: string; sort: string }> = {
 };
 
 /** Leadtita sidebar tabs: saved (newest first), recently generated, recently contacted. */
-export async function listSidebarLeads(userId: string, view: SidebarView, limit = 30): Promise<MentionLead[]> {
+export async function listSidebarLeads(scope: BusinessScope, view: SidebarView, limit = 30): Promise<MentionLead[]> {
   const { filter, sort } = SIDEBAR_QUERY[view];
-  const result = await pocketBaseFetch<List<MentionRow>>(listPath("leads", {
-    filter: [ownLead(userId), filter].filter(Boolean).join(" && "),
+  const result = await withScope(scope, (f) => pocketBaseFetch<List<MentionRow>>(listPath("leads", {
+    filter: [f.lead, filter].filter(Boolean).join(" && "),
     sort,
     perPage: String(clampInt(limit, 1, 150, 30)),
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: MENTION_FIELDS,
-  }));
+  })));
   return result.items.map(toMention);
 }
 
 /** Saves or unsaves one of the user's leads. Ownership is checked before writing. */
-export async function setLeadSaved(userId: string, leadId: string, saved: boolean): Promise<boolean> {
-  if (!(await getUserLead(userId, leadId))) return false;
+export async function setLeadSaved(owner: Owner, leadId: string, saved: boolean): Promise<boolean> {
+  if (!(await getUserLead(owner, leadId))) return false;
   await pocketBaseFetch(recordPath("leads", leadId), { method: "PATCH", body: JSON.stringify({ saved_at: saved ? toPbDate(new Date().toISOString()) : "" }) });
   return true;
 }
 
-export async function setLeadsSaved(userId: string, leadIds: string[], saved: boolean): Promise<string[]> {
+export async function setLeadsSaved(owner: Owner, leadIds: string[], saved: boolean): Promise<string[]> {
   const ids = [...new Set(leadIds)].filter((id) => /^[a-zA-Z0-9]{15}$/.test(id)).slice(0, 150);
   if (!ids.length) return [];
-  const filter = `${ownLead(userId)} && (${ids.map((id) => `id = ${quote(id)}`).join(" || ")})`;
-  const owned = await pocketBaseFetch<List<{ id: string }>>(listPath("leads", { filter, perPage: "150", skipTotal: "1", fields: "id" }));
+  const owned = await withScope(owner, (f) => pocketBaseFetch<List<{ id: string }>>(listPath("leads", {
+    filter: `${f.lead} && (${ids.map((id) => `id = ${quote(id)}`).join(" || ")})`,
+    perPage: "150",
+    skipTotal: "1",
+    fields: "id",
+  })));
   const ownedIds = owned.items.map(({ id }) => id);
   const savedIds: string[] = [];
   for (let offset = 0; offset < ownedIds.length; offset += 5) {
@@ -155,14 +164,14 @@ export async function setLeadsSaved(userId: string, leadIds: string[], saved: bo
   return savedIds;
 }
 
-export async function setBatchLeadsSaved(userId: string, batchId: string, saved = true): Promise<string[] | null> {
+export async function setBatchLeadsSaved(owner: Owner, batchId: string, saved = true): Promise<string[] | null> {
   if (!/^[a-zA-Z0-9]{15}$/.test(batchId)) return null;
-  const batches = await pocketBaseFetch<List<{ id: string }>>(listPath("lead_batches", { filter: `id = ${quote(batchId)} && user = ${quote(userId)}`, perPage: "1", skipTotal: "1", fields: "id" }));
+  const batches = await withScope(owner, (f) => pocketBaseFetch<List<{ id: string }>>(listPath("lead_batches", { filter: `id = ${quote(batchId)} && ${f.batch}`, perPage: "1", skipTotal: "1", fields: "id" })));
   if (!batches.items.length) return null;
   const leads = await pocketBaseFetch<List<{ id: string; saved_at?: string }>>(listPath("leads", { filter: `batch = ${quote(batchId)}`, perPage: "150", skipTotal: "1", fields: "id,saved_at" }));
-  if (!saved) return setLeadsSaved(userId, leads.items.filter((lead) => Boolean(lead.saved_at)).map(({ id }) => id), false);
+  if (!saved) return setLeadsSaved(owner, leads.items.filter((lead) => Boolean(lead.saved_at)).map(({ id }) => id), false);
   const alreadySaved = leads.items.filter((lead) => Boolean(lead.saved_at)).map(({ id }) => id);
-  const newlySaved = await setLeadsSaved(userId, leads.items.filter((lead) => !lead.saved_at).map(({ id }) => id), true);
+  const newlySaved = await setLeadsSaved(owner, leads.items.filter((lead) => !lead.saved_at).map(({ id }) => id), true);
   return [...alreadySaved, ...newlySaved];
 }
 
@@ -171,16 +180,16 @@ export async function setBatchLeadsSaved(userId: string, batchId: string, saved 
  * (PocketBase `~` is case-insensitive LIKE, not accent-insensitive), then ranked: name starts with the query,
  * every word starts a name word, then plain contains; ties keep the most recently contacted.
  */
-export async function searchMentionLeads(userId: string, query: string, limit = 6): Promise<MentionLead[]> {
+export async function searchMentionLeads(scope: BusinessScope, query: string, limit = 6): Promise<MentionLead[]> {
   const words = query.trim().slice(0, 80).split(/\s+/).filter(Boolean).slice(0, 5);
-  const result = await pocketBaseFetch<List<MentionRow>>(listPath("leads", {
-    filter: [ownLead(userId), ...words.map((word) => `name ~ ${quote(word)}`)].join(" && "),
+  const result = await withScope(scope, (f) => pocketBaseFetch<List<MentionRow>>(listPath("leads", {
+    filter: [f.lead, ...words.map((word) => `name ~ ${quote(word)}`)].join(" && "),
     sort: "-last_contacted_at,name",
     perPage: String(words.length ? MENTION_CANDIDATES : limit),
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: MENTION_FIELDS,
-  }));
+  })));
   const needle = normalizeForMatch(words.join(" "));
   const tokens = needle.split(" ").filter(Boolean);
   const rank = (name: string) => {
@@ -213,23 +222,23 @@ export async function withArchiveFilter<T>(archived: boolean, run: (archiveFilte
 
 /** Leads del usuario paginados, con filtro opcional por estado de contacto y por nombre. Los archivados solo salen con `archived`. */
 export async function listUserLeads(
-  userId: string,
+  scope: BusinessScope,
   opts: { page?: number; perPage?: number; status?: LeadContactStatus; query?: string; archived?: boolean },
 ): Promise<{ items: LeadMatch[]; page: number; totalPages: number }> {
-  const filters = [ownLead(userId)];
+  const filters: string[] = [];
   // PocketBase guarda el estado vacío como "" para los leads sin contactar.
   if (opts.status) filters.push(`contact_status = ${quote(opts.status === "not_contacted" ? "" : opts.status)}`);
   const term = opts.query?.trim().slice(0, 120);
   if (term) filters.push(`name ~ ${quote(term)}`);
   const archived = Boolean(opts.archived);
-  const result = await withArchiveFilter(archived, (archiveFilter) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
-    filter: [...filters, archiveFilter].filter(Boolean).join(" && "),
+  const result = await withScope(scope, (f) => withArchiveFilter(archived, (archiveFilter) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
+    filter: [f.lead, ...filters, archiveFilter].filter(Boolean).join(" && "),
     sort: archived ? "-archived_at,name" : "name",
     page: String(clampInt(opts.page, 1, 10_000, 1)),
     perPage: String(clampInt(opts.perPage, 1, 50, 20)),
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
-  })));
+  }))));
   return { items: result.items.map(toLead), page: result.page, totalPages: result.totalPages };
 }
 
@@ -241,14 +250,14 @@ const ARCHIVE_WRITE_CONCURRENCY = 8;
  * los ids ajenos o inexistentes se ignoran. Devuelve los ids propios que quedaron en el estado pedido (incluye los que ya estaban así).
  * PocketBase no tiene update masivo: ownership en trozos de 100 ids en paralelo y PATCH con concurrencia acotada solo de los que cambian.
  */
-export async function setLeadsArchived(userId: string, leadIds: string[], archived: boolean): Promise<string[]> {
+export async function setLeadsArchived(owner: Owner, leadIds: string[], archived: boolean): Promise<string[]> {
   const ids = parseArchiveIds(leadIds) ?? [];
-  const owned = (await Promise.all(chunk(ids, ARCHIVE_OWNERSHIP_CHUNK).map((part) => pocketBaseFetch<List<{ id: string; archived_at?: string }>>(listPath("leads", {
-    filter: `${ownLead(userId)} && (${part.map((id) => `id = ${quote(id)}`).join(" || ")})`,
+  const owned = (await withScope(owner, (f) => Promise.all(chunk(ids, ARCHIVE_OWNERSHIP_CHUNK).map((part) => pocketBaseFetch<List<{ id: string; archived_at?: string }>>(listPath("leads", {
+    filter: `${f.lead} && (${part.map((id) => `id = ${quote(id)}`).join(" || ")})`,
     perPage: String(ARCHIVE_OWNERSHIP_CHUNK),
     skipTotal: "1",
     fields: "id,archived_at",
-  }))))).flatMap((result) => result.items);
+  })))))).flatMap((result) => result.items);
   // Sin la migración PocketBase omite el campo y el PATCH se ignoraría en silencio: falla en voz alta.
   if (owned.some((row) => typeof row.archived_at !== "string")) throw new Error("leads.archived_at is missing: apply pb_migrations/1796100000_add_lead_archived_at.js");
   const done = owned.filter((row) => Boolean(row.archived_at) === archived).map((row) => row.id);
@@ -265,26 +274,33 @@ export async function setLeadsArchived(userId: string, leadIds: string[], archiv
   return done;
 }
 
-export async function getUserLead(userId: string, leadId: string): Promise<LeadMatch | null> {
+/** Lead propio por id. Con scope además debe ser del negocio activo; con userId solo se exige que sea del usuario. */
+export async function getUserLead(owner: Owner, leadId: string): Promise<LeadMatch | null> {
   if (!leadId) return null;
-  const result = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
-    filter: `id = ${quote(leadId)} && ${ownLead(userId)}`,
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
+    filter: `id = ${quote(leadId)} && ${f.lead}`,
     perPage: "1",
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
-  }));
+  })));
   return result.items[0] ? toLead(result.items[0]) : null;
 }
 
-async function requireLead(userId: string, leadId: string) {
-  const lead = await getUserLead(userId, leadId);
+async function requireLead(owner: Owner, leadId: string) {
+  const lead = await getUserLead(owner, leadId);
   if (!lead) throw new Error("Lead not found.");
   return lead;
 }
 
-export async function recordLeadContact(userId: string, input: RecordContactInput): Promise<LeadContact> {
-  const lead = await requireLead(userId, input.leadId);
+/**
+ * Registra un contacto. El contacto cuelga del negocio del lead (el de su lote): un envío por el WhatsApp/Gmail de otro negocio no lo mueve.
+ * `opts.businessId` solo se usa si el lote del lead todavía no tiene negocio (datos sin backfill).
+ */
+export async function recordLeadContact(owner: Owner, input: RecordContactInput, opts: { businessId?: string } = {}): Promise<LeadContact> {
+  const userId = ownerUserId(owner);
+  const lead = await requireLead(owner, input.leadId);
+  const businessId = lead.businessId || opts.businessId || "";
   const contactedAt = validIso(input.contactedAt);
   if (!contactedAt) throw new Error("Invalid contactedAt.");
   const status: ContactStatus = isContactStatus(input.status) ? input.status : "contacted";
@@ -293,6 +309,7 @@ export async function recordLeadContact(userId: string, input: RecordContactInpu
     body: JSON.stringify({
       lead: lead.id,
       user: userId,
+      ...(businessId ? { business: businessId } : {}),
       channel: normalizeChannel(input.channel),
       message: (input.message ?? "").slice(0, 4000),
       status,
@@ -311,8 +328,8 @@ export async function recordLeadContact(userId: string, input: RecordContactInpu
 }
 
 /** Repairs the lead summary when a retried delivery callback finds its contact log already saved. */
-export async function ensureLeadContacted(userId: string, leadId: string, contactedAtValue: string): Promise<void> {
-  const lead = await requireLead(userId, leadId);
+export async function ensureLeadContacted(owner: Owner, leadId: string, contactedAtValue: string): Promise<void> {
+  const lead = await requireLead(owner, leadId);
   const contactedAt = validIso(contactedAtValue);
   if (!contactedAt) throw new Error("Invalid contactedAt.");
   if (lead.contactStatus !== "not_contacted") return;
@@ -323,35 +340,35 @@ export async function ensureLeadContacted(userId: string, leadId: string, contac
   });
 }
 
-export async function updateLeadContactStatus(userId: string, leadId: string, status: ContactStatus): Promise<LeadMatch> {
+export async function updateLeadContactStatus(owner: Owner, leadId: string, status: ContactStatus): Promise<LeadMatch> {
   if (!isContactStatus(status)) throw new Error("Invalid status.");
-  const lead = await requireLead(userId, leadId);
+  const lead = await requireLead(owner, leadId);
   await pocketBaseFetch(recordPath("leads", lead.id), { method: "PATCH", body: JSON.stringify({ contact_status: status }) });
   return { ...lead, contactStatus: status };
 }
 
 /** Light directory of the user's leads for fuzzy name matching in the chat. */
-export async function listLeadDirectory(userId: string): Promise<LeadMatch[]> {
-  // ponytail: capped at 4 * 500 leads per user; move to a server-side search index if users outgrow it.
-  const rows = await fetchAllPages<LeadRow>("leads", { filter: ownLead(userId), sort: "-last_contacted_at,name", expand: "batch", fields: LEAD_FIELDS }, 4);
+export async function listLeadDirectory(scope: BusinessScope): Promise<LeadMatch[]> {
+  // ponytail: capped at 4 * 500 leads per business; move to a server-side search index if users outgrow it.
+  const rows = await withScope(scope, (f) => fetchAllPages<LeadRow>("leads", { filter: f.lead, sort: "-last_contacted_at,name", expand: LEAD_EXPAND, fields: LEAD_FIELDS }, 4));
   return rows.map(toLead);
 }
 
-export async function getLeadContact(userId: string, contactId: string): Promise<LeadContact | null> {
+export async function getLeadContact(owner: Owner, contactId: string): Promise<LeadContact | null> {
   if (!contactId) return null;
-  const result = await pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
-    filter: `id = ${quote(contactId)} && user = ${quote(userId)}`,
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
+    filter: `id = ${quote(contactId)} && ${f.contact}`,
     perPage: "1",
     skipTotal: "1",
     expand: "lead",
     fields: CONTACT_FIELDS,
-  }));
+  })));
   return result.items[0] ? toContact(result.items[0]) : null;
 }
 
 /** Recomputes the lead's last_contacted_at from its remaining contacts; no contacts left = not contacted. */
-async function refreshLeadSummary(userId: string, leadId: string, status?: ContactStatus) {
-  const { items } = await listLeadContacts(userId, { leadId, perPage: 1 });
+async function refreshLeadSummary(owner: Owner, leadId: string, status?: ContactStatus) {
+  const { items } = await listLeadContacts(owner, { leadId, perPage: 1 });
   const latest = items[0];
   const patch: Record<string, string> = { last_contacted_at: latest ? toPbDate(latest.contactedAt) : "" };
   if (!latest) patch.contact_status = "";
@@ -361,10 +378,10 @@ async function refreshLeadSummary(userId: string, leadId: string, status?: Conta
 
 export type LeadContactPatch = Partial<Pick<RecordContactInput, "channel" | "message" | "contactedAt" | "status" | "notes">>;
 
-export async function updateLeadContact(userId: string, contactId: string, patch: LeadContactPatch): Promise<LeadContact> {
-  const contact = await getLeadContact(userId, contactId);
+export async function updateLeadContact(owner: Owner, contactId: string, patch: LeadContactPatch): Promise<LeadContact> {
+  const contact = await getLeadContact(owner, contactId);
   if (!contact) throw new Error("Contact not found.");
-  await requireLead(userId, contact.leadId);
+  await requireLead(owner, contact.leadId);
   const body: Record<string, string> = {};
   if (patch.channel !== undefined) body.channel = normalizeChannel(patch.channel);
   if (patch.message !== undefined) body.message = patch.message.slice(0, 4000);
@@ -379,38 +396,38 @@ export async function updateLeadContact(userId: string, contactId: string, patch
     body.contacted_at = toPbDate(contactedAt);
   }
   const saved = await pocketBaseFetch<ContactRow>(recordPath("lead_contacts", contact.id), { method: "PATCH", body: JSON.stringify(body) });
-  if (body.contacted_at || body.status) await refreshLeadSummary(userId, contact.leadId, patch.status);
+  if (body.contacted_at || body.status) await refreshLeadSummary(owner, contact.leadId, patch.status);
   return toContact(saved, contact.leadName);
 }
 
-export async function deleteLeadContact(userId: string, contactId: string): Promise<LeadContact> {
-  const contact = await getLeadContact(userId, contactId);
+export async function deleteLeadContact(owner: Owner, contactId: string): Promise<LeadContact> {
+  const contact = await getLeadContact(owner, contactId);
   if (!contact) throw new Error("Contact not found.");
-  await requireLead(userId, contact.leadId);
+  await requireLead(owner, contact.leadId);
   await pocketBaseFetch(recordPath("lead_contacts", contact.id), { method: "DELETE" });
-  await refreshLeadSummary(userId, contact.leadId);
+  await refreshLeadSummary(owner, contact.leadId);
   return contact;
 }
 
 export async function listLeadContacts(
-  userId: string,
+  owner: Owner,
   opts: { leadId?: string; from?: string; to?: string; page?: number; perPage?: number },
 ): Promise<{ items: LeadContact[]; page: number; totalPages: number }> {
-  // Contacts carry `user`, so filtering by it is the ownership check.
-  const filters = [`user = ${quote(userId)}`];
+  // Contacts carry `user` and `business`, so filtering by them is the ownership check (solo userId: todos los negocios del usuario).
+  const filters: string[] = [];
   if (opts.leadId) filters.push(`lead = ${quote(opts.leadId)}`);
   const from = validIso(opts.from);
   const to = validIso(opts.to);
   if (from) filters.push(`contacted_at >= ${quote(toPbDate(from))}`);
   if (to) filters.push(`contacted_at <= ${quote(toPbDate(to))}`);
-  const result = await pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
-    filter: filters.join(" && "),
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
+    filter: [f.contact, ...filters].join(" && "),
     sort: "-contacted_at",
     page: String(clampInt(opts.page, 1, 10_000, 1)),
     perPage: String(clampInt(opts.perPage, 1, 100, 20)),
     expand: "lead",
     fields: CONTACT_FIELDS,
-  }));
+  })));
   return { items: result.items.map((row) => toContact(row)), page: result.page, totalPages: result.totalPages };
 }
 
@@ -426,12 +443,16 @@ async function fetchAllPages<T>(collection: string, params: Record<string, strin
 }
 
 /** Respuestas recientes que cuentan (regla de 2 minutos de summarizeReplies), más nuevas primero. */
-export async function listRecentReplies(userId: string, limit = RECENT_REPLIES_LIMIT): Promise<LeadContact[]> {
+export async function listRecentReplies(scope: BusinessScope, limit = RECENT_REPLIES_LIMIT): Promise<LeadContact[]> {
+  return withScope(scope, (f) => recentReplies(f.contact, limit));
+}
+
+async function recentReplies(contactFilter: string, limit: number): Promise<LeadContact[]> {
   const size = clampInt(limit, 1, 100, RECENT_REPLIES_LIMIT);
   const replyFilter = [...REPLY_STATUSES].map((status) => `status = ${quote(status)}`).join(" || ");
   // Pide de más: las respuestas automáticas descartadas no deben dejar la página corta.
   const result = await pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
-    filter: `user = ${quote(userId)} && (${replyFilter})`,
+    filter: `${contactFilter} && (${replyFilter})`,
     sort: "-contacted_at",
     perPage: String(Math.min(100, size * 2)),
     skipTotal: "1",
@@ -444,7 +465,7 @@ export async function listRecentReplies(userId: string, limit = RECENT_REPLIES_L
   // Envíos de los mismos leads (solo campos livianos) para medir el tiempo hasta la respuesta.
   const leadIds = [...new Set(candidates.map((contact) => contact.leadId))];
   const sentRows = await fetchAllPages<{ id: string; lead: string; contacted_at: string }>("lead_contacts", {
-    filter: `user = ${quote(userId)} && status = "contacted" && (${leadIds.map((id) => `lead = ${quote(id)}`).join(" || ")})`,
+    filter: `${contactFilter} && status = "contacted" && (${leadIds.map((id) => `lead = ${quote(id)}`).join(" || ")})`,
     sort: "-contacted_at",
     fields: "id,lead,contacted_at",
   }, 2);
@@ -455,24 +476,24 @@ export async function listRecentReplies(userId: string, limit = RECENT_REPLIES_L
   return selectRecentReplies([...replies, ...sent], size);
 }
 
-export async function getLeadSuiteMetrics(userId: string, range: { from: string; to: string }): Promise<LeadSuiteMetrics> {
+export async function getLeadSuiteMetrics(scope: BusinessScope, range: { from: string; to: string }): Promise<LeadSuiteMetrics> {
   const from = validIso(range.from);
   const to = validIso(range.to);
   if (!from || !to) throw new Error("Invalid range.");
   // Two independent queries in parallel: all contacts (light fields) and all contacted leads.
-  const [contactRows, leadRows] = await Promise.all([
+  const [contactRows, leadRows] = await withScope(scope, (f) => Promise.all([
     fetchAllPages<{ id: string; lead: string; channel: string; status: string; contacted_at: string }>("lead_contacts", {
-      filter: `user = ${quote(userId)}`,
+      filter: f.contact,
       sort: "-contacted_at",
       fields: "id,lead,channel,status,contacted_at",
     }),
     fetchAllPages<LeadRow>("leads", {
-      filter: `${ownLead(userId)} && last_contacted_at != ""`,
+      filter: `${f.lead} && last_contacted_at != ""`,
       sort: "last_contacted_at",
-      expand: "batch",
+      expand: LEAD_EXPAND,
       fields: LEAD_FIELDS,
     }),
-  ]);
+  ]));
   const contacts: MetricsContactRow[] = contactRows.map((row) => ({
     id: row.id,
     leadId: row.lead,
@@ -497,10 +518,13 @@ export async function listWeeklyReportUsers(page: number): Promise<{ items: { id
   return { items: result.items.map((user) => ({ id: user.id, email: user.email, name: user.name ?? "", locale: "es" })), totalPages: result.totalPages };
 }
 
-export async function saveWeeklyReport(userId: string, report: WeeklyReport): Promise<void> {
+/** Reporte de un negocio y una semana: único por (usuario, negocio, semana). */
+export async function saveWeeklyReport(scope: BusinessScope, report: WeeklyReport): Promise<void> {
+  const userId = scope.userId;
   const weekStart = toPbDate(weekStartIso(report.weekStart));
   const body = JSON.stringify({
     user: userId,
+    ...(scope.businessId ? { business: scope.businessId } : {}),
     week_start: weekStart,
     summary: report.summary,
     suggestions: report.suggestions,
@@ -509,26 +533,27 @@ export async function saveWeeklyReport(userId: string, report: WeeklyReport): Pr
     week_rank: storedRank(weeklyRankIndex(activityFromMetrics(report.metrics))),
     sent_at: report.sentAt ? toPbDate(report.sentAt) : "",
   });
-  const existing = await pocketBaseFetch<List<{ id: string }>>(listPath("lead_suite_reports", {
-    filter: `user = ${quote(userId)} && week_start = ${quote(weekStart)}`,
+  // f.contact = usuario + negocio: sirve igual para cualquier colección con ambas columnas (reportes incluidos).
+  const existing = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string }>>(listPath("lead_suite_reports", {
+    filter: `${f.contact} && week_start = ${quote(weekStart)}`,
     perPage: "1",
     skipTotal: "1",
     fields: "id",
-  }));
+  })));
   const id = existing.items[0]?.id;
   await pocketBaseFetch(id ? recordPath("lead_suite_reports", id) : "/api/collections/lead_suite_reports/records", { method: id ? "PATCH" : "POST", body });
 }
 
-export async function getLatestWeeklyReport(userId: string): Promise<WeeklyReport | null> {
+export async function getLatestWeeklyReport(scope: BusinessScope): Promise<WeeklyReport | null> {
   let result: List<ReportRow>;
   try {
-    result = await pocketBaseFetch<List<ReportRow>>(listPath("lead_suite_reports", {
-      filter: `user = ${quote(userId)}`,
+    result = await withScope(scope, (f) => pocketBaseFetch<List<ReportRow>>(listPath("lead_suite_reports", {
+      filter: f.contact,
       sort: "-week_start",
       perPage: "1",
       skipTotal: "1",
       fields: "id,week_start,summary,suggestions,metrics,sent_at",
-    }));
+    })));
   } catch (error) {
     // The report is optional: a missing collection (migration not applied) must not take the dashboard down.
     if (error instanceof PocketBaseRequestError && error.status === 404) {
@@ -551,12 +576,12 @@ export async function getLatestWeeklyReport(userId: string): Promise<WeeklyRepor
 // ---------- Leadtita: idempotency helpers and extra capabilities ----------
 
 /** Same user + lead + channel + time + message already logged (a confirmed card replayed). */
-export async function findDuplicateContact(userId: string, input: RecordContactInput): Promise<LeadContact | null> {
+export async function findDuplicateContact(owner: Owner, input: RecordContactInput): Promise<LeadContact | null> {
   const contactedAt = validIso(input.contactedAt);
   if (!contactedAt) return null;
-  const result = await pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<ContactRow>>(listPath("lead_contacts", {
     filter: [
-      `user = ${quote(userId)}`,
+      f.contact,
       `lead = ${quote(input.leadId)}`,
       `channel = ${quote(normalizeChannel(input.channel))}`,
       `contacted_at = ${quote(toPbDate(contactedAt))}`,
@@ -566,7 +591,7 @@ export async function findDuplicateContact(userId: string, input: RecordContactI
     skipTotal: "1",
     expand: "lead",
     fields: CONTACT_FIELDS,
-  }));
+  })));
   return result.items[0] ? toContact(result.items[0]) : null;
 }
 
@@ -583,8 +608,8 @@ export type LeadPainBrief = {
 };
 
 /** What Leadtita needs to draft a message: analyzed pains, proposals and contact data. */
-export async function getLeadPainBrief(userId: string, leadId: string): Promise<LeadPainBrief | null> {
-  const lead = await getUserLead(userId, leadId);
+export async function getLeadPainBrief(owner: Owner, leadId: string): Promise<LeadPainBrief | null> {
+  const lead = await getUserLead(owner, leadId);
   if (!lead) return null;
   const row = await pocketBaseFetch<{ email?: string; pain_points?: string; pain_points_detail?: AnalysisDetail | null }>(
     `${recordPath("leads", lead.id)}?fields=email,pain_points,pain_points_detail`,
@@ -617,22 +642,25 @@ export const MANUAL_BATCH_COUNTRY = "Manual";
 export const IMPORT_BATCH_COUNTRY = "Importado";
 
 /** Adds a lead to the user's "Manual" batch (created on first use). Replaying the same lead returns the existing one. */
-export async function addManualLead(userId: string, input: ManualLeadInput): Promise<{ lead: LeadMatch; batchId: string; created: boolean }> {
+export async function addManualLead(scope: BusinessScope, input: ManualLeadInput): Promise<{ lead: LeadMatch; batchId: string; created: boolean }> {
+  const userId = scope.userId;
   const name = input.name.trim().slice(0, 255);
   if (!name) throw new Error("Lead name is required.");
-  const existingBatch = await pocketBaseFetch<List<{ id: string; result_count?: number }>>(listPath("lead_batches", {
-    filter: `user = ${quote(userId)} && country = ${quote(MANUAL_BATCH_COUNTRY)} && province = "" && district = ""`,
+  // Un lote "Manual" por negocio.
+  const existingBatch = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string; result_count?: number }>>(listPath("lead_batches", {
+    filter: `${f.batch} && country = ${quote(MANUAL_BATCH_COUNTRY)} && province = "" && district = ""`,
     sort: "created_at",
     perPage: "1",
     skipTotal: "1",
     fields: "id,result_count",
-  }));
+  })));
   const isNewBatch = !existingBatch.items[0];
   // requested_count can't be 0: a new Manual batch starts at 1 (this lead) and grows by one per added lead.
   const batchId = existingBatch.items[0]?.id ?? (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
     method: "POST",
     body: JSON.stringify({
       user: userId,
+      business: scope.businessId,
       keywords: [MANUAL_BATCH_COUNTRY],
       country: MANUAL_BATCH_COUNTRY,
       province: "",
@@ -650,7 +678,7 @@ export async function addManualLead(userId: string, input: ManualLeadInput): Pro
     filter: `batch = ${quote(batchId)} && name = ${quote(name)} && phone = ${quote(phone)} && email = ${quote(email)}`,
     perPage: "1",
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
   }));
   if (duplicate.items[0]) return { lead: toLead(duplicate.items[0]), batchId, created: false };
@@ -673,7 +701,7 @@ export async function addManualLead(userId: string, input: ManualLeadInput): Pro
     sort: "-created_at",
     perPage: "1",
     skipTotal: "1",
-    expand: "batch",
+    expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
   }));
   if (!saved.items[0]) throw new Error("Couldn't read the saved lead.");
@@ -683,19 +711,14 @@ export async function addManualLead(userId: string, input: ManualLeadInput): Pro
 /** A batch the user already launched with the same parameters after `sinceIso` (a confirmed search replayed). */
 /** The batch a Leadtita card already launched (replay of the same card). Matched by card fingerprint only, so another card
  * from the same turn (e.g. the same search with different filters) is never mistaken for it. */
-export async function findRecentBatch(userId: string, opts: { sinceIso: string; cardKey: string }) {
-  const filters = [
-    `user = ${quote(userId)}`,
-    `created_at >= ${quote(toPbDate(opts.sinceIso))}`,
-    `card_key = ${quote(opts.cardKey)}`,
-  ];
-  const result = await pocketBaseFetch<List<{ id: string; result_count?: number; status?: string }>>(listPath("lead_batches", {
-    filter: filters.join(" && "),
+export async function findRecentBatch(scope: BusinessScope, opts: { sinceIso: string; cardKey: string }) {
+  const result = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string; result_count?: number; status?: string }>>(listPath("lead_batches", {
+    filter: [f.batch, `created_at >= ${quote(toPbDate(opts.sinceIso))}`, `card_key = ${quote(opts.cardKey)}`].join(" && "),
     sort: "-created_at",
     perPage: "1",
     skipTotal: "1",
     fields: "id,result_count,status",
-  }));
+  })));
   return result.items[0] ?? null;
 }
 
@@ -724,25 +747,25 @@ export const isSearchBatch = (batch: BatchSummary) =>
   batch.kind !== "person" && batch.country !== MANUAL_BATCH_COUNTRY && batch.country !== IMPORT_BATCH_COUNTRY && batch.keywords.length > 0;
 
 /** The user's most recent business batches, newest first. */
-export async function listRecentBatches(userId: string, limit = 10): Promise<BatchSummary[]> {
-  const result = await pocketBaseFetch<List<BatchRow>>(listPath("lead_batches", {
-    filter: `user = ${quote(userId)} && kind != "person"`,
+export async function listRecentBatches(scope: BusinessScope, limit = 10): Promise<BatchSummary[]> {
+  const result = await withScope(scope, (f) => pocketBaseFetch<List<BatchRow>>(listPath("lead_batches", {
+    filter: `${f.batch} && kind != "person"`,
     sort: "-created_at",
     perPage: String(clampInt(limit, 1, 20, 10)),
     skipTotal: "1",
     fields: BATCH_FIELDS,
-  }));
+  })));
   return result.items.map(toBatch);
 }
 
-export async function getUserBatch(userId: string, batchId: string): Promise<BatchSummary | null> {
+export async function getUserBatch(owner: Owner, batchId: string): Promise<BatchSummary | null> {
   if (!batchId) return null;
-  const result = await pocketBaseFetch<List<BatchRow>>(listPath("lead_batches", {
-    filter: `id = ${quote(batchId)} && user = ${quote(userId)}`,
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<BatchRow>>(listPath("lead_batches", {
+    filter: `id = ${quote(batchId)} && ${f.batch}`,
     perPage: "1",
     skipTotal: "1",
     fields: BATCH_FIELDS,
-  }));
+  })));
   return result.items[0] ? toBatch(result.items[0]) : null;
 }
 
@@ -751,14 +774,14 @@ export type BatchLead = { id: string; name: string; phone: string; email: string
 type BatchLeadRow = { id: string; name?: string; phone?: string; email?: string; website?: string; category?: string; address?: string; credit_cost?: number };
 
 /** Every lead of one of the user's batches; null when it has more than MAX_FILTER_BATCH_LEADS (never a partial list). */
-export async function listBatchLeads(userId: string, batchId: string): Promise<BatchLead[] | null> {
-  const result = await pocketBaseFetch<List<BatchLeadRow>>(listPath("leads", {
-    filter: `batch = ${quote(batchId)} && ${ownLead(userId)}`,
+export async function listBatchLeads(owner: Owner, batchId: string): Promise<BatchLead[] | null> {
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<BatchLeadRow>>(listPath("leads", {
+    filter: `batch = ${quote(batchId)} && ${f.lead}`,
     sort: "created_at",
     perPage: String(MAX_FILTER_BATCH_LEADS + 1),
     skipTotal: "1",
     fields: "id,name,phone,email,website,category,address,credit_cost",
-  }));
+  })));
   if (result.items.length > MAX_FILTER_BATCH_LEADS) return null;
   return result.items.map((row) => ({
     id: row.id, name: row.name ?? "", phone: row.phone ?? "", email: row.email ?? "", website: row.website ?? "",
@@ -774,21 +797,21 @@ export type LeadEditPatch = Partial<Record<LeadEditField, string>>;
 const LEAD_EDIT_MAX: Record<LeadEditField, number> = { name: 255, phone: 100, email: 500, website: 1000, category: 500, address: 1000 };
 
 /** Current editable values of one of the user's leads. */
-export async function getUserLeadFields(userId: string, leadId: string): Promise<Record<LeadEditField, string> | null> {
+export async function getUserLeadFields(owner: Owner, leadId: string): Promise<Record<LeadEditField, string> | null> {
   if (!leadId) return null;
-  const result = await pocketBaseFetch<List<Partial<Record<LeadEditField, string>>>>(listPath("leads", {
-    filter: `id = ${quote(leadId)} && ${ownLead(userId)}`,
+  const result = await withScope(owner, (f) => pocketBaseFetch<List<Partial<Record<LeadEditField, string>>>>(listPath("leads", {
+    filter: `id = ${quote(leadId)} && ${f.lead}`,
     perPage: "1",
     skipTotal: "1",
     fields: LEAD_EDIT_FIELDS.join(","),
-  }));
+  })));
   const row = result.items[0];
   return row ? Object.fromEntries(LEAD_EDIT_FIELDS.map((key) => [key, row[key] ?? ""])) as Record<LeadEditField, string> : null;
 }
 
 /** Edits a lead of the user. "" clears a field, except the name. Same values again = no-op (replay-safe). */
-export async function updateUserLead(userId: string, leadId: string, patch: LeadEditPatch): Promise<LeadMatch> {
-  const lead = await requireLead(userId, leadId);
+export async function updateUserLead(owner: Owner, leadId: string, patch: LeadEditPatch): Promise<LeadMatch> {
+  const lead = await requireLead(owner, leadId);
   const body: LeadEditPatch = {};
   for (const key of LEAD_EDIT_FIELDS) {
     const value = patch[key];

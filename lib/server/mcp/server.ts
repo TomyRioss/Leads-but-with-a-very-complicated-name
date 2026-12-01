@@ -8,6 +8,8 @@ import {
   listLeadDirectory, listSidebarLeads, listUserLeads, recordLeadContact, setLeadSaved, SIDEBAR_VIEWS, updateLeadContact, updateLeadContactStatus, type SidebarView,
 } from "@/lib/server/lead-suite";
 import { loadContactsInRange, resolveMetricsRange } from "@/lib/server/lead-suite-range";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import type { BusinessScope, Owner } from "@/lib/business-scope";
 import { computeInsightMetrics, isValidTimeZone } from "@/lib/server/lead-suite-insights";
 import { listScheduled, schedulesLeft, ScheduleError, updateScheduled, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { loadExportTable } from "@/lib/server/export-rows";
@@ -51,7 +53,7 @@ export async function verifyMcpRequest(_request: Request, token?: string): Promi
   return { token, clientId: grant.clientId, scopes: grant.scopes, extra: { userId: grant.userId, grantId: grant.grantId, clientName: grant.clientName } };
 }
 
-type Call = { userId: string; grantId: string; scopes: string[]; credits: number; locale: "es" | "en"; origin: string; request?: Request };
+type Call = { userId: string; /** Negocio activo del request (una lectura por llamada): todo Lead Suite del MCP es de este negocio. */ scope: BusinessScope; grantId: string; scopes: string[]; credits: number; locale: "es" | "en"; origin: string; request?: Request };
 type Args = Record<string, unknown>;
 type Tool = { name: string; scope: Scope; description: string; schema: StandardSchemaWithJSON<Args, Args>; annotations: ToolAnnotations; run: (args: Args, call: Call) => Promise<unknown> };
 
@@ -83,8 +85,8 @@ const compactContact = (contact: LeadContact) => ({ ...contact, message: clip(co
 const pageInfo = (pageNumber: number, totalPages: number) => ({ page: pageNumber, totalPages });
 const isObject = (value: unknown): value is Args => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
-async function ownLead(userId: string, leadId: unknown) {
-  const lead = typeof leadId === "string" && RECORD.test(leadId) ? await getUserLead(userId, leadId) : null;
+async function ownLead(owner: Owner, leadId: unknown) {
+  const lead = typeof leadId === "string" && RECORD.test(leadId) ? await getUserLead(owner, leadId) : null;
   if (!lead) throw new ToolError("Unknown leadId. Use an id from list_leads or search_leads.");
   return lead;
 }
@@ -135,7 +137,7 @@ function agentResult(result: unknown, actions: LeadSuiteAction[], call: Call) {
 }
 
 const agent = (name: string, map?: (args: Args) => Args) => async (args: Args, call: Call) => {
-  const { result, actions } = await runMcpAgentTool({ userId: call.userId, locale: call.locale, timeZone: DEFAULT_TIME_ZONE }, name, map ? map(args) : args);
+  const { result, actions } = await runMcpAgentTool({ userId: call.userId, scope: call.scope, locale: call.locale, timeZone: DEFAULT_TIME_ZONE }, name, map ? map(args) : args);
   return agentResult(result, actions, call);
 };
 
@@ -195,11 +197,11 @@ async function confirmChange(args: Args, call: Call) {
 }
 
 async function proposeDeleteLeads(args: Args, call: Call) {
-  const batch = typeof args.batchId === "string" && RECORD.test(args.batchId) ? await getUserBatch(call.userId, args.batchId) : null;
+  const batch = typeof args.batchId === "string" && RECORD.test(args.batchId) ? await getUserBatch(call.scope, args.batchId) : null;
   if (!batch) throw new ToolError("Unknown batchId. Use an id from list_batches.");
   const ids = [...new Set(Array.isArray(args.leadIds) ? args.leadIds.filter((value): value is string => typeof value === "string" && RECORD.test(value)) : [])].slice(0, MAX_DELETE_LEADS);
   // Names for the preview (one query; batches over 150 leads show ids only). deleteBatchLeads re-checks ownership on confirm.
-  const leads = await listBatchLeads(call.userId, batch.id);
+  const leads = await listBatchLeads(call.scope, batch.id);
   const names = new Map((leads ?? []).map((lead) => [lead.id, lead.name]));
   const rows = (leads ? ids.filter((leadId) => names.has(leadId)) : ids).map((leadId) => ({ leadId, leadName: names.get(leadId) ?? "" }));
   if (!rows.length) throw new ToolError("None of these leads belong to that batch.");
@@ -214,37 +216,37 @@ async function proposeDeleteLeads(args: Args, call: Call) {
 async function recordContact(args: Args, call: Call) {
   const fields = parseContactFields({ ...args, contactedAt: args.contactedAt ?? new Date().toISOString() }, false);
   if (!fields) throw new ToolError("Invalid channel, status, contactedAt (not in the future), message or notes.");
-  const lead = await ownLead(call.userId, args.leadId);
+  const lead = await ownLead(call.scope, args.leadId);
   const input = { leadId: lead.id, channel: fields.channel!, contactedAt: fields.contactedAt!, status: fields.status, message: fields.message ?? "", notes: fields.notes ?? "" };
   // Same contact already logged (a retried call): return it instead of a duplicate.
-  const existing = await findDuplicateContact(call.userId, input);
+  const existing = await findDuplicateContact(call.scope, input);
   if (existing) return { contact: compactContact(existing), replayed: true };
-  const contact = await recordLeadContact(call.userId, input);
-  return { contact: compactContact(contact), lead: await getUserLead(call.userId, lead.id) };
+  const contact = await recordLeadContact(call.scope, input);
+  return { contact: compactContact(contact), lead: await getUserLead(call.scope, lead.id) };
 }
 
 async function updateContact(args: Args, call: Call) {
   const { contactId, ...rest } = args;
   const patch = parseContactFields(rest, true);
   if (!patch || !Object.keys(patch).length) throw new ToolError("Pass at least one valid field to change.");
-  const current = typeof contactId === "string" && RECORD.test(contactId) ? await getLeadContact(call.userId, contactId) : null;
+  const current = typeof contactId === "string" && RECORD.test(contactId) ? await getLeadContact(call.scope, contactId) : null;
   if (!current) throw new ToolError("Unknown contactId. Use an id from lead_history or list_contacts.");
-  const contact = await updateLeadContact(call.userId, current.id, patch);
-  return { contact: compactContact(contact), lead: await getUserLead(call.userId, contact.leadId) };
+  const contact = await updateLeadContact(call.scope, current.id, patch);
+  return { contact: compactContact(contact), lead: await getUserLead(call.scope, contact.leadId) };
 }
 
 async function addNote(args: Args, call: Call) {
-  const lead = await ownLead(call.userId, args.leadId);
+  const lead = await ownLead(call.scope, args.leadId);
   const note = typeof args.note === "string" ? args.note.trim().slice(0, 1000) : "";
   if (!note) throw new ToolError("note is required.");
-  const target = typeof args.contactId === "string" ? await getLeadContact(call.userId, args.contactId) : (await listLeadContacts(call.userId, { leadId: lead.id, perPage: 1 })).items[0];
+  const target = typeof args.contactId === "string" ? await getLeadContact(call.scope, args.contactId) : (await listLeadContacts(call.scope, { leadId: lead.id, perPage: 1 })).items[0];
   if (!target || target.leadId !== lead.id) throw new ToolError("This lead has no recorded contact to attach a note to. Use record_contact instead.");
-  const contact = await updateLeadContact(call.userId, target.id, { notes: (target.notes ? `${target.notes}\n${note}` : note).slice(0, 2000) });
+  const contact = await updateLeadContact(call.scope, target.id, { notes: (target.notes ? `${target.notes}\n${note}` : note).slice(0, 2000) });
   return { contact: compactContact(contact) };
 }
 
 async function rescheduleMessage(args: Args, call: Call) {
-  const row = (await listScheduled(call.userId)).find((item) => item.id === args.id);
+  const row = (await listScheduled(call.scope)).find((item) => item.id === args.id);
   if (!row) throw new ScheduleError("not_found");
   // Unchanged text keeps the scheduled one (updateScheduled requires the full message).
   return { item: await updateScheduled(call.userId, row.id, { sendAt: args.sendAt, subject: args.subject ?? row.subject, body: args.body ?? row.body }) };
@@ -258,18 +260,18 @@ async function getInsights(args: Args, call: Call) {
   const from = new Date(fromMs).toISOString();
   const to = new Date(toMs).toISOString();
   const pageNumber = Number(args.page ?? 1);
-  const contacts = await listLeadContacts(call.userId, { from, to, page: pageNumber, perPage: PAGE });
+  const contacts = await listLeadContacts(call.scope, { from, to, page: pageNumber, perPage: PAGE });
   const out = { contacts: contacts.items.map(compactContact), ...pageInfo(contacts.page, contacts.totalPages) };
   if (pageNumber > 1) return out;
   // Same metrics as the insights page (no AI analysis: the MCP client is the analyst). Previous period included for deltas.
-  const [rows, leads] = await Promise.all([loadContactsInRange(call.userId, new Date(fromMs - (toMs - fromMs)).toISOString(), to), listLeadDirectory(call.userId)]);
+  const [rows, leads] = await Promise.all([loadContactsInRange(call.scope, new Date(fromMs - (toMs - fromMs)).toISOString(), to), listLeadDirectory(call.scope)]);
   const { heat: _heat, ...metrics } = computeInsightMetrics(rows, leads, { from, to, timeZone });
   void _heat;
   return { metrics: { ...metrics, overdue: metrics.overdue.slice(0, 10), categories: metrics.categories.slice(0, 10), cities: metrics.cities.slice(0, 10) }, ...out };
 }
 
 async function exportLeads(args: Args, call: Call) {
-  const table = typeof args.batchId === "string" && RECORD.test(args.batchId) && call.request ? await loadExportTable(call.request, call.userId, args.batchId) : null;
+  const table = typeof args.batchId === "string" && RECORD.test(args.batchId) && call.request ? await loadExportTable(call.request, call.scope, args.batchId) : null;
   if (!table) throw new ToolError("Unknown batchId. Use an id from list_batches.");
   const offset = Number(args.offset ?? 0);
   const limit = Number(args.limit ?? PAGE);
@@ -341,13 +343,13 @@ function buildTools(): Tool[] {
   });
   add("list_leads", "read", READ, `The user's leads by name (20 per page), optionally filtered by contact status or a name substring.`, object({
     status: { type: "string", enum: ["not_contacted", ...CONTACT_STATUSES] }, q: { type: "string", maxLength: 120 }, page,
-  }), async (args, call) => listUserLeads(call.userId, { page: Number(args.page ?? 1), perPage: 20, status: args.status as LeadContactStatus | undefined, query: args.q as string | undefined }));
+  }), async (args, call) => listUserLeads(call.scope, { page: Number(args.page ?? 1), perPage: 20, status: args.status as LeadContactStatus | undefined, query: args.q as string | undefined }));
   add("list_leads_view", "read", READ, "Leads of a quick view: saved (newest first), recent (newest generated) or contacted (most recently contacted).", object({
     view: { type: "string", enum: SIDEBAR_VIEWS }, limit: { type: "integer", minimum: 1, maximum: PAGE },
-  }, ["view"]), async (args, call) => ({ items: await listSidebarLeads(call.userId, args.view as SidebarView, Number(args.limit ?? PAGE)) }));
+  }, ["view"]), async (args, call) => ({ items: await listSidebarLeads(call.scope, args.view as SidebarView, Number(args.limit ?? PAGE)) }));
   add("list_contacts", "read", READ, `Contact history of a lead, most recent first (${PAGE} per page). WhatsApp replies are logged here with status replied.`, object({ leadId: LEAD_ID, page }, ["leadId"]), async (args, call) => {
-    const lead = await ownLead(call.userId, args.leadId);
-    const result = await listLeadContacts(call.userId, { leadId: lead.id, page: Number(args.page ?? 1), perPage: PAGE });
+    const lead = await ownLead(call.scope, args.leadId);
+    const result = await listLeadContacts(call.scope, { leadId: lead.id, page: Number(args.page ?? 1), perPage: PAGE });
     return { items: result.items.map(compactContact), ...pageInfo(result.page, result.totalPages) };
   });
   add("get_pipeline", "read", READ, "Funnel metrics in a date range (default last 30 days, at most 1 year): contacts by channel/status/week, reply rate, pending follow-ups, recent contacts and the latest weekly report.", object({
@@ -355,14 +357,14 @@ function buildTools(): Tool[] {
   }), async (args, call) => {
     const range = resolveMetricsRange(args.from as string | undefined, args.to as string | undefined);
     if (!range) throw new ToolError("Invalid range: from <= to, at most one year.");
-    const [metrics, recent, latestReport] = await Promise.all([getLeadSuiteMetrics(call.userId, range), listLeadContacts(call.userId, { page: 1, perPage: 10 }), getLatestWeeklyReport(call.userId)]);
+    const [metrics, recent, latestReport] = await Promise.all([getLeadSuiteMetrics(call.scope, range), listLeadContacts(call.scope, { page: 1, perPage: 10 }), getLatestWeeklyReport(call.scope)]);
     return { metrics: { ...metrics, pendingFollowUps: metrics.pendingFollowUps.slice(0, 10) }, recentContacts: recent.items.map(compactContact), latestReport: latestReport && { weekStart: latestReport.weekStart, summary: latestReport.summary, suggestions: latestReport.suggestions } };
   });
   add("get_insights", "read", READ, `Contacts in a date range (default last 30 days, at most ${MAX_GET_INSIGHTS_DAYS}), ${PAGE} per page; page 1 also returns the insight metrics (KPIs vs the previous period, funnel, channels, categories, cities, overdue leads).`, object({
     from: { type: "string", maxLength: 40 }, to: { type: "string", maxLength: 40 }, timeZone: { type: "string", maxLength: 64, description: `IANA zone for local hours (default ${DEFAULT_TIME_ZONE}).` }, page,
   }), getInsights);
   add("list_scheduled", "read", READ, "Scheduled emails/WhatsApp messages (pending, failed and last 14 days), soonest first, plus the schedules and WhatsApp quota left this month.", object({}), async (_args, call) => {
-    const [items, left, whatsapp] = await Promise.all([listScheduled(call.userId), schedulesLeft(call.userId), whatsAppMonthlyUsage(call.userId).catch(() => null)]);
+    const [items, left, whatsapp] = await Promise.all([listScheduled(call.scope), schedulesLeft(call.userId), whatsAppMonthlyUsage(call.userId).catch(() => null)]);
     return { items: items.slice(0, PAGE).map((item) => ({ ...item, body: clip(item.body, 300) })), total: items.length, schedulesLeft: Number.isFinite(left) ? left : null, whatsappMonthly: whatsapp };
   });
   add("export_leads", "read", READ, `Rows of a batch as in the Excel/CSV export (first 100 leads of the batch), ${PAGE} per call by default.`, object({
@@ -372,14 +374,14 @@ function buildTools(): Tool[] {
   add("record_contact", "write", WRITE, "Log a contact made with a lead (free). contactedAt defaults to now; status defaults to contacted. Repeated identical calls don't duplicate it.", object({ leadId: LEAD_ID, ...contactFields }, ["leadId", "channel"]), recordContact);
   add("update_contact", "write", WRITE, "Edit a logged contact; pass only the fields that change.", object({ contactId: id("Contact record id from lead_history or list_contacts."), ...contactFields }, ["contactId"]), updateContact);
   add("set_lead_status", "write", WRITE, "Set a lead's status (contacted, replied, meeting, won, lost).", object({ leadId: LEAD_ID, status: { type: "string", enum: CONTACT_STATUSES } }, ["leadId", "status"]), async (args, call) => {
-    const lead = await ownLead(call.userId, args.leadId);
-    return { lead: await updateLeadContactStatus(call.userId, lead.id, args.status as ContactStatus) };
+    const lead = await ownLead(call.scope, args.leadId);
+    return { lead: await updateLeadContactStatus(call.scope, lead.id, args.status as ContactStatus) };
   });
   add("add_note", "write", WRITE, "Append a note to a lead's contact (default: its most recent contact).", object({
     leadId: LEAD_ID, note: { type: "string", minLength: 1, maxLength: 1000 }, contactId: id("Optional contact record id of that lead."),
   }, ["leadId", "note"]), addNote);
   add("save_lead", "write", WRITE, "Save (saved = true) or unsave a lead in the user's saved leads.", object({ leadId: LEAD_ID, saved: { type: "boolean" } }, ["leadId", "saved"]), async (args, call) => {
-    if (!(await setLeadSaved(call.userId, String(args.leadId), args.saved === true))) throw new ToolError("Unknown leadId.");
+    if (!(await setLeadSaved(call.scope, String(args.leadId), args.saved === true))) throw new ToolError("Unknown leadId.");
     return { saved: args.saved === true };
   });
   const scheduledId = id("Scheduled message id from list_scheduled.");
@@ -433,12 +435,13 @@ async function invoke(tool: Tool, args: Args, ctx: ServerContext): Promise<CallT
   const grantId = typeof auth?.extra?.grantId === "string" ? auth.extra.grantId : "";
   if (!auth || !userId || !grantId) return text("Unauthorized.", true);
   const request = ctx.http?.req;
-  const call: Call = { userId, grantId, scopes: auth.scopes, credits: 0, locale: request ? resolveLocale(request) : "es", origin: request ? getPublicOrigin(request) : process.env.APP_URL?.trim().replace(/\/$/, "") ?? "", request };
+  const call: Call = { userId, scope: { userId, businessId: "" }, grantId, scopes: auth.scopes, credits: 0, locale: request ? resolveLocale(request) : "es", origin: request ? getPublicOrigin(request) : process.env.APP_URL?.trim().replace(/\/$/, "") ?? "", request };
   let outcome = "err";
   try {
     if (!call.scopes.includes(tool.scope)) return text(scopeText(tool.scope), true);
     if (rateLimited(`mcp:${grantId}`, RATE.max, RATE.windowMs)) return text("Too many requests; wait a minute and retry.", true);
-    const [user, plan] = await Promise.all([pocketBaseFetch<{ credits?: number; role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=credits,role`), hasActivePlan(userId)]);
+    const [user, plan, scope] = await Promise.all([pocketBaseFetch<{ credits?: number; role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=credits,role`), hasActivePlan(userId), resolveBusinessScope(userId)]);
+    call.scope = scope;
     if (user.role !== "owner" && !plan) return text(`Leadta MCP requires a paid plan: ${links(call).pricing}`, true);
     call.credits = typeof user.credits === "number" && user.credits > 0 ? user.credits : 0;
     const result = text(await tool.run(args, call));

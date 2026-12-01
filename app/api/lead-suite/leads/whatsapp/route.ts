@@ -6,6 +6,8 @@ import { rateLimited } from "@/lib/server/rate-limit";
 import { isWhatsAppCheckAvailable, WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
 import { analyzeBatchWhatsApp, replaceNoWhatsApp } from "@/lib/server/whatsapp-check";
 import { RECORD_ID } from "@/lib/server/leads";
+import { getUserBatch } from "@/lib/server/lead-suite";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 export const maxDuration = 300;
 
@@ -30,10 +32,13 @@ export async function POST(request: Request) {
   if (!(await isWhatsAppCheckAvailable())) return NextResponse.json({ error: "whatsapp_check_unavailable" }, { status: 503 });
 
   try {
+    // Solo lotes del negocio activo: uno de otro negocio de la misma cuenta responde 404 (el resto del flujo valida por usuario).
+    const scope = await resolveBusinessScope(session.user.id);
+    if (!(await getUserBatch(scope, body.batchId))) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
     if (body.action === "check") {
       const result = await analyzeBatchWhatsApp(session.user.id, body.batchId);
       if (!result) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
-      return withRefreshedSession(NextResponse.json(result), session.token);
+      return withRefreshedSession(NextResponse.json({ businessId: scope.businessId, ...result }), session.token);
     }
     const result = await replaceNoWhatsApp(session.user.id, body.batchId, (topUp) =>
       runBusinessSearch(session.user, { topUp }, { locale: resolveLocale(request), startedAt }));
@@ -43,7 +48,7 @@ export async function POST(request: Request) {
       if (result.error === "replace_limit") return NextResponse.json({ error: "replace_limit" }, { status: 429 });
       return NextResponse.json(result.body, { status: result.status });
     }
-    return withRefreshedSession(NextResponse.json(result), session.token);
+    return withRefreshedSession(NextResponse.json({ businessId: scope.businessId, ...result }), session.token);
   } catch (error) {
     if (error instanceof WhatsAppNotConnectedError || error instanceof WhatsAppUnavailableError) {
       return NextResponse.json({ error: "whatsapp_check_unavailable" }, { status: 503 });

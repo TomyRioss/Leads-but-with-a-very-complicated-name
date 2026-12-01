@@ -1,6 +1,8 @@
 import { CONTACT_CHANNELS, LEAD_SUITE_TIMEZONE, type LeadSuiteMetrics, type WeeklyReport } from "@/lib/lead-suite";
 import { sendLeadSuiteWeeklyReport } from "@/lib/server/email";
+import { accountOutcome, alreadySent, hasWeeklyActivity, pendingSections, reportTargets, type ReportTarget } from "@/lib/lead-suite-report-plan";
 import { getLatestWeeklyReport, getLeadSuiteMetrics, listWeeklyReportUsers, saveWeeklyReport } from "@/lib/server/lead-suite";
+import { listBusinesses } from "@/lib/server/workspace/repository";
 import type { Locale } from "@/lib/server/locale";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 import { saveWeekDistribution } from "@/lib/server/lead-suite-week-ranks";
@@ -110,25 +112,74 @@ async function modelReport(digest: ReturnType<typeof metricsDigest>, locale: Loc
   }
 }
 
-async function processUser(user: ReportUser, weeks: ReturnType<typeof previousWeeks>): Promise<"sent" | "skipped"> {
-  const weekStart = weeks.current.from;
-  const latest = await getLatestWeeklyReport(user.id);
-  if (latest?.sentAt && latest.weekStart.slice(0, 10) === weekStart.slice(0, 10)) return "skipped";
+/** Negocios por cuenta calculados a la vez: acota las consultas a PocketBase y las llamadas al modelo. */
+const businessConcurrency = 2;
 
-  const locale = toLocale(user.locale);
-  const [current, previous] = await Promise.all([getLeadSuiteMetrics(user.id, weeks.current), getLeadSuiteMetrics(user.id, weeks.previous)]);
-  if (current.contactsInRange === 0 && previous.contactsInRange === 0) return "skipped";
+type BusinessSection = { target: ReportTarget; report: WeeklyReport };
 
-  const content = (await modelReport(metricsDigest(current, previous), locale, user.id)) ?? fallbackReport(current, previous, locale);
-  const report: WeeklyReport = { weekStart, summary: content.summary, suggestions: content.suggestions, metrics: current, sentAt: null };
-  await saveWeeklyReport(user.id, report);
-  // La Idempotency-Key de Resend (user + semana) evita duplicados si falla el guardado posterior.
-  await sendLeadSuiteWeeklyReport({ userId: user.id, to: user.email, name: user.name, locale, report });
-  await saveWeeklyReport(user.id, { ...report, sentAt: new Date().toISOString() });
-  return "sent";
+async function mapLimited<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index]);
+    }
+  }));
+  return results;
 }
 
-/** Genera, guarda y envía los reportes de la semana anterior y, al terminar, guarda cuántos usuarios obtuvo cada rango. Se detiene antes de `deadline` (ms epoch). */
+/** Reporte de un negocio: null si ya salió esta semana o no tuvo actividad. Se guarda sin sentAt hasta que el email salga. */
+async function buildBusinessSection(user: ReportUser, target: ReportTarget, weeks: ReturnType<typeof previousWeeks>, locale: Locale): Promise<BusinessSection | null> {
+  const scope = { userId: user.id, businessId: target.businessId };
+  const weekStart = weeks.current.from;
+  if (alreadySent(await getLatestWeeklyReport(scope), weekStart)) return null;
+  const [current, previous] = await Promise.all([getLeadSuiteMetrics(scope, weeks.current), getLeadSuiteMetrics(scope, weeks.previous)]);
+  if (!hasWeeklyActivity(current, previous)) return null;
+  const content = (await modelReport(metricsDigest(current, previous), locale, user.id)) ?? fallbackReport(current, previous, locale);
+  const report: WeeklyReport = { weekStart, summary: content.summary, suggestions: content.suggestions, metrics: current, sentAt: null };
+  await saveWeeklyReport(scope, report);
+  return { target, report };
+}
+
+/**
+ * Cuenta = usuario. Un reporte por negocio activo y UN email con una sección por cada negocio pendiente:
+ * los negocios cuyo reporte de la semana ya salió o sin actividad no entran; si no queda ninguno, no se manda nada.
+ * La Idempotency-Key de Resend (usuario + semana) evita duplicados si falla el guardado posterior de sentAt.
+ */
+async function processUser(user: ReportUser, weeks: ReturnType<typeof previousWeeks>): Promise<"sent" | "skipped"> {
+  const locale = toLocale(user.locale);
+  const targets = reportTargets(await listBusinesses(user.id));
+  const built = await mapLimited(targets, businessConcurrency, (target) => buildBusinessSection(user, target, weeks, locale));
+  const sections = pendingSections(built.filter((section): section is BusinessSection => Boolean(section)).map((section) => ({ ...section, sent: false })));
+  if (!sections.length) return accountOutcome(0);
+
+  await sendLeadSuiteWeeklyReport({
+    userId: user.id,
+    to: user.email,
+    name: user.name,
+    locale,
+    weekStart: weeks.current.from,
+    sections: sections.map(({ target, report }) => ({
+      // Una cuenta con un solo negocio recibe el email de siempre, sin encabezado de negocio.
+      businessName: targets.length > 1 ? target.businessName : "",
+      summary: report.summary,
+      suggestions: report.suggestions,
+      contacts: report.metrics.contactsInRange,
+      leads: report.metrics.leadsContactedInRange,
+      replyRate: report.metrics.replyRate,
+      pendingFollowUps: report.metrics.pendingFollowUps.length,
+    })),
+  });
+  const sentAt = new Date().toISOString();
+  // sentAt por negocio recién con el email enviado; un fallo de uno no tira el resto (el próximo cron lo reintenta y Resend deduplica).
+  const saved = await Promise.allSettled(sections.map(({ target, report }) => saveWeeklyReport({ userId: user.id, businessId: target.businessId }, { ...report, sentAt })));
+  const failed = saved.find((outcome) => outcome.status === "rejected");
+  if (failed) throw (failed as PromiseRejectedResult).reason;
+  return accountOutcome(sections.length);
+}
+
+/** Genera, guarda y envía los reportes de la semana anterior (por usuario y negocio, un email por cuenta) y, al terminar, guarda cuántos usuarios obtuvo cada rango. Se detiene antes de `deadline` (ms epoch). */
 export async function runWeeklyReports(now: Date, deadline: number): Promise<WeeklyRunResult> {
   const weeks = previousWeeks(now);
   const result = await processWeeklyReports(weeks, deadline);

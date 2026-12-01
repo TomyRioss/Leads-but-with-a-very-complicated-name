@@ -1,6 +1,7 @@
 import { completenessOf, SEARCH_SOURCES, type PeopleSearchPlan, type PeopleSearchRequest, type PersonCandidate } from "@/lib/people";
 import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import type { Lead, LeadBatch } from "@/lib/types";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 const clip = (value: string | undefined, max: number) => (value ?? "").trim().slice(0, max);
 const httpUrl = (value: string | undefined) => {
@@ -22,12 +23,15 @@ function socialProfilesText(profiles: PersonCandidate["socialProfiles"]) {
     .join("\n");
 }
 
-export async function createPeopleBatch(userId: string, req: PeopleSearchRequest, plan: PeopleSearchPlan): Promise<{ id: string }> {
+/** `businessId`: negocio dueño del lote; sin él, el activo del usuario ("" = sin negocio). */
+export async function createPeopleBatch(userId: string, req: PeopleSearchRequest, plan: PeopleSearchPlan, businessId?: string): Promise<{ id: string }> {
+  const business = businessId ?? (await resolveBusinessScope(userId)).businessId;
   const location = clip(req.location || plan.location, 100);
   const batch = await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
     method: "POST",
     body: JSON.stringify({
       user: userId,
+      business,
       kind: "person",
       query: clip(req.query, 300),
       plan,

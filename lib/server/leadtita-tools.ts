@@ -24,6 +24,7 @@ import {
   setLeadsSaved,
   listRecentBatches,
   MAX_FILTER_BATCH_LEADS,
+  getUserLead,
   recordLeadContact,
   updateUserLead,
   type BatchLead,
@@ -46,7 +47,9 @@ import { createHash } from "node:crypto";
 import { fetchPublicHtml } from "@/lib/server/contact-scrape";
 import { enqueueWhatsApp, getLeadWhatsApp, isWhatsAppConfigured, isWhatsAppConnected, WHATSAPP_BATCH_MAX, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { COMMERCIAL_SECTORS_MAX, SERVICE_OFFERING_MAX, updateCommercialProfile, type CommercialProfile } from "@/lib/server/user-profile";
-import { activeServiceOffering } from "@/lib/server/workspace/active";
+import { activeServiceOffering, resolveBusinessScope } from "@/lib/server/workspace/active";
+import { getBusiness } from "@/lib/server/workspace/repository";
+import type { BusinessScope } from "@/lib/business-scope";
 import { markLeadtitaDraftsSent, saveLeadtitaDrafts, type LeadtitaDraftItem, type LeadtitaSentDraft } from "@/lib/server/leadtita-drafts";
 import type { ChangeExtra, ConfirmedChange, LeadPreview, LeadSuiteAction, PendingPayload, ProposalInput } from "@/lib/server/lead-suite-agent";
 
@@ -55,6 +58,8 @@ import type { ChangeExtra, ConfirmedChange, LeadPreview, LeadSuiteAction, Pendin
 
 export type LeadtitaHelpers = {
   userId: string;
+  /** Usuario + negocio activo del turno: listas, métricas y lotes de las tools son de este negocio. */
+  scope: BusinessScope;
   locale: "es" | "en";
   leadByRef(ref: unknown): LeadMatch | undefined;
   refOf(lead: LeadMatch): string;
@@ -222,8 +227,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
 
   if (name === "followup_feedback") {
     const [metrics, recent] = await Promise.all([
-      getLeadSuiteMetrics(h.userId, { from: ago30(), to: new Date().toISOString() }),
-      listLeadContacts(h.userId, { perPage: 5 }),
+      getLeadSuiteMetrics(h.scope, { from: ago30(), to: new Date().toISOString() }),
+      listLeadContacts(h.scope, { perPage: 5 }),
     ]);
     const channels = Object.entries(metrics.byChannel).filter(([, count]) => count > 0).map(([channel, count]) => `${channel} ${count}`);
     return {
@@ -267,8 +272,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     const [brief, phone, whatsappConnected, gmailConnected] = await Promise.all([
       getLeadPainBrief(h.userId, lead.id).catch(() => null),
       needsWhatsApp ? getLeadWhatsApp(h.userId, lead.id).catch(() => "") : Promise.resolve(""),
-      needsWhatsApp ? isWhatsAppConnected(h.userId) : Promise.resolve(false),
-      needsEmail ? hasGmail(h.userId).catch(() => false) : Promise.resolve(false),
+      needsWhatsApp ? isWhatsAppConnected(h.userId, h.scope.businessId || undefined) : Promise.resolve(false),
+      needsEmail ? hasGmail(h.userId, h.scope.businessId || undefined).catch(() => false) : Promise.resolve(false),
     ]);
     h.push({
       type: "message_suggestions",
@@ -324,18 +329,18 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
   }
 
   if (name === "list_batches") {
-    const batches = await listRecentBatches(h.userId, BATCH_LIST_LIMIT);
+    const batches = await listRecentBatches(h.scope, BATCH_LIST_LIMIT);
     if (!batches.length) return { batches: [], note: "The user has no lead batches yet." };
     return { batches: batches.map((batch) => ({ ref: h.batchRef(batch), label: batchLabel(batch), count: batch.resultCount, date: day(batch.createdAt || null) })) };
   }
 
   if (name === "list_saved_leads") {
-    const leads = await listSidebarLeads(h.userId, "saved", 150);
+    const leads = await listSidebarLeads(h.scope, "saved", 150);
     return { count: leads.length, leads: leads.map(({ name, category, city, contactStatus, phone, website, batchDate }) => ({ name, category, city, contactStatus, phone, website, batchDate })) };
   }
 
   if (name === "propose_unsave_saved_leads") {
-    const leads = await listSidebarLeads(h.userId, "saved", 150);
+    const leads = await listSidebarLeads(h.scope, "saved", 150);
     if (!leads.length) return { removed: 0, note: "The user has no saved leads." };
     return h.propose({ kind: "unsave_saved_leads", leadId: "", leadName: "", data: {}, extra: { leadIds: leads.map((lead) => lead.id).join(","), count: leads.length } });
   }
@@ -344,7 +349,7 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     const batch = h.batchByRef(args.batchRef);
     if (!batch) return { error: "Unknown batchRef. Call list_batches first." };
     if (!h.internalCall) return { error: "Batch analysis is unavailable in this request." };
-    const leads = await listBatchLeads(h.userId, batch.id);
+    const leads = await listBatchLeads(h.scope, batch.id);
     if (!leads || leads.length > 25) return { error: "This batch has more than 25 leads; narrow the request to a smaller batch so every message can be drafted in one turn." };
     const focus = str(args.focus, 300);
     const result = await (await useCases.analysis())(await sessionUser(h.userId), { batchId: batch.id, action: "pain_points", reuseExistingPain: true, ...(focus ? { focus } : {}) }, { locale: h.locale });
@@ -369,8 +374,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     const needsWhatsApp = drafts.some((draft) => draft.channel === "whatsapp");
     const needsEmail = drafts.some((draft) => draft.channel === "email");
     const [whatsappConnected, gmailConnected] = await Promise.all([
-      needsWhatsApp ? isWhatsAppConnected(h.userId) : Promise.resolve(false),
-      needsEmail ? hasGmail(h.userId).catch(() => false) : Promise.resolve(false),
+      needsWhatsApp ? isWhatsAppConnected(h.userId, h.scope.businessId || undefined) : Promise.resolve(false),
+      needsEmail ? hasGmail(h.userId, h.scope.businessId || undefined).catch(() => false) : Promise.resolve(false),
     ]);
     const cards: { type: "message_suggestions"; leadId: string; leadName: string; previouslyContacted: boolean; sendChannels: { whatsapp: boolean; email: boolean }; hasRecipient: { whatsapp: boolean; email: boolean }; painSources?: LeadPainEvidence[]; messages: { channel: "whatsapp" | "email"; subject: string; text: string }[] }[] = [];
     for (let offset = 0; offset < drafts.length; offset += 5) {
@@ -399,7 +404,7 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     if (!batch) return { error: "Unknown batchRef. Call list_batches first." };
     const rules = parseLeadRules(args.rules);
     if (!rules?.length) return { error: `Pass 1-${MAX_LEAD_RULES} valid rules (starts_with/contains/not_contains need a value).` };
-    const leads = await listBatchLeads(h.userId, batch.id);
+    const leads = await listBatchLeads(h.scope, batch.id);
     if (!leads) return { error: `This batch has more than ${MAX_FILTER_BATCH_LEADS} leads and can't be filtered from the chat.` };
     const discard = leads.filter((lead) => !matchesLeadRules(lead, rules));
     if (!discard.length) return { nothingToDiscard: true, kept: leads.length, note: "Every lead of the batch already matches; tell the user in one line." };
@@ -663,6 +668,34 @@ export type LeadtitaConfirmed = ConfirmedChange & { nextProposal?: ProposalInput
 /** Signs a proposal for this user (lead-suite-agent's signPendingChange; passed in to avoid a runtime import cycle). */
 export type ProposalSigner = (input: ProposalInput) => string;
 
+/**
+ * Negocio donde se aplica una tarjeta: el firmado al proponerla (debe seguir siendo del usuario y estar activo) o, en tarjetas sin firma, el activo de ahora.
+ * Así confirmar después de cambiar de negocio nunca mezcla lotes.
+ */
+async function cardScope(userId: string, extra: ChangeExtra): Promise<BusinessScope> {
+  const signed = typeof extra.businessId === "string" ? extra.businessId : "";
+  if (!signed) return resolveBusinessScope(userId);
+  if (!RECORD.test(signed) || !(await getBusiness(userId, signed))) throw new Error("Business not found.");
+  return { userId, businessId: signed };
+}
+
+/** Aviso (es/en) de leads que la cuenta ya tenía en otro negocio y se agregaron a este sin cobrar. */
+export function alreadyRegisteredNote(locale: "es" | "en", info: { count: number; businesses: string[] }) {
+  const where = info.businesses.join(", ");
+  if (locale === "en") return `${info.count} ${info.count === 1 ? "lead was" : "leads were"} already registered${where ? ` in ${where}` : " in another of your businesses"}: added to this business at no cost.`;
+  return `${info.count} ${info.count === 1 ? "lead ya estaba registrado" : "leads ya estaban registrados"}${where ? ` en ${where}` : " en otro de tus negocios"}: se agregaron a este negocio sin costo.`;
+}
+
+/** { count, businesses } de body.alreadyRegistered (lo arma runBusinessSearch); null si no hay. */
+function alreadyRegisteredOf(body: Record<string, unknown>): { count: number; businesses: string[] } | null {
+  const raw = body.alreadyRegistered;
+  if (!raw || typeof raw !== "object") return null;
+  const { count, businesses } = raw as { count?: unknown; businesses?: unknown };
+  const total = Number(count);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return { count: Math.trunc(total), businesses: Array.isArray(businesses) ? businesses.filter((name): name is string => typeof name === "string" && Boolean(name)).slice(0, 5).map((name) => name.slice(0, 100)) : [] };
+}
+
 /** Returns null when the change isn't a Leadtita one. Each branch is safe to replay (single effect per confirmed card). */
 export async function applyLeadtitaChange(userId: string, payload: PendingPayload, call: InternalCall, sign?: ProposalSigner): Promise<LeadtitaConfirmed | null> {
   const extra = payload.extra ?? {};
@@ -670,7 +703,7 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
   // Fingerprint of this exact signed card: a replay of it finds its own batch, a sibling card doesn't.
   const cardKey = createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 32);
 
-  if (payload.kind === "import_leads" || payload.kind === "import_contacts") return applyImport(userId, payload);
+  if (payload.kind === "import_leads" || payload.kind === "import_contacts") return applyImport(userId, payload, payload.kind === "import_leads" ? await cardScope(userId, extra) : undefined);
   if (payload.kind === "unsave_saved_leads") {
     const savedIds = await setLeadsSaved(userId, String(extra.leadIds ?? "").split(","), false);
     return { kind: payload.kind, leadName: "", summary: { unsaved: savedIds.length } };
@@ -679,7 +712,7 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
   if (payload.kind === "send_whatsapp_batch") return applyWhatsApp(userId, payload);
 
   if (payload.kind === "add_lead") {
-    const result = await addManualLead(userId, extra as { name: string });
+    const result = await addManualLead(await cardScope(userId, extra), extra as { name: string });
     return { kind: payload.kind, leadName: result.lead.name, lead: result.lead, summary: { created: result.created, batchId: result.batchId } };
   }
 
@@ -704,13 +737,14 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
   if (payload.kind === "search_businesses") {
     const keywords = splitKeywords(extra.keywords);
     const count = Number(extra.count);
+    const scope = await cardScope(userId, extra);
     // Replay guard: this card already launched its search. Concurrent replays hit the credit lock (409).
-    const previous = await findRecentBatch(userId, { sinceIso: since, cardKey });
+    const previous = await findRecentBatch(scope, { sinceIso: since, cardKey });
     if (previous) return { kind: payload.kind, leadName: "", summary: { batchId: previous.id, delivered: previous.result_count ?? 0, charged: (await featurePricing("lead_search", CREDITS_PER_LEAD)).cost(previous.result_count ?? 0), replayed: true } };
     const filters = Object.fromEntries(BUSINESS_FILTER_KEYS.filter((key) => extra[key] !== undefined).map((key) => [key, key === "skipClosed" ? true : extra[key]]));
     const countries = extra.countries ? String(extra.countries).split(KEYWORD_SEPARATOR).filter(Boolean) : undefined;
     const rules = parseLeadRules(extra.rules) ?? [];
-    const result = okBody(await (await useCases.businessSearch())({ id: userId }, { keywords, country: extra.country, ...(countries ? { countries } : {}), province: extra.province ?? "", district: extra.district ?? "", count, filters, customFilters: rules, cardKey }, { locale: call.locale }));
+    const result = okBody(await (await useCases.businessSearch())({ id: userId }, { keywords, country: extra.country, ...(countries ? { countries } : {}), province: extra.province ?? "", district: extra.district ?? "", count, filters, customFilters: rules, cardKey }, { locale: call.locale, businessId: scope.businessId }));
     const delivered = Array.isArray(result.leads) ? result.leads.length : 0;
     const batchId = String(result.batchId ?? "");
     const missing = Number(result.missing);
@@ -720,7 +754,8 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
       ? await nextTopUpProposal({ id: batchId, keywords, country: String(extra.country), province: String(extra.province ?? ""), district: String(extra.district ?? ""), missing, topupRounds: 0 }, { filters: presenceFilters(extra), countries, rules, label: typeof extra.label === "string" ? extra.label : "" })
       : null;
     const skippedOwned = Number(result.skippedOwned) || 0;
-    return { kind: payload.kind, leadName: "", summary: { batchId, delivered, charged: Number(result.creditsUsed ?? delivered * CREDITS_PER_LEAD), preview: previewLeads(result.leads), ...(known ? { missing } : {}), ...(skippedOwned > 0 ? { skippedOwned } : {}) }, ...(nextProposal ? { nextProposal } : {}) };
+    const registered = alreadyRegisteredOf(result);
+    return { kind: payload.kind, leadName: "", summary: { batchId, delivered, charged: Number(result.creditsUsed ?? delivered * CREDITS_PER_LEAD), preview: previewLeads(result.leads), ...(known ? { missing } : {}), ...(skippedOwned > 0 ? { skippedOwned } : {}), ...(registered ? { alreadyRegistered: registered.count, alreadyRegisteredIn: registered.businesses, alreadyRegisteredNote: alreadyRegisteredNote(call.locale, registered) } : {}) }, ...(nextProposal ? { nextProposal } : {}) };
   }
 
   if (payload.kind === "topup_batch") {
@@ -734,12 +769,13 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
     const known = result.missing !== undefined && Number.isFinite(missing);
     const round = Number.isInteger(Number(result.round)) ? Number(result.round) : Number(extra.round);
     const batchId = String(extra.batchId);
+    const topUpRegistered = alreadyRegisteredOf(result);
     const nextProposal = known && !result.replayed && leads.length > 0
       ? await nextTopUpProposal({ id: batchId, keywords: splitKeywords(extra.keywords), country: String(extra.country), province: String(extra.province ?? ""), district: String(extra.district ?? ""), missing, topupRounds: round }, { filters: presenceFilters(extra), countries: cardCountries(extra), rules: parseLeadRules(extra.rules) ?? [], label: typeof extra.label === "string" ? extra.label : "" })
       : null;
     return {
       kind: payload.kind, leadName: "",
-      summary: { batchId, delivered: leads.length, charged: Number(result.creditsUsed ?? 0), preview: previewLeads(leads), ...(known ? { missing } : {}), round, ...(result.replayed ? { replayed: true } : {}), ...(Number(result.skippedOwned) > 0 ? { skippedOwned: Number(result.skippedOwned) } : {}) },
+      summary: { batchId, delivered: leads.length, charged: Number(result.creditsUsed ?? 0), preview: previewLeads(leads), ...(known ? { missing } : {}), round, ...(result.replayed ? { replayed: true } : {}), ...(Number(result.skippedOwned) > 0 ? { skippedOwned: Number(result.skippedOwned) } : {}), ...(topUpRegistered ? { alreadyRegistered: topUpRegistered.count, alreadyRegisteredIn: topUpRegistered.businesses, alreadyRegisteredNote: alreadyRegisteredNote(call.locale, topUpRegistered) } : {}) },
       ...(nextProposal ? { nextProposal } : {}),
     };
   }
@@ -755,9 +791,10 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
   if (payload.kind === "search_people" && peopleSearchEnabled) {
     const count = Number(extra.count);
     const query = String(extra.query ?? "");
-    const previous = await findRecentBatch(userId, { sinceIso: since, cardKey });
+    const scope = await cardScope(userId, extra);
+    const previous = await findRecentBatch(scope, { sinceIso: since, cardKey });
     if (previous) return { kind: payload.kind, leadName: "", summary: { batchId: previous.id, delivered: previous.result_count ?? 0, charged: (await featurePricing("people_search", CREDITS_PER_PERSON)).cost(previous.result_count ?? 0), replayed: true } };
-    const result = okBody(await (await useCases.peopleSearch())(await sessionUser(userId), { query, location: extra.location ?? "", count, locale: call.locale, includeMeta: true, cardKey }, { locale: call.locale }));
+    const result = okBody(await (await useCases.peopleSearch())(await sessionUser(userId), { query, location: extra.location ?? "", count, locale: call.locale, includeMeta: true, cardKey }, { locale: call.locale, businessId: scope.businessId }));
     return { kind: payload.kind, leadName: "", summary: { batchId: String(result.batchId ?? ""), delivered: Number(result.delivered ?? 0), charged: Number(result.charged ?? 0), preview: previewLeads(result.leads) } };
   }
 
@@ -975,11 +1012,13 @@ async function mapLimited<T>(items: T[], limit: number, task: (item: T) => Promi
 }
 
 /** Replay-safe: rows are re-deduped against the current leads/contacts, so a second "Yes" writes nothing. */
-export async function applyImport(userId: string, payload: PendingPayload): Promise<ConfirmedChange> {
+export async function applyImport(userId: string, payload: PendingPayload, scopeOverride?: BusinessScope): Promise<ConfirmedChange> {
   const rows = payload.rows ?? [];
   const file = String(payload.extra?.file ?? payload.leadName);
   if (payload.kind === "import_leads") {
-    const plan = planLeadImport(rows, await listLeadDirectory(userId));
+    // Negocio de la tarjeta: el directorio (dedupe) y los lotes creados son de ese negocio.
+    const scope = scopeOverride ?? await cardScope(userId, payload.extra ?? {});
+    const plan = planLeadImport(rows, await listLeadDirectory(scope));
     const planned = [...plan.toCreate];
     let created = 0;
     let failed = 0;
@@ -988,11 +1027,11 @@ export async function applyImport(userId: string, payload: PendingPayload): Prom
       if (payload.extra?.target === "new_batch") {
         batchId = (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
           method: "POST",
-          body: JSON.stringify({ user: userId, keywords: [file.slice(0, 120)], country: IMPORT_BATCH_COUNTRY, province: "", district: "", requested_count: plan.toCreate.length, result_count: 0, status: "completed", created_at: new Date().toISOString() }),
+          body: JSON.stringify({ user: userId, ...(scope.businessId ? { business: scope.businessId } : {}), keywords: [file.slice(0, 120)], country: IMPORT_BATCH_COUNTRY, province: "", district: "", requested_count: plan.toCreate.length, result_count: 0, status: "completed", created_at: new Date().toISOString() }),
         })).id;
       } else {
         // First row through addManualLead: it finds or creates the user's Manual batch and counts itself.
-        const first = await addManualLead(userId, plan.toCreate[0] as ManualLeadInput);
+        const first = await addManualLead(scope, plan.toCreate[0] as ManualLeadInput);
         batchId = first.batchId;
         if (first.created) created++;
         plan.toCreate.shift();
@@ -1049,7 +1088,7 @@ const fileLine = (h: LeadtitaHelpers, file: { id: string; name: string; mimeType
 
 async function runDriveTool(h: LeadtitaHelpers, name: string, args: Record<string, unknown>): Promise<unknown> {
   try {
-    const connection = await getConnection(h.userId);
+    const connection = await getConnection(h.userId, h.scope.businessId || undefined);
     if (!connection) throw new GoogleNotConnectedError();
     if (name === "list_google_files") {
       // Per-message attachments only: nothing kept on the account to list (an attached file is already in this turn).
@@ -1103,7 +1142,7 @@ export const googleActionTools = [
 
 export const GOOGLE_ACTIONS_PROMPT = "EMAIL & MEETINGS: when the user explicitly asks to send an email, use propose_send_email (use verified details already in context; call lead_brief only when needed details or contact history are missing; follow MESSAGES for initial sales outreach and keep the subject separate). Several leads → propose_send_email_batch. To schedule a meeting use propose_create_meeting (ask the date/time if missing; default 30 minutes). Nothing is sent or scheduled until the user confirms the card. To send LATER ('in 2 hours', 'tomorrow at 9'), pass sendAt on the send tool: the message goes to the user's 'Programados' queue and is sent at that time. If Gmail or Calendar isn't connected, say so in one line; the app shows the connect button. Include every lead the user asked for; if the result has skippedWithoutEmail, name each skipped lead in one line and say it has no valid email.";
 
-type GoogleHelpers = Pick<LeadtitaHelpers, "userId" | "leadByRef" | "propose" | "canPropose" | "push" | "timeZone">;
+type GoogleHelpers = Pick<LeadtitaHelpers, "userId" | "scope" | "leadByRef" | "propose" | "canPropose" | "push" | "timeZone">;
 const emailOk = (value: string) => isValidGmailAddress(value);
 
 /**
@@ -1123,7 +1162,7 @@ const proposalIdOk = (value: unknown) => value === undefined || (typeof value ==
 const rowSentDrafts = (rows: Record<string, string>[]): LeadtitaSentDraft[] => rows.flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : []));
 
 async function requireFeature(h: GoogleHelpers, feature: "gmail" | "calendar") {
-  const ok = feature === "gmail" ? await hasGmail(h.userId) : await hasCalendar(h.userId);
+  const ok = feature === "gmail" ? await hasGmail(h.userId, h.scope.businessId || undefined) : await hasCalendar(h.userId, h.scope.businessId || undefined);
   if (!ok) h.push({ type: "google_feature_connect", feature });
   return ok;
 }
@@ -1274,6 +1313,12 @@ async function alreadyLogged(userId: string, leadId: string, sinceIso: string, m
   return items.some((contact) => contact.message === message && (!status || contact.status === status));
 }
 
+/** Negocio por el que sale un envío: el del lead (su lote); si el lead todavía no tiene, el activo. undefined = sin negocio. */
+async function sendBusinessId(userId: string, leadId: string | undefined): Promise<string | undefined> {
+  const lead = leadId ? await getUserLead(userId, leadId).catch(() => null) : null;
+  return lead?.businessId || (await resolveBusinessScope(userId)).businessId || undefined;
+}
+
 export async function applyGoogleAction(userId: string, payload: PendingPayload): Promise<ConfirmedChange> {
   const extra = payload.extra ?? {};
   const since = new Date(payload.iat).toISOString();
@@ -1289,8 +1334,9 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
     }
     const quota = await reserveGmailDailyUsage(userId, 1);
     if (!quota.granted) return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 0, skipped: 1, limitReached: true } };
+    const businessId = await sendBusinessId(userId, payload.leadId);
     try {
-      await sendGmail(userId, { to: String(extra.to), subject, text: body });
+      await sendGmail(userId, { to: String(extra.to), subject, text: body }, businessId);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       throw error;
@@ -1313,8 +1359,10 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
     const quota = await reserveGmailDailyUsage(userId, pending.length);
     const permitted = pending.slice(0, quota.granted);
     let result: Awaited<ReturnType<typeof sendGmailBatch>>;
+    // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
+    const businessId = await sendBusinessId(userId, rows[0]?.leadId);
     try {
-      result = await sendGmailBatch(userId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX });
+      result = await sendGmailBatch(userId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, businessId) });
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       throw error;
@@ -1369,7 +1417,7 @@ export const WHATSAPP_PROMPT = whatsAppEnabled
 const firstWords = (value: string) => (value.length > 60 ? `${value.slice(0, 60).trimEnd()}…` : value).replace(/\s+/g, " ");
 
 async function proposeWhatsApp(h: LeadtitaHelpers, args: Record<string, unknown>): Promise<unknown> {
-  const connected = await isWhatsAppConnected(h.userId);
+  const connected = await isWhatsAppConnected(h.userId, h.scope.businessId || undefined);
   if (!connected) h.push({ type: "whatsapp_connect" });
   const rows: Record<string, string>[] = [];
   const skipped: string[] = [];
@@ -1405,7 +1453,7 @@ async function applyWhatsApp(userId: string, payload: PendingPayload): Promise<C
     phone: row.phone,
     text: row.text,
   }));
-  const result = await enqueueWhatsApp(userId, items);
+  const result = await enqueueWhatsApp(userId, items, await sendBusinessId(userId, payload.rows?.[0]?.leadId));
   // Queued (or already queued by a replay) messages leave /propuestas as sent; rejected ones stay as drafts.
   const accepted = new Set([...result.queued, ...result.duplicates]);
   await markLeadtitaDraftsSent(userId, rowSentDrafts((payload.rows ?? []).filter((_row, index) => accepted.has(items[index].ref))));

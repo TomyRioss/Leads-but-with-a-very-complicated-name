@@ -5,7 +5,6 @@ import type { ApiResult } from "@/lib/server/api-result";
 import type { Locale } from "@/lib/server/locale";
 import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
-import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
 import { hasGmail } from "@/lib/server/google-connections";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
@@ -14,7 +13,7 @@ import { recordLeadContact } from "@/lib/server/lead-suite";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
-import { appendCampaignBatch, getBusiness, getCampaign, getLeadEmail, getProposal, listBusinesses, patchProposal, updateBusiness } from "@/lib/server/workspace/repository";
+import { appendCampaignBatch, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listBusinesses, patchProposal, updateBusiness } from "@/lib/server/workspace/repository";
 
 // Casos de uso de "Mis campañas / Mis propuestas" que coordinan otros módulos (búsqueda, Gmail, WhatsApp).
 
@@ -31,7 +30,8 @@ export async function searchCampaignLeads(user: Pick<AppUser, "id">, campaignId:
   const business = await getBusiness(user.id, campaign.businessId);
   if (!business) return { status: 404, body: { error: "not_found" } };
 
-  const result = await runBusinessSearch(user, { keywords: searchKeywords(campaign), country: business.country || business.location, count }, { locale });
+  // El lote queda en el negocio de la campaña (no en el activo, que puede ser otro al momento de buscar).
+  const result = await runBusinessSearch(user, { keywords: searchKeywords(campaign), country: business.country || business.location, count }, { locale, businessId: campaign.businessId });
   const batchId = result.status === 200 && typeof result.body.batchId === "string" ? result.body.batchId : "";
   if (!batchId) return result; // Error de la búsqueda tal cual /api/search (mensaje, credits, required).
   await appendCampaignBatch(campaign.id, batchId);
@@ -77,8 +77,8 @@ export async function editBusiness(userId: string, id: string, rawBody: unknown)
 }
 
 /**
- * Elimina un negocio propio (PocketBase borra en cascada sus campañas, propuestas y conexión Google).
- * Si era el activo (o el usuario no tenía uno válido), activa el más reciente que quede o deja active_business vacío.
+ * Borrado lógico de un negocio propio: active = false y nada se elimina (lotes, leads, contactos, campañas, propuestas y conexión Google
+ * quedan en la base, los filtros los ocultan). Si era el activo (o el usuario no tenía uno válido), activa el más reciente que quede.
  */
 export async function deleteBusiness(userId: string, id: string): Promise<Outcome<{ deletedId: string; activeId: string }>> {
   if (!isRecordId(id)) return fail(404, "not_found");
@@ -87,9 +87,9 @@ export async function deleteBusiness(userId: string, id: string): Promise<Outcom
   if (!business) return fail(404, "not_found");
   // El último no se borra: listBusinessesWithProfile lo recrearía desde el perfil comercial en el próximo GET.
   if (owned.length <= 1) return fail(409, "last_business");
-  // Best-effort: si el worker no responde, el negocio se borra igual (sus callbacks se ignoran por negocio inexistente).
+  // Best-effort: si el worker no responde, el negocio se desactiva igual (sus callbacks se ignoran por negocio inactivo).
   if (isWhatsAppConfigured()) await stopBusinessWhatsAppSession(business.id, userId).catch(() => undefined);
-  await pocketBaseFetch(`/api/collections/businesses/records/${encodeURIComponent(business.id)}`, { method: "DELETE" });
+  await deactivateBusiness(userId, business.id);
   const activeId = activeBefore && activeBefore !== business.id ? activeBefore : await activateLatestBusiness(userId);
   return { ok: true, value: { deletedId: business.id, activeId } };
 }
@@ -115,6 +115,11 @@ export async function sendProposal(userId: string, id: string): Promise<Outcome<
   if (proposal.status === "sent" || sending.has(proposal.id)) return fail(409, "already_sent");
   sending.add(proposal.id);
   try {
+    // El lead tiene que ser de este negocio: se envía con el Gmail/WhatsApp de la propuesta y el contacto se registra en su Lead Suite.
+    if (isRecordId(proposal.leadId) && !(await leadInBusiness(userId, proposal.leadId, proposal.businessId))) {
+      await patchProposal(proposal.id, { status: "failed", error: "recipient_missing" });
+      return fail(SEND_STATUS.recipient_missing, "recipient_missing");
+    }
     const code = proposal.channel === "gmail" ? await deliverGmail(userId, proposal) : await deliverWhatsApp(userId, proposal);
     if (code) {
       await patchProposal(proposal.id, { status: "failed", error: code });
@@ -128,13 +133,15 @@ export async function sendProposal(userId: string, id: string): Promise<Outcome<
 
 /** "" = enviado; si no, el código de error del contrato. */
 async function deliverGmail(userId: string, proposal: Proposal): Promise<string> {
-  if (!await hasGmail(userId)) return "needs_gmail";
-  const to = isValidEmail(proposal.to) ? proposal.to : proposal.leadId ? await getLeadEmail(userId, proposal.leadId) : "";
+  // Cada negocio manda con su propio Gmail: el de la propuesta, no el activo.
+  const businessId = proposal.businessId;
+  if (!await hasGmail(userId, businessId)) return "needs_gmail";
+  const to = isValidEmail(proposal.to) ? proposal.to : proposal.leadId ? await getLeadEmail(userId, proposal.leadId, businessId) : "";
   if (!to || !isValidEmail(to)) return "recipient_missing";
   const quota = await reserveGmailDailyUsage(userId, 1);
   if (!quota.granted) return "limit_reached";
   try {
-    await sendGmail(userId, { to, subject: proposal.subject, text: proposal.body });
+    await sendGmail(userId, { to, subject: proposal.subject, text: proposal.body }, businessId);
   } catch (error) {
     await quota.settle(0).catch(() => undefined);
     if (error instanceof GmailNotConnectedError) return "needs_gmail";
@@ -143,30 +150,31 @@ async function deliverGmail(userId: string, proposal: Proposal): Promise<string>
     return "send_failed";
   }
   if (proposal.leadId) {
-    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }).catch(() => undefined);
+    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId }).catch(() => undefined);
   }
   return "";
 }
 
 /** Cola del worker Baileys (espaciado, cupo mensual). El callback "sent" del worker registra el contacto en Lead Suite. */
 async function deliverWhatsApp(userId: string, proposal: Proposal): Promise<string> {
-  if (!await isWhatsAppConnected(userId)) return "needs_whatsapp";
+  const businessId = proposal.businessId;
+  if (!await isWhatsAppConnected(userId, businessId)) return "needs_whatsapp";
   // El worker exige un lead (su callback registra el contacto): sin lead no hay destinatario válido.
   if (!proposal.leadId) return "recipient_missing";
   // /explorar guarda el destinatario como dígitos E.164 sin "+".
   const phone = whatsAppDigits(/^\d{8,15}$/.test(proposal.to) ? `+${proposal.to}` : proposal.to) || await getLeadWhatsApp(userId, proposal.leadId);
   if (!phone) return "recipient_missing";
-  const quota = await whatsAppMonthlyUsage(userId).catch(() => null);
+  const quota = await whatsAppMonthlyUsage(userId, businessId).catch(() => null);
   if (quota && quota.remaining < 1) return "limit_reached";
   // Ref estable por propuesta: un reintento llega al worker como duplicado y no se manda dos veces.
   const ref = createHash("sha256").update(`proposal:${userId}:${proposal.id}`).digest("hex").slice(0, 40);
   try {
-    const result = await enqueueWhatsApp(userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }]);
+    const result = await enqueueWhatsApp(userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], businessId);
     if (result.invalid.length) return "recipient_missing";
     if (result.queued.includes(ref)) return "";
     if (!result.duplicates.includes(ref)) return "send_failed";
     // Ya estaba en el worker: solo cuenta como enviado si no falló allá.
-    return (await getWhatsAppMessageStatus(userId, ref)).status === "failed" ? "send_failed" : "";
+    return (await getWhatsAppMessageStatus(userId, ref, businessId)).status === "failed" ? "send_failed" : "";
   } catch (error) {
     if (error instanceof WhatsAppNotConnectedError) return "needs_whatsapp";
     console.error("Proposal WhatsApp send failed", error instanceof Error ? error.name : "unknown");

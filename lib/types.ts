@@ -88,6 +88,8 @@ export type Lead = {
 export type LeadBatch = {
   id: string;
   user?: string;
+  /** Negocio dueño del lote (migración 1796300000); "" = sin negocio. */
+  business?: string;
   keywords: string[];
   country: string;
   province: string;

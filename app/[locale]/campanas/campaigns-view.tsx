@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Building2, CircleCheck, CopyX, Loader2, Megaphone, Search, Send, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, CopyX, Loader2, Megaphone, Search, Send, Sparkles, Users } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { CampaignsStep, CompetitorGroup, CompetitorList, LeadsStep } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
@@ -12,7 +13,7 @@ import { splitCompetitors, type ExploreLead } from "@/lib/explore/types";
 import type { Lead } from "@/lib/types";
 import type { Business, SalesCampaign } from "@/lib/workspace/types";
 import {
-  EmptyState, ErrorBanner, FilterChip, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
+  EmptyState, ErrorBanner, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
 } from "@/app/workspace/workspace-ui";
 
 
@@ -109,11 +110,11 @@ export function CampaignsView() {
   const errorMessage = useErrorMessage();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const businessId = searchParams.get("business") ?? "";
+  // Las campañas son las del negocio activo (el servidor resuelve cuál); no hay filtro por URL.
+  const businessId = useActiveBusinessId();
   const campaignParam = searchParams.get("campaign") ?? "";
   const [campaigns, setCampaigns] = useState<SalesCampaign[] | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [businessesOk, setBusinessesOk] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState("");
   const [error, setError] = useState("");
@@ -123,23 +124,43 @@ export function CampaignsView() {
   const [searchError, setSearchError] = useState<{ message: string; credits: boolean } | null>(null);
   const [searchDone, setSearchDone] = useState<{ created: number; skipped: number } | null>(null);
   const leadsRequest = useRef(0);
+  const campaignsRequest = useRef(0);
+
+  // Cambiar de negocio descarta campañas, leads y avisos del anterior y cierra ?campaign= (era de otro negocio).
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setCampaigns(null);
+    setSelectedId("");
+    setLeadsState({ campaignId: "", leads: null, error: "" });
+    setSearchError(null);
+    setSearchDone(null);
+    setGenerateError("");
+    setError("");
+  }
+  const previousBusiness = useRef(businessId);
+  useEffect(() => {
+    const previous = previousBusiness.current;
+    previousBusiness.current = businessId;
+    // "" -> id es el negocio que termina de resolverse al cargar: no cierra un ?campaign= abierto por enlace.
+    if (previous && previous !== businessId && searchParams.get("campaign")) router.replace("/campanas");
+  }, [businessId, router, searchParams]);
 
   const load = useCallback(async () => {
+    const request = ++campaignsRequest.current;
     setError("");
     setGenerateError("");
     setCampaigns(null);
-    const query = businessId ? `?business=${encodeURIComponent(businessId)}` : "";
-    // Independientes: en paralelo. Los negocios solo dan el nombre del filtro y de cada campaña.
+    // Independientes: en paralelo. Los negocios solo dan el nombre y la ficha del negocio activo.
     const [campaignsResult, businessesResult] = await Promise.all([
-      requestJson<{ campaigns: SalesCampaign[] }>(`/api/sales-campaigns${query}`),
+      requestJson<{ campaigns: SalesCampaign[]; businessId?: string }>("/api/sales-campaigns"),
       requestJson<{ businesses: Business[] }>("/api/businesses"),
     ]);
+    // Respuesta de otro negocio (cambio en vuelo): se descarta, la carga del nuevo ya está en curso.
+    if (request !== campaignsRequest.current || (campaignsResult.ok && !isForActiveBusiness(businessId, campaignsResult.data.businessId))) return;
     if (!campaignsResult.ok && campaignsResult.status === 401) return router.replace("/");
     if (businessesResult.ok) setBusinesses(businessesResult.data.businesses ?? []);
-    setBusinessesOk(businessesResult.ok);
     if (!campaignsResult.ok) return setError(errorMessage(campaignsResult.error, campaignsResult.status, t("errLoad")));
-    // Con ?business= la ficha del negocio es parte de la página: si no carga, se avisa con reintento.
-    if (businessId && !businessesResult.ok) setError(errorMessage(businessesResult.error, businessesResult.status, t("errLoad")));
     const list = campaignsResult.data.campaigns ?? [];
     setCampaigns(list);
     setSelectedId((current) => (list.some((item) => item.id === current) ? current : pickInitialCampaign(list, campaignParam)));
@@ -153,12 +174,12 @@ export function CampaignsView() {
   const loadLeads = useCallback(async (campaignId: string) => {
     const requestId = ++leadsRequest.current;
     setLeadsState({ campaignId, leads: null, error: "" });
-    const result = await requestJson<{ leads: Lead[] }>(`/api/sales-campaigns/${encodeURIComponent(campaignId)}/leads`);
-    if (leadsRequest.current !== requestId) return;
+    const result = await requestJson<{ leads: Lead[]; businessId?: string }>(`/api/sales-campaigns/${encodeURIComponent(campaignId)}/leads`);
+    if (leadsRequest.current !== requestId || (result.ok && !isForActiveBusiness(businessId, result.data.businessId))) return;
     if (result.ok) setLeadsState({ campaignId, leads: (result.data.leads ?? []).map(toExploreLead), error: "" });
     else if (result.status === 401) router.replace("/");
     else setLeadsState({ campaignId, leads: null, error: errorMessage(result.error, result.status, t("errLeads")) });
-  }, [errorMessage, router, t]);
+  }, [businessId, errorMessage, router, t]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -213,27 +234,22 @@ export function CampaignsView() {
     if (created > 0) void loadLeads(campaign.id);
   }
 
-  const businessNames = useMemo(() => new Map(businesses.map((item) => [item.id, item.name])), [businesses]);
   const selected = campaigns?.find((item) => item.id === selectedId) ?? null;
   const leads = leadsState.campaignId === selectedId ? leadsState.leads : null;
   const leadsError = leadsState.campaignId === selectedId ? leadsState.error : "";
-  const filterName = businessId ? businessNames.get(businessId) ?? "…" : "";
   const business = businessId ? businesses.find((item) => item.id === businessId) ?? null : null;
-  const businessMissing = Boolean(businessId && campaigns && businessesOk && !business);
 
   return (
     <section aria-labelledby="campaigns-title">
       <PageHeader id="campaigns-title" title={t("title")} intro={t("intro")} count={campaigns ? t("count", { count: campaigns.length }) : undefined}>
-        {businessId ? <FilterChip label={t("filteredBy", { name: filterName })} clearHref="/campanas" /> : null}
+        {/* Informativo: las campañas siempre son las del negocio activo (se cambia desde el selector). */}
+        {business ? <span className="inline-flex max-w-56 items-center rounded-full bg-(--ash-950) px-3 py-1 text-xs font-semibold text-(color:--paper)"><span className="truncate">{t("filteredBy", { name: business.name })}</span></span> : null}
       </PageHeader>
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {!campaigns && !error ? <LoadingState label={t("loading")} /> : null}
       {campaigns && business ? <BusinessSummary business={business} campaigns={campaigns} /> : null}
-      {campaigns && campaigns.length === 0 && !businessId ? (
+      {campaigns && campaigns.length === 0 && !business ? (
         <EmptyState Icon={Megaphone} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
-      ) : null}
-      {campaigns && campaigns.length === 0 && businessMissing ? (
-        <EmptyState Icon={Building2} title={t("businessNotFoundTitle")} text={t("businessNotFoundText")} cta={{ href: "/negocios", label: t("viewBusinesses") }} />
       ) : null}
       {campaigns && campaigns.length === 0 && business ? (
         <>
@@ -259,13 +275,11 @@ export function CampaignsView() {
             onSelect={selectCampaign}
             extra={(campaign) => {
               const item = campaign as SalesCampaign;
-              const business = businessId ? "" : businessNames.get(item.businessId) ?? "";
               return (
                 <span className="mt-auto block pt-4">
                   <span className="flex flex-wrap items-center gap-2 border-t border-(color:--ash-150) pt-3 text-xs text-(color:--ash-700)">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-(color:--ink)"><Users size={14} aria-hidden="true" />{t("leadCount", { count: item.leadCount })}</span>
                     {item.proposalCount !== null ? <span className="inline-flex items-center gap-1.5 font-semibold text-(color:--ink)"><Send size={14} aria-hidden="true" />{t("proposalCount", { count: item.proposalCount })}</span> : null}
-                    {business ? <span className="min-w-0 truncate">· {business}</span> : null}
                   </span>
                 </span>
               );

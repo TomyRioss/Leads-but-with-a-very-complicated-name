@@ -16,7 +16,9 @@ import {
 } from "@/lib/server/lead-suite";
 
 import { getCommercialProfile, type CommercialProfile } from "@/lib/server/user-profile";
-import { getActiveBusiness } from "@/lib/server/workspace/active";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { getBusiness } from "@/lib/server/workspace/repository";
+import type { BusinessScope } from "@/lib/business-scope";
 import { businessPromptBlock, profileFromBusiness } from "@/lib/workspace/business-prompt";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, parseAttachmentContexts, type AttachmentContext } from "@/lib/server/leadtita-attachments";
 import { recordAiUsage } from "@/lib/server/ai-usage";
@@ -84,6 +86,8 @@ export type ConfirmedChange = {
     kept?: number; discarded?: number; refunded?: number;
     /** delete_leads (MCP): leads removed from the batch. */
     deleted?: number; unsaved?: number;
+    /** Leads que la cuenta ya tenía en otro negocio: se agregaron a este sin cobrar. Nombres de esos negocios y aviso ya localizado. */
+    alreadyRegistered?: number; alreadyRegisteredIn?: string[]; alreadyRegisteredNote?: string;
   };
   /** Next top-up card of the batch; `change.extra.free === 1` = the client confirms it without asking. */
   next?: LeadSuiteAction;
@@ -318,6 +322,8 @@ function validateChange(raw: unknown, requireChannel: boolean, now = Date.now())
 
 type ToolContext = {
   userId: string;
+  /** Usuario + negocio activo (verificado una vez por turno): listas, métricas y lotes son de este negocio. */
+  scope: BusinessScope;
   locale: "es" | "en";
   directory: LeadMatch[];
   actions: LeadSuiteAction[];
@@ -367,8 +373,8 @@ const leadLine = (ref: string, lead: LeadMatch & { score?: number }) =>
 function pendingAction(userId: string, payload: ProposalInput): LeadSuiteAction {
   const token = signPendingChange({ ...payload, uid: userId });
   // Internal ids (batchId) stay inside the signed token; the card only gets display values.
-  const { batchId: _batchId, ...shownExtra } = payload.extra ?? {};
-  void _batchId;
+  const { batchId: _batchId, businessId: _businessId, ...shownExtra } = payload.extra ?? {};
+  void _batchId; void _businessId;
   // Batch sends carry every recipient and full message so the user reviews them before anything goes out.
   const review = (payload.kind === "send_email_batch" || payload.kind === "send_whatsapp_batch") && payload.rows
     ? payload.rows.map((row) => ({ leadId: row.leadId, leadName: row.leadName, to: row.to ?? row.phone ?? "", subject: row.subject ?? "", text: row.body ?? row.text ?? "", ...(row.proposalId ? { proposalId: row.proposalId } : {}) }))
@@ -376,10 +382,14 @@ function pendingAction(userId: string, payload: ProposalInput): LeadSuiteAction 
   return { type: "pending_change", token, change: { kind: payload.kind, leadName: payload.leadName, data: payload.data, ...(payload.before ? { before: payload.before } : {}), ...(payload.extra ? { extra: shownExtra } : {}), ...(review ? { review } : {}) } };
 }
 
+/** Tarjetas que crean lotes o leads: llevan firmado el negocio donde se propusieron (si el usuario cambia de negocio antes de confirmar, no se mezclan). */
+const BUSINESS_CARD_KINDS: ReadonlySet<string> = new Set(["search_businesses", "search_people", "import_leads", "add_lead"]);
+
 function propose(ctx: ToolContext, payload: ProposalInput) {
   if (ctx.proposals >= MAX_PROPOSALS_PER_TURN) return { error: "Too many changes in one turn; ask the user to confirm these first." };
   ctx.proposals += 1;
-  ctx.actions.push(pendingAction(ctx.userId, payload));
+  const stamped = BUSINESS_CARD_KINDS.has(payload.kind) && ctx.scope.businessId ? { ...payload, extra: { ...payload.extra, businessId: ctx.scope.businessId } } : payload;
+  ctx.actions.push(pendingAction(ctx.userId, stamped));
   return { proposed: true, note: "Shown as a Yes/No card. Reply with one short line asking to confirm." };
 }
 
@@ -507,14 +517,14 @@ async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise
 
   if (name === "lead_history") {
     if (!lead) return { error: "Unknown leadRef." };
-    const { items } = await listLeadContacts(ctx.userId, { leadId: lead.id, perPage: 10 });
+    const { items } = await listLeadContacts(ctx.scope, { leadId: lead.id, perPage: 10 });
     return { contacts: items.map((item) => ({ ref: contactRef(ctx, item), channel: item.channel, contactedAt: item.contactedAt, status: item.status, message: item.message.slice(0, 200), notes: item.notes.slice(0, 200) })) };
   }
 
   if (name === "list_whatsapp_contacted_leads") {
-    const first = await listLeadContacts(ctx.userId, { page: 1, perPage: 100 });
+    const first = await listLeadContacts(ctx.scope, { page: 1, perPage: 100 });
     const pages = Math.min(first.totalPages, 20);
-    const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => listLeadContacts(ctx.userId, { page: index + 2, perPage: 100 })));
+    const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => listLeadContacts(ctx.scope, { page: index + 2, perPage: 100 })));
     const contacts = [first, ...rest].flatMap((page) => page.items).filter((item) => item.channel === "whatsapp");
     const latestByLead = new Map<string, typeof contacts[number]>();
     for (const item of contacts) if (!latestByLead.has(item.leadId)) latestByLead.set(item.leadId, item);
@@ -552,7 +562,7 @@ async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise
     if (!lead) return { error: "Unknown leadRef." };
     const note = str(args.note, 1000)?.trim();
     if (!note) return { error: "note is required." };
-    const target = contact ?? (await listLeadContacts(ctx.userId, { leadId: lead.id, perPage: 1 })).items[0];
+    const target = contact ?? (await listLeadContacts(ctx.scope, { leadId: lead.id, perPage: 1 })).items[0];
     if (!target || target.leadId !== lead.id) return { error: "This lead has no recorded contact to attach a note to. Propose recording a contact instead." };
     const notes = (target.notes ? `${target.notes}\n${note}` : note).slice(0, 2000);
     return propose(ctx, { kind: "add_note", leadId: lead.id, contactId: target.id, leadName: lead.name, data: { notes }, stateHash: contactStateHash(target) });
@@ -560,6 +570,7 @@ async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise
 
   const leadtita = await runLeadtitaTool({
     userId: ctx.userId,
+    scope: ctx.scope,
     locale: ctx.locale,
     leadByRef: (ref) => (typeof ref === "string" ? ctx.leadRefs.get(ref) : undefined),
     directory: ctx.directory,
@@ -604,21 +615,23 @@ const idArg = (value: unknown) => (typeof value === "string" && RECORD_ID.test(v
  * Runs one chat tool for the MCP server. MCP is stateless, so refs are record ids: every id argument is loaded here
  * with the same ownership checks as the chat (unknown or foreign ids stay unresolved → "Unknown leadRef").
  */
-export async function runMcpAgentTool(opts: { userId: string; locale: "es" | "en"; timeZone: string }, name: string, args: Record<string, unknown>): Promise<{ result: unknown; actions: LeadSuiteAction[] }> {
+export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessScope; locale: "es" | "en"; timeZone: string }, name: string, args: Record<string, unknown>): Promise<{ result: unknown; actions: LeadSuiteAction[] }> {
   const items = Array.isArray(args.items) ? args.items.slice(0, 25) : [];
   const leadIds = [...new Set([...idArg(args.leadRef), ...items.flatMap((item) => idArg(item && typeof item === "object" ? (item as Record<string, unknown>).leadRef : undefined))])];
   const contactId = idArg(args.contactRef)[0];
   const batchId = idArg(args.batchRef)[0];
+  // Negocio activo del request (una lectura): los ids de otro negocio de la cuenta quedan sin resolver ("Unknown leadRef").
+  const scope = opts.scope ?? await resolveBusinessScope(opts.userId);
   const [leads, contact, batch, directory, messageModels] = await Promise.all([
-    Promise.all(leadIds.map((id) => getUserLead(opts.userId, id))),
-    contactId ? getLeadContact(opts.userId, contactId) : null,
-    batchId ? getUserBatch(opts.userId, batchId) : null,
+    Promise.all(leadIds.map((id) => getUserLead(scope, id))),
+    contactId ? getLeadContact(scope, contactId) : null,
+    batchId ? getUserBatch(scope, batchId) : null,
     // Only the fuzzy name search needs the whole directory.
-    name === "search_leads" ? listLeadDirectory(opts.userId) : [],
+    name === "search_leads" ? listLeadDirectory(scope) : [],
     name.endsWith("_message_model") || name === "list_message_models" ? listMessageModels(opts.userId) : [],
   ]);
   const ctx: ToolContext = {
-    userId: opts.userId, locale: opts.locale, directory, actions: [], leadRefs: new Map(), contactRefs: new Map(), hiddenIds: new Set(), proposals: 0,
+    userId: opts.userId, scope, locale: opts.locale, directory, actions: [], leadRefs: new Map(), contactRefs: new Map(), hiddenIds: new Set(), proposals: 0,
     timeZone: opts.timeZone, attachments: new Map(), driveRefs: new Map(), batchRefs: new Map(), latestUserText: "", messageModels, messageModelChoiceMade: true, internalCall: { locale: opts.locale }, idRefs: true,
   };
   for (const lead of leads) if (lead) ctx.leadRefs.set(lead.id, lead);
@@ -673,14 +686,15 @@ export function sanitizeReply(reply: string, hiddenIds: Set<string>) {
     .trim();
 }
 
-export async function runLeadSuiteChat(opts: { userId: string; messages: ChatMessage[]; timeZone: string; apiKey: string; locale?: "es" | "en"; mode?: AssistantMode; salesChannel?: AssistantSalesChannel; permission?: AssistantPermission; messageModelId?: string | null; messageModelChoiceMade?: boolean; signal?: AbortSignal; now?: Date; internalCall?: InternalCall; onToolProgress?: (event: ToolProgressEvent) => void }): Promise<LeadSuiteChatResult> {
+export async function runLeadSuiteChat(opts: { userId: string; messages: ChatMessage[]; timeZone: string; apiKey: string; locale?: "es" | "en"; mode?: AssistantMode; salesChannel?: AssistantSalesChannel; permission?: AssistantPermission; messageModelId?: string | null; messageModelChoiceMade?: boolean; signal?: AbortSignal; now?: Date; internalCall?: InternalCall; onToolProgress?: (event: ToolProgressEvent) => void; scope?: BusinessScope }): Promise<LeadSuiteChatResult> {
   const emptyProfile: CommercialProfile = { serviceOffering: "", commercialSectors: "" };
+  const scope = opts.scope ?? await resolveBusinessScope(opts.userId);
   const [directory, savedProfile, memory, messageModels, business] = await Promise.all([
-    listLeadDirectory(opts.userId),
+    listLeadDirectory(scope),
     getCommercialProfile(opts.userId).catch(() => emptyProfile),
     getAccountMemory(opts.userId),
     listMessageModels(opts.userId).catch(() => []),
-    getActiveBusiness(opts.userId).catch(() => null),
+    scope.businessId ? getBusiness(scope.userId, scope.businessId).catch(() => null) : null,
   ]);
   // Con negocio activo, su ficha manda sobre el perfil comercial guardado (campo vacío = perfil guardado).
   const profile = business ? profileFromBusiness(business, savedProfile) : savedProfile;
@@ -690,7 +704,7 @@ export async function runLeadSuiteChat(opts: { userId: string; messages: ChatMes
   const activeMessageModel = opts.messageModelId
     ? messageModels.find((model) => model.id === opts.messageModelId)
     : opts.messageModelChoiceMade ? undefined : messageModels.find((model) => model.isDefault);
-  const ctx: ToolContext = { userId: opts.userId, locale: opts.locale ?? "es", directory, actions: [], leadRefs: new Map(), contactRefs: new Map(), hiddenIds: new Set(), proposals: 0, timeZone: opts.timeZone, attachments, driveRefs: new Map(), batchRefs: new Map(), latestUserText, messageModels, activeMessageModel, messageModelChoiceMade: opts.messageModelChoiceMade === true && !opts.messageModelId, internalCall: opts.internalCall, onToolProgress: opts.onToolProgress };
+  const ctx: ToolContext = { userId: opts.userId, scope, locale: opts.locale ?? "es", directory, actions: [], leadRefs: new Map(), contactRefs: new Map(), hiddenIds: new Set(), proposals: 0, timeZone: opts.timeZone, attachments, driveRefs: new Map(), batchRefs: new Map(), latestUserText, messageModels, activeMessageModel, messageModelChoiceMade: opts.messageModelChoiceMade === true && !opts.messageModelId, internalCall: opts.internalCall, onToolProgress: opts.onToolProgress };
   // Rank against the latest user turns so follow-ups ("es el de Miami", "cambiale el canal") keep the lead in context.
   const recentUserText = opts.messages.filter((m) => m.role === "user").slice(-2).map((m) => [m.content, ...(m.attachments ?? []).map((a) => a.kind === "csv" ? "" : a.text.slice(0, 2000))].join("\n")).join("\n");
   const leadContext = rankLeadsByText(directory, recentUserText, CONTEXT_LEADS).map((lead) => leadLine(leadRef(ctx, lead), lead)).join("\n");

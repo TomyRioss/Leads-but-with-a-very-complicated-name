@@ -151,9 +151,13 @@ export function proposalsFilter(userId: string, opts: FeedOptions, cursor: FeedC
   return parts.join(" && ");
 }
 
-/** Filtro PocketBase de scheduled_messages del usuario de la sesión. */
-export function scheduledFilter(userId: string, opts: FeedOptions, cursor: FeedCursor | null, quote: Quote, toPb: (iso: string) => string): string {
+/**
+ * Filtro PocketBase de scheduled_messages del usuario de la sesión. Con businessId, solo los del negocio (scheduled_messages.business,
+ * migración 1796300000); `withBusiness = false` es el reintento mientras esa migración no esté aplicada.
+ */
+export function scheduledFilter(userId: string, opts: FeedOptions, cursor: FeedCursor | null, quote: Quote, toPb: (iso: string) => string, withBusiness = true): string {
   const parts = [`user = ${quote(userId)}`];
+  if (withBusiness && opts.businessId) parts.push(`business = ${quote(opts.businessId)}`);
   if (opts.q && normalizeQuery(opts.q)) parts.push(searchFilter(opts.q, ["lead_name", "recipient", "subject", "body"], quote));
   if (cursor) parts.push(cursorFilter("scheduled", cursor, quote, toPb));
   return parts.join(" && ");
@@ -209,15 +213,19 @@ export function createProposalSource(onLoad?: (proposals: Proposal[]) => void): 
 
 type ScheduledRow = { id: string; channel: "email" | "whatsapp"; lead_name?: string; recipient?: string; subject?: string; body?: string; send_at?: string; status: ScheduledStatus; error?: string; sent_at?: string; created?: string };
 
-/** Mensajes programados desde Leadtita (scheduled_messages del usuario, todos: sin corte de fecha). Sin campaña ni negocio: solo sin filtro. */
+/** Mensajes programados desde Leadtita del negocio del feed (scheduled_messages, sin corte de fecha). Sin campaña: con una campaña elegida no aplica. */
 export const scheduledSource: FeedSource = {
   kind: "scheduled",
   optional: true,
-  enabled: (opts) => !opts.campaignId && !opts.businessId,
+  enabled: (opts) => !opts.campaignId,
   async load(userId, opts, page) {
-    const [{ pocketBaseFetch }, { quote, isoToPb, pbToIso }] = await Promise.all([import("@/lib/server/pocketbase"), import("@/lib/server/workspace/mapping")]);
-    const filter = scheduledFilter(userId, opts, page.cursor, quote, isoToPb);
-    const list = await pocketBaseFetch<List<ScheduledRow>>(`/api/collections/scheduled_messages/records?${listParams(filter, page)}`);
+    const [{ pocketBaseFetch, PocketBaseRequestError }, { quote, isoToPb, pbToIso }] = await Promise.all([import("@/lib/server/pocketbase"), import("@/lib/server/workspace/mapping")]);
+    const fetchPage = (withBusiness: boolean) => pocketBaseFetch<List<ScheduledRow>>(`/api/collections/scheduled_messages/records?${listParams(scheduledFilter(userId, opts, page.cursor, quote, isoToPb, withBusiness), page)}`);
+    // Sin la migración PocketBase responde 400 al filtrar por business: se reintenta con el comportamiento previo (todos los del usuario).
+    const list = await fetchPage(true).catch((error: unknown) => {
+      if (opts.businessId && error instanceof PocketBaseRequestError && error.status === 400) return fetchPage(false);
+      throw error;
+    });
     const items = list.items.map((row) => scheduledToFeedItem({
       id: row.id, channel: row.channel, leadName: row.lead_name ?? "", recipient: row.recipient ?? "", subject: row.subject ?? "", body: row.body ?? "",
       sendAt: pbToIso(row.send_at), status: row.status, error: row.error ?? "", sentAt: pbToIso(row.sent_at), created: pbToIso(row.created),
@@ -227,7 +235,7 @@ export const scheduledSource: FeedSource = {
 };
 
 /** GET /api/proposals: una página del feed + las Proposal de esa página (para editar/enviar). */
-export async function listProposalFeed(userId: string, opts: FeedOptions, cursor: FeedCursor | null = null): Promise<ProposalFeedPage> {
+export async function listProposalFeed(userId: string, opts: FeedOptions & { businessId: string }, cursor: FeedCursor | null = null): Promise<ProposalFeedPage> {
   const loaded = new Map<string, Proposal>();
   const page = await createProposalFeed([createProposalSource((list) => list.forEach((p) => loaded.set(p.id, p))), scheduledSource])(userId, opts, cursor);
   // Solo las propuestas que entraron en la página (la fuente trae una de más para saber si hay siguiente).

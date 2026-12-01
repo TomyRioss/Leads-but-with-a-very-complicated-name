@@ -142,13 +142,14 @@ export function gmailErrorFrom(status: number, body: unknown): Error {
 
 // ---------- Sending ----------
 
-export async function sendGmail(userId: string, input: GmailMessageInput): Promise<GmailSendResult> {
+/** Sends through the Gmail connected to `businessId` (the record's own business, verified as the user's); omitted → the active business. */
+export async function sendGmail(userId: string, input: GmailMessageInput, businessId?: string): Promise<GmailSendResult> {
   const raw = base64url(buildMimeMessage(input));
-  const connection = await getConnection(userId);
+  const connection = await getConnection(userId, businessId);
   if (!connection || !scopesInclude(connection.scopes, GOOGLE_SCOPES.gmailSend)) throw new GmailNotConnectedError();
   let token: string;
   try {
-    token = await getValidAccessToken(userId);
+    token = await getValidAccessToken(userId, businessId);
   } catch (error) {
     if (error instanceof GoogleNotConnectedError) throw new GmailNotConnectedError();
     throw error;

@@ -12,6 +12,8 @@ import {
   type DailyAnalysis,
   type InsightLocale,
 } from "@/lib/server/lead-suite-insights";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import type { BusinessScope } from "@/lib/business-scope";
 import { PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { errorTranslator, localeFrom } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
@@ -34,18 +36,19 @@ const MODEL_FAILURE_TTL_DAYS = 1 / 144;
 
 /**
  * Análisis diario de Leadtita, compartido entre instancias serverless en la colección `ai_cache` (PocketBase).
- * Clave = usuario + día + idioma: nunca se comparte entre usuarios y el cliente no puede multiplicarla.
+ * Clave = usuario + negocio + día + idioma: nunca se comparte entre usuarios y el cliente no puede multiplicarla.
  * El tope de IA (`aiRequestLimit`) corre siempre que haga falta llamar al modelo (sin acierto de caché o con "Actualizar").
  */
 async function dailyAnalysis(
-  userId: string,
+  scope: BusinessScope,
   day: string,
   locale: InsightLocale,
   timeZone: string,
   force: boolean,
   beforeModel: () => Promise<Response | null>,
 ): Promise<DailyAnalysis | Response> {
-  const cacheKey = `insights:v1:${userId}:${day}:${locale}`;
+  const { userId } = scope;
+  const cacheKey = `insights:v1:${userId}:${scope.businessId || "none"}:${day}:${locale}`;
   if (!force) {
     const hit = await readAiCache<DailyAnalysis>("research", cacheKey);
     if (hit) return hit;
@@ -54,7 +57,7 @@ async function dailyAnalysis(
   const to = now.toISOString();
   const from = new Date(now.getTime() - ANALYSIS_WINDOW_DAYS * DAY_MS).toISOString();
   const previousFrom = new Date(now.getTime() - 2 * ANALYSIS_WINDOW_DAYS * DAY_MS).toISOString();
-  const [contacts, leads] = await Promise.all([loadContacts(userId, previousFrom, to), listLeadDirectory(userId)]);
+  const [contacts, leads] = await Promise.all([loadContacts(scope, previousFrom, to), listLeadDirectory(scope)]);
   const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone, now });
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (metrics.totalContacts < MIN_CONTACTS_FOR_ANALYSIS || !apiKey) {
@@ -95,8 +98,14 @@ export async function GET(request: Request) {
   const locale: InsightLocale = localeFrom(request, params.get("locale")) === "en" ? "en" : "es";
 
   const userId = session.user.id;
+  let scope: BusinessScope;
+  try {
+    scope = await resolveBusinessScope(userId);
+  } catch {
+    return NextResponse.json({ error: t("accountService") }, { status: 503 });
+  }
   const day = localParts(new Date().toISOString(), timeZone).date;
-  const slotKey = `${userId}:${day}`;
+  const slotKey = `${userId}:${scope.businessId || "none"}:${day}`;
   let slot = refreshSlots.get(slotKey) ?? 0;
   // Only "Refresh" (while slots remain) skips the shared cache; every model call still goes through aiRequestLimit.
   const force = params.get("refresh") === "1" && slot < MAX_REFRESHES_PER_DAY;
@@ -111,9 +120,9 @@ export async function GET(request: Request) {
     // Un solo pedido cubre el período anterior (variación por rango) y las 5 semanas de la comparación semanal.
     const previousFrom = new Date(Math.min(fromMs - (toMs - fromMs), toMs - WEEKLY_HISTORY_MS)).toISOString();
     const [contacts, leads, analysis] = await Promise.all([
-      loadContacts(userId, previousFrom, to),
-      listLeadDirectory(userId),
-      dailyAnalysis(userId, day, locale, timeZone, force, () => aiRequestLimit(session.user, t)),
+      loadContacts(scope, previousFrom, to),
+      listLeadDirectory(scope),
+      dailyAnalysis(scope, day, locale, timeZone, force, () => aiRequestLimit(session.user, t)),
     ]);
     if (analysis instanceof Response) {
       if (force) refreshSlots.set(slotKey, slot - 1);
@@ -121,7 +130,7 @@ export async function GET(request: Request) {
     }
     const metrics = computeInsightMetrics(contacts, leads, { from, to, timeZone, weekly: true });
     return NextResponse.json(
-      { metrics, analysis, refreshesLeft: MAX_REFRESHES_PER_DAY - slot },
+      { businessId: scope.businessId, metrics, analysis, refreshesLeft: MAX_REFRESHES_PER_DAY - slot },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {

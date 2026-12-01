@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { getUserLead } from "@/lib/server/lead-suite";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { isClientId, isConversationInactive } from "@/lib/server/leadtita-conversations";
 import { hasGmail } from "@/lib/server/google-connections";
 import { isValidEmail } from "@/lib/server/google-gmail";
@@ -35,6 +36,8 @@ export async function POST(request: Request) {
   }
   try {
     if (await isConversationInactive(session.user.id, body.conversationId)) return json({ error: "conversation_inactive" }, 410);
+    // Solo leads del negocio activo: un id de otro negocio de la misma cuenta se trata como inexistente.
+    const scope = await resolveBusinessScope(session.user.id);
     if (Array.isArray(body.items)) {
       if (body.channel !== "whatsapp" || !body.items.length || body.items.length > WHATSAPP_BATCH_MAX) return json({ error: "invalid_request" }, 400);
       const parsed = body.items.flatMap((raw) => {
@@ -47,7 +50,7 @@ export async function POST(request: Request) {
       if (parsed.length !== body.items.length || new Set(parsed.map((item) => item.leadId)).size !== parsed.length) return json({ error: "invalid_request" }, 400);
       if (!await isWhatsAppConnected(session.user.id)) return json({ error: "needs_whatsapp" }, 409);
       const candidates = await Promise.all(parsed.map(async (item) => {
-        const lead = await getUserLead(session.user.id, item.leadId);
+        const lead = await getUserLead(scope, item.leadId);
         if (!lead) return null;
         const phone = await getLeadWhatsApp(session.user.id, lead.id);
         return phone ? { leadId: lead.id, leadName: lead.name, phone, text: item.text } : null;
@@ -62,7 +65,7 @@ export async function POST(request: Request) {
     }
     if (typeof body.leadId !== "string" || !/^[a-zA-Z0-9]{15}$/.test(body.leadId)
       || typeof body.text !== "string" || !body.text.trim() || body.text.length > 1500) return json({ error: "invalid_request" }, 400);
-    const lead = await getUserLead(session.user.id, body.leadId);
+    const lead = await getUserLead(scope, body.leadId);
     if (!lead) return json({ error: "lead_not_found" }, 404);
 
     if (body.channel === "email") {

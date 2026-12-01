@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { getLeadPainBrief, getUserLead, recordLeadContact } from "@/lib/server/lead-suite";
 import { GmailNotConnectedError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { hasGmail } from "@/lib/server/google-connections";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, isWhatsAppConnected, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { getPlanLimits } from "@/lib/server/usage-limits";
+import { getActiveBusinessId } from "@/lib/server/workspace/active";
+import { cleanBusinessId } from "@/lib/send-business";
+import { withScope, type Owner } from "@/lib/server/business-scope";
 import type { PendingPayload } from "@/lib/server/lead-suite-agent";
 
 // "Programados": emails and WhatsApp messages scheduled from Leadtita cards. Rows live in PocketBase (server-only);
@@ -14,8 +17,9 @@ import type { PendingPayload } from "@/lib/server/lead-suite-agent";
 
 export type ScheduledChannel = "email" | "whatsapp";
 export type ScheduledStatus = "scheduled" | "sending" | "queued" | "sent" | "delivered" | "failed" | "cancelled";
-export type ScheduledMessage = { id: string; channel: ScheduledChannel; leadId: string; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string };
-type Row = { id: string; user: string; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string };
+/** `businessId`: business the message goes out through ("" on rows created before it was stored). */
+export type ScheduledMessage = { id: string; businessId: string; channel: ScheduledChannel; leadId: string; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string };
+type Row = { id: string; user: string; business?: string; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string };
 
 export const SCHEDULABLE_KINDS = new Set(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 const RECORDS = "/api/collections/scheduled_messages/records";
@@ -41,7 +45,7 @@ const isoDate = (value?: string) => (value ? new Date(value.replace(" ", "T")).t
 const emailLog = (subject: string, body: string) => `${subject}\n\n${body}`.slice(0, 4000); // same format as leadtita-tools
 
 function toMessage(row: Row): ScheduledMessage {
-  return { id: row.id, channel: row.channel, leadId: row.lead_id, leadName: row.lead_name ?? "", recipient: row.recipient, subject: row.subject ?? "", body: row.body, sendAt: isoDate(row.send_at), status: row.status, error: row.error ?? "", sentAt: isoDate(row.sent_at) };
+  return { id: row.id, businessId: cleanBusinessId(row.business), channel: row.channel, leadId: row.lead_id, leadName: row.lead_name ?? "", recipient: row.recipient, subject: row.subject ?? "", body: row.body, sendAt: isoDate(row.send_at), status: row.status, error: row.error ?? "", sentAt: isoDate(row.sent_at) };
 }
 
 /** ISO date at least 30 s and at most 90 days ahead, or null. */
@@ -67,9 +71,9 @@ async function countRows(userId: string, filter: string) {
  * WhatsApp quota is monthly (per plan): sent this month + waiting in the worker queue + scheduled and not sent yet.
  * Scheduling consumes it right away, so the counter and the limit already include what is programmed.
  */
-export async function whatsAppMonthlyUsage(userId: string) {
+export async function whatsAppMonthlyUsage(userId: string, businessId?: string) {
   const [session, scheduled, limits] = await Promise.all([
-    getWhatsAppSession(userId).catch(() => null),
+    getWhatsAppSession(userId, businessId).catch(() => null),
     countRows(userId, `channel = "whatsapp" && (status = "scheduled" || status = "sending")`),
     getPlanLimits(userId),
   ]);
@@ -92,9 +96,9 @@ export async function schedulesLeft(userId: string, channel: ScheduledChannel | 
 }
 
 /** Both caps for `count` new rows. ponytail: check-then-insert; two concurrent schedules can overshoot by one batch. */
-async function assertCanSchedule(userId: string, channel: ScheduledChannel, count: number) {
+async function assertCanSchedule(userId: string, channel: ScheduledChannel, count: number, businessId?: string) {
   if (count > await schedulesLeft(userId, channel)) throw new ScheduleError("schedule_limit");
-  if (channel === "whatsapp" && count > (await whatsAppMonthlyUsage(userId)).remaining) throw new ScheduleError("whatsapp_monthly_limit");
+  if (channel === "whatsapp" && count > (await whatsAppMonthlyUsage(userId, businessId)).remaining) throw new ScheduleError("whatsapp_monthly_limit");
 }
 
 const cleanText = (value: unknown, max: number) => (typeof value === "string" && value.trim() && value.length <= max ? value.trim() : "");
@@ -115,19 +119,52 @@ async function findByCardRef(userId: string, cardRef: string) {
   return (await pocketBaseFetch<{ items: { id: string }[] }>(`${RECORDS}?${params}`)).items[0] ?? null;
 }
 
+/**
+ * Business of each lead (its batch's), in one query and only for the user's own leads. Leads whose batch has no business
+ * (rows from before the migration, or the field not applied yet) are left out: the caller falls back to the active business.
+ */
+async function leadBusinesses(userId: string, leadIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(leadIds.filter((id) => ID.test(id)))].slice(0, 100);
+  const found = new Map<string, string>();
+  if (!ids.length) return found;
+  const params = new URLSearchParams({
+    filter: `batch.user = ${quote(userId)} && (${ids.map((id) => `id = ${quote(id)}`).join(" || ")})`,
+    expand: "batch",
+    fields: "id,expand.batch.business",
+    perPage: String(ids.length),
+    skipTotal: "1",
+  });
+  try {
+    const result = await pocketBaseFetch<{ items: { id: string; expand?: { batch?: { business?: unknown } } }[] }>(`/api/collections/leads/records?${params}`);
+    for (const item of result.items) {
+      const business = cleanBusinessId(item.expand?.batch?.business);
+      if (business) found.set(item.id, business);
+    }
+  } catch (error) {
+    // 400 = the filter/expand does not resolve yet (migration pending): active business. Anything else must not guess a business.
+    if (!(error instanceof PocketBaseRequestError && error.status === 400)) throw error;
+  }
+  return found;
+}
+
 /** Schedules a confirmed send card. Idempotent per card and lead (unique card_ref), so a replayed confirm schedules nothing new. */
 export async function scheduleFromCard(userId: string, payload: PendingPayload, sendAt: string) {
   let scheduled = 0;
   let replayed = 0;
   const rows = rowsOf(payload);
-  if (rows.length) await assertCanSchedule(userId, rows[0].channel, rows.length);
+  // Each row goes out through its own lead's business; the active one only covers leads without business data yet.
+  const ofLead = rows.length ? await leadBusinesses(userId, rows.map((row) => row.leadId)) : new Map<string, string>();
+  const active = rows.some((row) => !ofLead.has(row.leadId)) ? await getActiveBusinessId(userId) : "";
+  const businessOf = (leadId: string) => ofLead.get(leadId) || active;
+  if (rows.length) await assertCanSchedule(userId, rows[0].channel, rows.length, businessOf(rows[0].leadId) || undefined);
   for (const row of rows) {
     if (!ID.test(row.leadId) || !row.recipient || !row.body) continue;
+    const business = businessOf(row.leadId);
     const cardRef = createHash("sha256").update(`${payload.iat}:${payload.kind}:${row.leadId}`).digest("hex").slice(0, 40);
     try {
       await pocketBaseFetch(RECORDS, {
         method: "POST",
-        body: JSON.stringify({ user: userId, channel: row.channel, lead_id: row.leadId, lead_name: row.leadName.slice(0, 300), recipient: row.recipient, subject: row.subject, body: row.body, send_at: pbDate(sendAt), status: "scheduled", card_ref: cardRef }),
+        body: JSON.stringify({ user: userId, ...(business ? { business } : {}), channel: row.channel, lead_id: row.leadId, lead_name: row.leadName.slice(0, 300), recipient: row.recipient, subject: row.subject, body: row.body, send_at: pbDate(sendAt), status: "scheduled", card_ref: cardRef }),
       });
       scheduled++;
     } catch (error) {
@@ -155,25 +192,28 @@ export async function createScheduled(userId: string, input: { channel?: unknown
   if (!lead) throw new ScheduleError("not_found");
   const recipient = channel === "email" ? (await getLeadPainBrief(userId, leadId))?.email ?? "" : await getLeadWhatsApp(userId, leadId);
   if (!recipient || (channel === "email" && !isValidEmail(recipient))) throw new ScheduleError("recipient_missing");
-  if (!(channel === "email" ? await hasGmail(userId) : await isWhatsAppConnected(userId))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
-  await assertCanSchedule(userId, channel, 1);
+  // The lead's own business (its batch); the active one only for leads without business data yet. Resolved here, never from the client.
+  const business = (await leadBusinesses(userId, [lead.id])).get(lead.id) || await getActiveBusinessId(userId);
+  if (!(channel === "email" ? await hasGmail(userId, business || undefined) : await isWhatsAppConnected(userId, business || undefined))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
+  await assertCanSchedule(userId, channel, 1, business || undefined);
   const row = await pocketBaseFetch<Row>(RECORDS, {
     method: "POST",
-    body: JSON.stringify({ user: userId, channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
+    body: JSON.stringify({ user: userId, ...(business ? { business } : {}), channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
   });
   return toMessage(row);
 }
 
-/** Pending, failed and recent (14 days) scheduled messages of the user, soonest first. */
-export async function listScheduled(userId: string): Promise<ScheduledMessage[]> {
+/** Pending, failed and recent (14 days) scheduled messages of the user (of one business with a scope), soonest first. */
+export async function listScheduled(owner: Owner): Promise<ScheduledMessage[]> {
   const since = pbDate(new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString());
-  const params = new URLSearchParams({
-    filter: `user = ${quote(userId)} && (status = "scheduled" || status = "sending" || status = "queued" || status = "delivered" || status = "failed" || send_at >= ${quote(since)})`,
+  // f.contact = user + business (user only when `owner` is a plain userId); falls back to the user filter until the migration is applied.
+  const items = await withScope(owner, (f) => pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${new URLSearchParams({
+    filter: `${f.contact} && (status = "scheduled" || status = "sending" || status = "queued" || status = "delivered" || status = "failed" || send_at >= ${quote(since)})`,
     sort: "send_at",
     perPage: "200",
     skipTotal: "1",
-  });
-  return (await pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${params}`)).items.map(toMessage);
+  })}`));
+  return items.items.map(toMessage);
 }
 
 async function getOwnRow(userId: string, id: string) {
@@ -228,31 +268,33 @@ export async function settleScheduledWhatsApp(userId: string, ref: string, outco
 }
 
 async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"> {
+  // Always the row's own business, never the active one; rows without it (older data) keep sending through the active business.
+  const business = cleanBusinessId(row.business) || undefined;
   if (row.channel === "email") {
     const quota = await reserveGmailDailyUsage(row.user, 1);
     if (!quota.granted) { await patchRow(row.id, { status: "failed", error: "gmail_daily_limit" }); return "failed"; }
     try {
-      await sendGmail(row.user, { to: row.recipient, subject: row.subject ?? "", text: row.body });
+      await sendGmail(row.user, { to: row.recipient, subject: row.subject ?? "", text: row.body }, business);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       await patchRow(row.id, { status: "failed", error: error instanceof GmailNotConnectedError ? "needs_gmail" : "send_failed" });
       return "failed";
     }
     await patchRow(row.id, { status: "sent", sent_at: pbDate(new Date().toISOString()), error: "" });
-    await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }).catch(() => undefined);
+    await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }, { businessId: business }).catch(() => undefined);
     return "sent";
   }
   // WhatsApp: handed to the worker queue (spaced, daily cap); the worker's "sent" callback logs the contact.
   try {
     const ref = scheduledWhatsAppRef(row.id);
-    const result = await enqueueWhatsApp(row.user, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }]);
+    const result = await enqueueWhatsApp(row.user, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], business);
     if (result.invalid.length) { await patchRow(row.id, { status: "failed", error: "invalid_number" }); return "failed"; }
     if (result.queued.includes(ref)) {
       await patchRow(row.id, { status: "queued", error: "" });
       return "queued";
     }
     if (result.duplicates.includes(ref)) {
-      const state = await getWhatsAppMessageStatus(row.user, ref);
+      const state = await getWhatsAppMessageStatus(row.user, ref, business);
       if (state.status === "sent") {
         await patchRow(row.id, { status: "delivered", sent_at: pbDate(new Date().toISOString()), error: "" });
         return "sent";
@@ -279,7 +321,8 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
 /**
  * Sends the due rows. Runs one at a time: the worker awaits each call before scheduling the next minute
  * (ponytail: no row lock; a second concurrent dispatcher could double-send — add a claim field if that ever runs).
- * At most one email per user per tick, so a scheduled batch goes out about a minute apart.
+ * At most one email per user and business (Gmail account) per tick, so a scheduled batch goes out about a minute apart.
+ * Each row sends through its own business (`business`), never the active one.
  */
 export async function dispatchDue(deadline: number, now = Date.now()) {
   const stale = new URLSearchParams({ filter: `status = "sending" && updated < ${quote(pbDate(new Date(now - STALE_SENDING_MS).toISOString()))}`, fields: "id", perPage: "50", skipTotal: "1" });
@@ -287,12 +330,14 @@ export async function dispatchDue(deadline: number, now = Date.now()) {
 
   const params = new URLSearchParams({ filter: `status = "scheduled" && send_at <= ${quote(pbDate(new Date(now).toISOString()))}`, sort: "send_at", perPage: String(DUE_BATCH), skipTotal: "1" });
   const due = (await pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${params}`)).items;
+  // One email per Gmail account per tick: an account is a business of a user.
   const emailedThisTick = new Set<string>();
+  const gmailAccount = (row: Row) => `${row.user}:${cleanBusinessId(row.business)}`;
   const counts = { sent: 0, queued: 0, failed: 0, retry: 0, deferred: 0 };
   for (const row of due) {
     if (Date.now() > deadline) break;
-    if (row.channel === "email" && emailedThisTick.has(row.user)) { counts.deferred++; continue; }
-    if (row.channel === "email") emailedThisTick.add(row.user);
+    if (row.channel === "email" && emailedThisTick.has(gmailAccount(row))) { counts.deferred++; continue; }
+    if (row.channel === "email") emailedThisTick.add(gmailAccount(row));
     await patchRow(row.id, { status: "sending" });
     try {
       counts[await sendRow(row)]++;

@@ -2,14 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
+import { Archive, ArchiveRestore, Building2, ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
 import type { LeadContact, LeadContactStatus, LeadMatch } from "@/lib/lead-suite";
 import { BrandMark } from "@/app/brand-logo";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteBatches, useLeadsView, writeLeadsView, type LeadsView } from "./batches-view";
 
 type Filter = "" | LeadContactStatus;
-type LeadsPage = { items: LeadMatch[]; page: number; totalPages: number };
+// registeredIn: nombre del otro negocio de la cuenta donde el lead ya estaba registrado (se agregó a este sin cobrar).
+type LeadRow = LeadMatch & { registeredIn?: string };
+type LeadsPage = { items: LeadRow[]; page: number; totalPages: number; businessId?: string };
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; data: LeadsPage; archived: boolean };
 type Toast = { id: number; text: string; undo?: { ids: string[]; archived: boolean } };
 
@@ -80,6 +83,23 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   const [busy, setBusy] = useState(false);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
 
+  // Cambiar de negocio descarta la lista del anterior y todo lo que dependía de ella (filtros, página, selección, formularios).
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setFilter("");
+    setQuery("");
+    setSearch("");
+    setPage(1);
+    setState({ status: "loading" });
+    setEditing(null);
+    setOpenLead(null);
+    setLastSaved(null);
+    setSelected(new Set());
+    setToast(null);
+  }
+
   // Debounce de la búsqueda para no pedir en cada tecla.
   useEffect(() => {
     const timer = setTimeout(() => { setSearch(query.trim()); setPage(1); }, 300);
@@ -98,14 +118,14 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
       try {
         const response = await fetch(`/api/lead-suite/leads?${params}`, { cache: "no-store", signal: controller.signal });
         const body = await response.json().catch(() => null) as LeadsPage | null;
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || !isForActiveBusiness(businessId, body?.businessId)) return;
         setState(response.ok && body?.items ? { status: "ready", data: body, archived: archivedView } : { status: "error" });
       } catch {
         if (!controller.signal.aborted) setState({ status: "error" });
       }
     })();
     return () => controller.abort();
-  }, [isList, archivedView, filter, search, page, refreshKey, reload]);
+  }, [isList, archivedView, filter, search, page, refreshKey, reload, businessId]);
 
   useEffect(() => {
     if (!toast) return;
@@ -249,6 +269,12 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
                   <div className="ls-leads-info">
                     <strong>{lead.name}</strong>
                     <span className="ls-muted">{[lead.category, lead.city].filter(Boolean).join(" · ")}</span>
+                    {lead.registeredIn && (
+                      <span className="mt-1 inline-flex w-fit max-w-full items-center gap-1 rounded-md bg-(--ash-100) px-2 py-0.5 text-xs font-medium text-(color:--ash-700)" data-testid="ls-registered-in">
+                        <Building2 size={12} aria-hidden className="shrink-0" />
+                        <span className="min-w-0 truncate">{t("registeredIn", { business: lead.registeredIn })}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span className="ls-chip" data-status={lead.contactStatus}>{t(`statuses.${lead.contactStatus}`)}</span>

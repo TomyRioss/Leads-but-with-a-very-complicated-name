@@ -5,6 +5,8 @@ import { uiError } from "@/lib/server/public-error";
 import type { Lead } from "@/lib/types";
 import { errorTranslator } from "@/lib/server/locale";
 import { deleteBatchLeads, MAX_DELETE_LEADS, RECORD_ID } from "@/lib/server/leads";
+import { withScope } from "@/lib/server/business-scope";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 export async function DELETE(request: Request) {
   const t = errorTranslator(request);
@@ -31,9 +33,11 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const result = await deleteBatchLeads(session.user.id, batchId, leadIds);
+    // Solo lotes del negocio activo: un lote de otro negocio de la misma cuenta responde 404.
+    const scope = await resolveBusinessScope(session.user.id);
+    const result = await deleteBatchLeads(scope, batchId, leadIds);
     if ("error" in result) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
-    return withRefreshedSession(NextResponse.json(result), session.token);
+    return withRefreshedSession(NextResponse.json({ ...result, businessId: scope.businessId }), session.token);
   } catch (error) {
     console.error("PocketBase lead delete failed:", error);
     return NextResponse.json({ error: t("leadsLoadFailed") }, { status: 503 });
@@ -60,17 +64,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const batchFilter = encodeURIComponent(`id = "${batchId}" && user = "${session.user.id}"`);
-    const ownedBatch = await pocketBaseFetch<{ items: { id: string }[] }>(
-      `/api/collections/lead_batches/records?perPage=1&filter=${batchFilter}`,
-    );
+    const scope = await resolveBusinessScope(session.user.id);
+    const ownedBatch = await withScope(scope, (filters) => pocketBaseFetch<{ items: { id: string }[] }>(
+      `/api/collections/lead_batches/records?perPage=1&skipTotal=1&fields=id&filter=${encodeURIComponent(`id = ${JSON.stringify(batchId)} && ${filters.batch}`)}`,
+    ));
     if (!ownedBatch.items.length) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
 
     const filter = encodeURIComponent(`batch = "${batchId}"`);
     const response = await pocketBaseFetch<{ items: Lead[] }>(
       `/api/collections/leads/records?perPage=150&sort=created_at&filter=${filter}`,
     );
-    return withRefreshedSession(NextResponse.json({ leads: response.items }), session.token);
+    return withRefreshedSession(NextResponse.json({ businessId: scope.businessId, leads: response.items }), session.token);
   } catch (error) {
     console.error("PocketBase lead list failed:", error);
     return NextResponse.json({ error: t("leadsLoadFailed") }, { status: 503 });

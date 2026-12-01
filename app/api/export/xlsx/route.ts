@@ -5,6 +5,7 @@ import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { exportErrorResponse, resolveExport } from "@/lib/server/export-rows";
 
 export async function GET(request: Request) {
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await resolveExport(request, session.user.id);
+    const result = await resolveExport(request, await resolveBusinessScope(session.user.id));
     if ("error" in result) return exportErrorResponse(t, result.error);
     const { columns, rows } = result.table;
     const sheetData: SheetData = [

@@ -106,9 +106,12 @@ function BusinessCard({ business, active, busy, canDelete, actions }: { business
           {business.domain ? <p className="truncate text-sm text-(color:--muted)">{cleanDomain(business.domain)}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/campanas?business=${encodeURIComponent(business.id)}`} className={SECONDARY_BUTTON}>
-            {t("viewCampaigns")}<ArrowRight size={16} aria-hidden="true" />
-          </Link>
+          {/* Las campañas son las del negocio activo: solo el activo enlaza; los demás se activan primero ("Usar como negocio activo"). */}
+          {active ? (
+            <Link href="/campanas" className={SECONDARY_BUTTON}>
+              {t("viewCampaigns")}<ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ) : null}
           <BusinessActions business={business} active={active} busy={busy} canDelete={canDelete} actions={actions} />
         </div>
       </div>

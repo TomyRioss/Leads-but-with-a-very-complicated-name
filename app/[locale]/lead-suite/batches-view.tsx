@@ -10,6 +10,7 @@ import { ErrorReportButton } from "@/app/feedback-dialog";
 import WhatsAppContact from "@/app/whatsapp-contact";
 import { painView } from "@/lib/analysis-format";
 import { invalidateSession, setSessionCredits } from "@/lib/client/session";
+import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 
 // Vista de "Mis leads" y lote abierto viven en la URL: ?tab=leads&view=lotes&batch=<id> o &view=archivados. Sin `view` = Todos.
 export type LeadsView = "all" | "lotes" | "archived";
@@ -31,7 +32,7 @@ function subscribeView(onChange: () => void) {
   };
 }
 /** pushState: atrás del navegador vuelve a la vista o lote anterior. Todos y Archivados borran `batch`. */
-export function writeLeadsView(view: LeadsView, batch = "") {
+export function writeLeadsView(view: LeadsView, batch = "", replace = false) {
   const url = new URL(window.location.href);
   if (view === "lotes") url.searchParams.set("view", "lotes");
   else if (view === "archived") url.searchParams.set("view", "archivados");
@@ -39,7 +40,8 @@ export function writeLeadsView(view: LeadsView, batch = "") {
   if (view === "lotes" && batch) url.searchParams.set("batch", batch);
   else url.searchParams.delete("batch");
   if (url.href === window.location.href) return;
-  window.history.pushState(null, "", url);
+  if (replace) window.history.replaceState(window.history.state, "", url);
+  else window.history.pushState(null, "", url);
   window.dispatchEvent(new Event(VIEW_EVENT));
 }
 export const useLeadsView = () => useSyncExternalStore(subscribeView, readView, serverView);
@@ -189,13 +191,32 @@ export function LeadSuiteBatches() {
   const [showFullData, setShowFullData] = useState(false);
   const focusHeading = useRef(false);
 
+  // Cambiar de negocio descarta los lotes del anterior (lista, lote abierto, errores) y cierra ?batch= (el lote era del otro negocio).
+  const businessId = useActiveBusinessId();
+  const [shownBusiness, setShownBusiness] = useState(businessId);
+  if (shownBusiness !== businessId) {
+    setShownBusiness(businessId);
+    setBatchesState({ status: "loading" });
+    setLeadsState(null);
+    setActionError("");
+    setEnrichingKey("");
+  }
+  const previousBusiness = useRef(businessId);
+  useEffect(() => {
+    const previous = previousBusiness.current;
+    previousBusiness.current = businessId;
+    // "" -> id es solo el negocio que termina de resolverse al cargar: no cierra un ?batch= abierto por enlace.
+    if (previous && previous !== businessId && readBatch()) writeLeadsView("lotes", "", true);
+  }, [businessId]);
+
   // Todos los lotes (paginas de 100, hasta 4 en paralelo), del más reciente al más antiguo.
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const firstResponse = await fetch("/api/batches?kind=all&page=1&perPage=100", { cache: "no-store" });
-        const firstPage = await firstResponse.json().catch(() => null) as { batches?: LeadBatch[]; totalPages?: number; error?: string } | null;
+        const firstPage = await firstResponse.json().catch(() => null) as { batches?: LeadBatch[]; totalPages?: number; error?: string; businessId?: string } | null;
+        if (!active || !isForActiveBusiness(businessId, firstPage?.businessId)) return;
         if (!firstResponse.ok || !firstPage?.batches) throw new Error(firstPage?.error || t("errLoadHistory"));
         const allBatches = [...firstPage.batches];
         const totalPages = Number(firstPage.totalPages) || 1;
@@ -215,7 +236,7 @@ export function LeadSuiteBatches() {
       }
     })();
     return () => { active = false; };
-  }, [t]);
+  }, [t, businessId]);
 
   const batches = useMemo(() => (batchesState.status === "ready" ? batchesState.batches : []), [batchesState]);
   // ?batch=<id> solo abre lotes propios: los que están en la lista del usuario.
@@ -230,8 +251,8 @@ export function LeadSuiteBatches() {
     (async () => {
       try {
         const response = await fetch(`/api/leads?batchId=${encodeURIComponent(activeBatchId)}`, { cache: "no-store", signal: controller.signal });
-        const payload = await response.json().catch(() => null) as { leads?: Lead[]; error?: string } | null;
-        if (controller.signal.aborted) return;
+        const payload = await response.json().catch(() => null) as { leads?: Lead[]; error?: string; businessId?: string } | null;
+        if (controller.signal.aborted || !isForActiveBusiness(businessId, payload?.businessId)) return;
         setLeadsState(response.ok && payload?.leads
           ? { batchId: activeBatchId, leads: payload.leads }
           : { batchId: activeBatchId, error: payload?.error || t("errLoadBatchLeads") });
@@ -240,7 +261,7 @@ export function LeadSuiteBatches() {
       }
     })();
     return () => controller.abort();
-  }, [activeBatchId, t]);
+  }, [activeBatchId, businessId, t]);
 
   const headingRef = useCallback((node: HTMLHeadingElement | null) => {
     if (node && focusHeading.current) {

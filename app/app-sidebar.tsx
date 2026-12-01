@@ -12,8 +12,10 @@ import { getSession } from "@/lib/client/session";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
-import type { Business } from "@/lib/workspace/types";
 import { LEADTA_WHATSAPP } from "@/lib/plans";
+import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, readBusinessCache, subscribeBusinesses, writeBusinessCache } from "@/app/active-business";
+
+export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
   active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals";
@@ -55,41 +57,8 @@ const WORKSPACE_NAV = [
   { key: "proposals", href: "/propuestas", label: "navProposals", Icon: Send },
 ] as const;
 
-/** Se emite al cambiar o crear el negocio activo: el selector recarga la lista. */
-export const ACTIVE_BUSINESS_EVENT = "leadta:active-business-changed";
-
-type BusinessList = { businesses: Business[]; activeId: string };
 // Ítems propios (no .side-nav-item): el menú vive dentro del nav y el modo colapsado ocultaría sus textos.
 const SWITCHER_ITEM = "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-[560] text-(color:--ink) hover:bg-(--ash-50) disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(color:--ink)";
-
-// Lista de negocios compartida entre montajes del sidebar: navegar no la vuelve a pedir ni muestra el esqueleto.
-// Se pide una vez por carga de página (antes se pinta la copia de sessionStorage) y otra solo con ACTIVE_BUSINESS_EVENT.
-const BUSINESSES_KEY = "leadta.businesses";
-let businessCache: BusinessList | null = null;
-let businessesFetched = false;
-const businessListeners = new Set<() => void>();
-function readBusinessCache() {
-  if (!businessCache) {
-    try { businessCache = JSON.parse(sessionStorage.getItem(BUSINESSES_KEY) ?? "null") as BusinessList | null; } catch { /* storage bloqueado o dato roto */ }
-  }
-  return businessCache;
-}
-function writeBusinessCache(list: BusinessList | null) {
-  businessCache = list;
-  try { if (list) sessionStorage.setItem(BUSINESSES_KEY, JSON.stringify(list)); else sessionStorage.removeItem(BUSINESSES_KEY); } catch { /* storage bloqueado */ }
-  businessListeners.forEach((listener) => listener());
-}
-/** GET /api/businesses a la caché compartida; false si falló. */
-function loadBusinesses() {
-  return fetch("/api/businesses", { cache: "no-store" })
-    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-    .then((payload: Partial<BusinessList>) => { writeBusinessCache({ businesses: payload.businesses ?? [], activeId: payload.activeId ?? "" }); return true; })
-    .catch(() => false);
-}
-function subscribeBusinesses(listener: () => void) {
-  businessListeners.add(listener);
-  return () => { businessListeners.delete(listener); };
-}
 
 /** Selector del negocio activo: lista de GET /api/businesses, cambia con PATCH /api/businesses/active. */
 function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string | undefined; onNavigate: () => void }) {
@@ -105,7 +74,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
   useEffect(() => {
     // Sin abortar: el pedido llena la caché compartida aunque este montaje ya no exista (modo estricto, navegación).
     const load = () => { void loadBusinesses().then((ok) => setFailed(!ok && !readBusinessCache())); };
-    if (!businessesFetched) { businessesFetched = true; load(); }
+    if (claimInitialBusinessesFetch()) load();
     window.addEventListener(ACTIVE_BUSINESS_EVENT, load);
     return () => window.removeEventListener(ACTIVE_BUSINESS_EVENT, load);
   }, []);

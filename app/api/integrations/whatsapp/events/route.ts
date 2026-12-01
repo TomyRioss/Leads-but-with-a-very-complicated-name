@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       const { items: recent } = await listLeadContacts(userId, { leadId, from: since, perPage: 20 });
       const logged = recent.find((contact) => contact.channel === "whatsapp" && contact.message === message);
       if (!logged) {
-        const created = await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at });
+        const created = await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at }, { businessId: businessId || undefined });
         // Ref del worker en el contacto: el cron de "Actualización Automática" revisa con él si hubo respuesta.
         await saveContactWhatsAppRef(created.id, event.ref);
       } else {
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       if (history.some((contact) => contact.status === "replied" && Date.parse(contact.contactedAt) >= lastSentAt && !summary.automaticIds.has(contact.id))) return json({ ok: true });
       // The lead's text is untrusted data: stored as a plain note, never interpreted.
       const reply = typeof event.text === "string" ? event.text.trim().slice(0, REPLY_NOTE_MAX) : "";
-      await recordLeadContact(userId, { leadId, channel: "whatsapp", status: "replied", message: "", notes: reply ? `Respuesta: ${reply}` : "", contactedAt: at });
+      await recordLeadContact(userId, { leadId, channel: "whatsapp", status: "replied", message: "", notes: reply ? `Respuesta: ${reply}` : "", contactedAt: at }, { businessId: businessId || undefined });
       return json({ ok: true });
     }
 

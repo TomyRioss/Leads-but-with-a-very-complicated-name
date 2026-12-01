@@ -89,13 +89,14 @@ function updateNote(existing: string, details: string) {
   return note.length <= 2000 ? note : null;
 }
 
-export async function syncWhatsAppContacts(userId: string, rawItems: unknown) {
+/** `businessId`: negocio cuya sesión de WhatsApp envió los mensajes (se verifica del usuario); sin él, el negocio activo. */
+export async function syncWhatsAppContacts(userId: string, rawItems: unknown, businessId?: string) {
   const items = validItems(rawItems);
   if (!items) return { status: 400 as const, body: { error: "invalid_items" } };
 
   let statuses: Record<string, string> = {};
   try {
-    statuses = (await getWhatsAppMessageStatuses(userId, items.map((item) => item.ref))).statuses;
+    statuses = (await getWhatsAppMessageStatuses(userId, items.map((item) => item.ref), businessId)).statuses;
   } catch {
     return { status: 503 as const, body: { error: "status_unavailable" } };
   }

@@ -38,6 +38,45 @@ export function ownedProbe(mapsUrl: string, placeId = ""): OwnedProbe | null {
 
 const quote = (value: string) => JSON.stringify(value);
 
+/** Fields asked in the owned lookup: the saved URL plus the business of its batch (absent until migration 1796300000 is applied). */
+export const OWNED_LOOKUP_FIELDS = "maps_url,batch,expand.batch.business";
+
+/** A saved lead found by the owned lookup. `business` is undefined when the batch carries no business information. */
+export type OwnedSaved = { url: string; business?: string };
+
+/** Where a candidate place already lives in the account: this business (skip it) or another one (add it free of charge). */
+export type OwnedMatch = { kind: "same" } | { kind: "other"; businessId: string };
+
+/** Saved lead row of the owned lookup, as returned with OWNED_LOOKUP_FIELDS. */
+export type OwnedRow = { maps_url?: string; expand?: { batch?: { business?: unknown } } };
+
+export function ownedSavedFromRow(row: OwnedRow): OwnedSaved {
+  const business = row.expand?.batch?.business;
+  return { url: row.maps_url ?? "", business: typeof business === "string" ? business : undefined };
+}
+
+/**
+ * Keys of the probes already saved in the account, split by business. A place saved in the current business always wins ("same").
+ * "other" only when the saved batch has a business and it differs from a non-empty current one; anything without business
+ * information (unmigrated data, no-business bucket) counts as "same", i.e. the place is skipped as before.
+ */
+export function classifyOwned(probes: OwnedProbe[], saved: OwnedSaved[], currentBusinessId: string): Map<string, OwnedMatch> {
+  const result = new Map<string, OwnedMatch>();
+  const withUrl = saved.filter((item) => item.url.trim());
+  for (const probe of probes) {
+    for (const item of withUrl) {
+      if (matchOwned([probe], [item.url]).size === 0) continue;
+      const elsewhere = Boolean(currentBusinessId) && Boolean(item.business) && item.business !== currentBusinessId;
+      if (!elsewhere) {
+        result.set(probe.key, { kind: "same" });
+        break;
+      }
+      if (!result.has(probe.key)) result.set(probe.key, { kind: "other", businessId: item.business as string });
+    }
+  }
+  return result;
+}
+
 /** PocketBase filter: the user's saved leads whose maps_url matches any probe. */
 export function ownedLeadsFilter(userId: string, probes: OwnedProbe[]): string {
   const terms = probes.flatMap((probe) => probe.tokens.length

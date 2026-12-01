@@ -104,6 +104,8 @@ export type ProposalFeedItem = {
 
 /** Una página de GET /api/proposals. `proposals` = las Proposal de los ítems kind "proposal" de esta página (para editar/enviar). */
 export type ProposalFeedPage = {
+  /** Negocio efectivo de la página (el activo, o el ?business= validado); "" si no hay negocio activo. */
+  businessId?: string;
   proposals: Proposal[];
   items: ProposalFeedItem[];
   totalItems: number | null; // total con los filtros y la búsqueda; solo en la primera página (null con cursor)
@@ -111,12 +113,12 @@ export type ProposalFeedPage = {
 };
 
 // API (todas privadas: 401 {error:"unauthorized"} sin sesión; errores como {error: código}; solo datos del usuario):
-//   GET   /api/businesses                              → { businesses: Business[] } (más nuevo primero)
-//   GET   /api/sales-campaigns?business=<id>           → { campaigns: SalesCampaign[] } (sin param: todas; orden fit desc)
+//   GET   /api/businesses                              → { businesses: Business[], activeId } (más nuevo primero; sin los borrados: businesses.active = false)
+//   GET   /api/sales-campaigns[?business=<id>]         → { businessId, campaigns: SalesCampaign[] } (del negocio ACTIVO; ?business= solo override de un negocio vivo propio, si no 404; orden fit desc)
 //   POST  /api/sales-campaigns/generate {business}     → { campaigns: SalesCampaign[], generated } (IA paso 3 solo si el negocio no tiene campañas; si ya tiene, generated:false sin IA); errores: invalid_request 400 | not_found 404 | rate_limited 429 | generate_failed 502
 //   GET   /api/sales-campaigns/<id>/leads              → { leads: Lead[] } (lib/types Lead; tope 500)
 //   POST  /api/sales-campaigns/<id>/search {count?}    → { batchId, created, credits } (busca más leads con keywords+país; cobra créditos como /api/search)
-//   GET   /api/proposals?campaign=<id>&business=<id>&q=<texto>&cursor=<token> → ProposalFeedPage (params opcionales; items = proposals (de /explorar y de Leadtita) + mensajes programados de Leadtita, estos solo sin filtro; 50 por página, más nuevo primero)
+//   GET   /api/proposals?campaign=<id>&business=<id>&q=<texto>&cursor=<token> → ProposalFeedPage (del negocio ACTIVO; ?business= solo override de un negocio vivo propio, si no 404; items = proposals + mensajes programados de Leadtita del negocio, estos solo sin ?campaign=; 50 por página, más nuevo primero)
 //   PATCH /api/proposals/<id> {subject?, body?}        → { proposal: Proposal } (solo status "draft" o "failed")
 //   POST  /api/proposals/<id>/send                     → { proposal: Proposal } (status "sent");
 //         errores: needs_whatsapp | needs_gmail | recipient_missing | limit_reached | already_sent | send_failed

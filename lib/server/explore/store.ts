@@ -150,7 +150,7 @@ function toLeadRecord(lead: ExploreLead, createdAt: string) {
 }
 
 /** Lote de leads de la corrida. Devuelve el lote y el mapa id de /explorar → id creado en "leads". */
-async function createRunBatch(record: RunRecord, leads: ExploreLead[], userId: string, claimedAt: string, onBatch: (id: string) => void) {
+async function createRunBatch(record: RunRecord, leads: ExploreLead[], userId: string, businessId: string, claimedAt: string, onBatch: (id: string) => void) {
   const campaign = record.campaigns?.find((item) => item.id === record.campaign_id);
   const keywords = campaign?.keywords.length ? campaign.keywords : [campaign?.name || record.product?.name || "explorar"];
   const items = leads.slice(0, 150);
@@ -160,6 +160,7 @@ async function createRunBatch(record: RunRecord, leads: ExploreLead[], userId: s
       keywords,
       country: (record.product?.country || record.product?.location || "-").slice(0, 100),
       user: userId,
+      business: businessId,
       requested_count: items.length,
       result_count: 0,
       status: "running",
@@ -308,7 +309,7 @@ async function claimOnce(token: string, userId: string, edits: ProposalEdits): P
     const businessId = await createBusinessForRun(businessRecord(userId, record.id, record.product, record.competitors ?? null, record.campaigns ?? []));
     // Best effort: el negocio de la corrida queda activo aunque la cuenta ya tuviera otro; un fallo acá no corta el claim.
     await setActiveBusiness(userId, businessId).catch(() => {});
-    const batch = leads.length ? await createRunBatch(record, leads, userId, claimedAt, (id) => { batchId = id; }) : null;
+    const batch = leads.length ? await createRunBatch(record, leads, userId, businessId, claimedAt, (id) => { batchId = id; }) : null;
     await createRunWorkspace({ ...record, proposals }, leads, { userId, businessId, batchId, leadIds: batch?.leadIds ?? new Map() });
     return "claimed";
   } catch (error) {

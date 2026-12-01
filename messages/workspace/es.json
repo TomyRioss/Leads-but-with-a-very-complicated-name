@@ -103,10 +103,7 @@
       "generate": "Generar campañas",
       "generating": "Generando campañas…",
       "errGenerate": "No pudimos generar las campañas. Probá de nuevo.",
-      "analyzeInExplore": "Analizar en Explorar",
-      "businessNotFoundTitle": "No encontramos este negocio",
-      "businessNotFoundText": "Puede que ya no exista o que sea de otra cuenta.",
-      "viewBusinesses": "Ver mis negocios"
+      "analyzeInExplore": "Analizar en Explorar"
     },
     "proposals": {
       "pageTitle": "Mis propuestas",

@@ -1,3 +1,4 @@
+import type { BusinessScope } from "@/lib/business-scope";
 import type { LeadContact } from "@/lib/lead-suite";
 import { listLeadContacts } from "@/lib/server/lead-suite";
 
@@ -20,10 +21,10 @@ export function resolveMetricsRange(fromValue: string | null | undefined, toValu
   return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
 
-/** Contactos del usuario en [from, to], paginados (100 por página, como máximo 2000). */
-export async function loadContactsInRange(userId: string, from: string, to: string): Promise<LeadContact[]> {
-  const first = await listLeadContacts(userId, { from, to, page: 1, perPage: 100 });
+/** Contactos del negocio activo en [from, to], paginados (100 por página, como máximo 2000). */
+export async function loadContactsInRange(scope: BusinessScope, from: string, to: string): Promise<LeadContact[]> {
+  const first = await listLeadContacts(scope, { from, to, page: 1, perPage: 100 });
   const pages = Math.min(first.totalPages, MAX_CONTACT_PAGES);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => listLeadContacts(userId, { from, to, page: index + 2, perPage: 100 })));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => listLeadContacts(scope, { from, to, page: index + 2, perPage: 100 })));
   return [first, ...rest].flatMap((page) => page.items);
 }
