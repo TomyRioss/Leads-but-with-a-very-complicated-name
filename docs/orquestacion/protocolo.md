@@ -1,6 +1,6 @@
 # Protocolo Team Conveyor (leadta)
 
-Flujo continuo tipo Toyota: el usuario entrega tareas sin parar, los orquestadores (ORQ) las asignan a workers (W) y quedan libres al instante. Los ORQ corren en `main` (`C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta`). Los workers corren en el worktree `dev` (`C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev`). Cada tarea verificada al 100% se commitea en `dev`, se mergea a `main` y se pushea sola, sin intervención humana.
+Flujo continuo tipo Toyota: el usuario entrega tareas sin parar, los orquestadores (ORQ) las asignan a workers (W) y quedan libres al instante. Los ORQ corren en `main` (`C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta`). Los workers corren en el worktree `dev` (`C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev`). Cada tarea verificada al 100% se commitea en `dev` y se pushea a `origin/dev` sola, sin intervención humana. `main` (producción) solo cambia por orden explícita de deploy del usuario.
 
 **Fuente de verdad durable: los archivos de `docs/orquestacion/`.** El Run de Orca es solo transporte (mensajería y wake-ups). Si se pierde el Run, la sesión o el contexto, el estado se reconstruye leyendo estos archivos.
 
@@ -18,9 +18,9 @@ Un archivo por tarea evita que dos ORQ pisen el mismo registro.
 
 - **ORQ (orquestador):** recibe tareas del usuario, escribe la spec, asigna, verifica, reporta. No implementa código. Solo usa sus propios workers (ver `equipo.md`).
 - **W (worker):** ejecuta una tarea por vez, **siempre en `leadta-dev`**. Recibe la tarea por `orca orchestration` y cierra con `worker_done`. No commitea, no mergea, no pushea ni toca la base de datos.
-- **Entrega:** solo el ORQ dueño commitea, mergea y pushea, y solo después de que la tarea pasó el gate completo (ver "Gate de verificación" y "Entrega automática").
+- **Entrega:** solo el ORQ dueño commitea y pushea `dev`, y solo después de que la tarea pasó el gate completo (ver "Gate de verificación" y "Entrega automática").
 - **Verificación:** la hace el ORQ dueño con sus propios subagentes (hasta 20 por terminal), en modo headless. No hay terminales de control aparte.
-- **Entrega sin pedir permiso:** el usuario autorizó la entrega automática al armar el flujo. El ORQ no pregunta antes de verificar, commitear, mergear a `main` ni pushear una tarea terminada: con `worker_done`, corre el gate y entrega en el mismo turno. Si el usuario rechaza un comando o pide frenar, se respeta eso puntualmente; las demás tareas terminadas siguen su entrega normal, y si no queda claro qué alcanza el freno, el ORQ pregunta en una línea en vez de quedarse quieto.
+- **Entrega sin pedir permiso:** el usuario autorizó la entrega automática al armar el flujo. El ORQ no pregunta antes de verificar, commitear ni pushear `dev` con una tarea terminada: con `worker_done`, corre el gate y entrega en el mismo turno. Si el usuario rechaza un comando o pide frenar, se respeta eso puntualmente; las demás tareas terminadas siguen su entrega normal, y si no queda claro qué alcanza el freno, el ORQ pregunta en una línea en vez de quedarse quieto.
 - **Paralelismo subagéntico y trabajo asíncrono obligatorios:** cada ORQ y cada worker trabaja siempre en paralelo y de forma asíncrona siempre que se pueda. Delega a subagentes (Agent tool) toda tarea o parte de tarea que se pueda delegar, con un máximo de 20 subagentes simultáneos por instancia de Claude. Varios pedidos en cola o varios frentes de un mismo pedido se reparten entre subagentes a la vez, no en serie. Los procesos largos (tests, builds, servidores) corren en segundo plano mientras se avanza con lo demás. Los subagentes independientes salen en un solo mensaje, cada uno con su alcance y sus archivos exactos; ninguno edita archivos asignados a otro.
 
 ## Worktrees
@@ -71,9 +71,11 @@ Ejecutar en orden. Si un paso falla, frenar, dejar la tarea en `lista` con el er
 3. **Commit en dev:** `git -C C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev add -- <archivos> docs/FEATURE-MAP.md e2e/` y `git -C C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev commit -m "<tipo>: <título> (<ID>)"`, con el trailer de co-autoría vigente.
 4. **Traer main:** en `main`, `git fetch origin` y `git merge --ff-only origin/main`. Después, `git -C C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev merge --no-edit main`. Si hay conflicto: `git -C C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev merge --abort`, tarea `fallida` con los archivos en conflicto, soltar el lock y avisar al usuario.
 5. **Si el paso 4 trajo cambios:** repetir los pasos 1–4 del gate en `leadta-dev`.
-6. **Merge a main:** en `main`, `git merge --ff-only dev`.
-7. **Push:** `git push origin main dev`.
-8. **Soltar el lock:** `rmdir docs/orquestacion/.entrega-lock`. Anotar el hash en `commit:` y pasar a `hecha`.
+5b. **Build de producción:** `npm run build` en `leadta-dev` (con el lock tomado: un solo build a la vez). `next dev` no prerenderiza, así que errores de `cacheComponents` y prerender solo aparecen acá. Si falla: no pushear, soltar el lock y devolver la tarea al worker con la salida del build; el commit queda local y la corrección va en un commit nuevo encima (sin reset).
+6. **Push:** `git push origin dev`. Sin merge a `main`.
+7. **Soltar el lock:** `rmdir docs/orquestacion/.entrega-lock`. Anotar el hash en `commit:` y pasar a `hecha`.
+
+**Deploy a producción:** solo cuando el usuario lo ordena explícitamente ("deployá", "pasá a main"). Entonces, con el lock de entrega tomado: en `main`, `git fetch origin`, `git merge --ff-only origin/main`, `git merge --ff-only dev`, `npm run build` en main (exit 0 obligatorio) y `LEADTA_DEPLOY=1 git push origin main` (un hook pre-push bloquea el push a main sin esa variable). Si el fast-forward falla: `git -C C:/Users/Pc/Documents/Codex/2026-11-06/amigo/leadta-dev merge --no-edit main`, repetir el gate y reintentar. Nunca como parte de la entrega de una tarea.
 
 **Entrada única:** el usuario le habla solo a ORQ-1. ORQ-1 se queda con la tarea si tiene un worker libre; si no, se la deriva al ORQ con más workers libres, pegándole el texto de la tarea en su terminal con `orca terminal send --enter`. El ORQ que recibe la deriva crea su propio `tareas/<ORQ>-<NNNN>.md` y sigue el ciclo normal. Avisa al usuario con una línea al cerrar.
 
