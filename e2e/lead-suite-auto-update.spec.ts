@@ -61,6 +61,17 @@ test("ACTUALIZACIÓN AUTOMÁTICA DE CONTACTADOS: sin migración queda deshabilit
   await expect(page.getByText("La actualización automática todavía no está disponible.")).toBeVisible();
 });
 
+test("ACTUALIZACIÓN AUTOMÁTICA DE CONTACTADOS: label en verde de marca con icono de WhatsApp (también deshabilitado)", async ({ page }) => {
+  await mockLeadSuite(page, { enabled: false, available: false });
+  await page.goto("/lead-suite");
+  const label = page.getByTestId("auto-update").locator("label");
+  await expect(label.locator("svg")).toBeVisible();
+  const lime = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--lime").trim());
+  expect(lime).toBe("#c9e94f");
+  await expect(label.locator("span.rounded-full")).toHaveCSS("background-color", "rgb(201, 233, 79)");
+  await expect(label.locator("span.rounded-full")).toHaveCSS("color", "rgb(32, 35, 32)");
+});
+
 test("ACTUALIZACIÓN AUTOMÁTICA DE CONTACTADOS: el cron sin secret responde 401", async ({ request }) => {
   const response = await request.get("/api/lead-suite/contacts-auto-update");
   expect(response.status()).toBe(401);
