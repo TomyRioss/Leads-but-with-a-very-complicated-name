@@ -1,5 +1,5 @@
 import { applyPendingChange, StaleChangeError, verifyPendingChange } from "@/lib/server/lead-suite-agent";
-import { withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
+import { sendBusinessId, withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
 import { GmailNotConnectedError, GmailQuotaError, GmailValidationError } from "@/lib/server/google-gmail";
 import { CalendarNotConnectedError, CalendarValidationError } from "@/lib/server/google-calendar";
 import { isWhatsAppConnected, WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
@@ -48,7 +48,9 @@ export async function confirmPendingChange(user: { id: string; credits: number }
     if (!SCHEDULABLE_KINDS.has(payload.kind) || !when) return fail(400, "invalid_send_at");
     try {
       const whatsapp = payload.kind === "send_whatsapp_batch";
-      if (!(whatsapp ? await isWhatsAppConnected(user.id) : await hasGmail(user.id))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
+      // Mismo negocio que el envío (el del lead de la tarjeta), no el activo de ahora.
+      const businessId = await sendBusinessId(user.id, payload.kind === "send_email" ? payload.leadId : payload.rows?.[0]?.leadId);
+      if (!(whatsapp ? await isWhatsAppConnected(user.id, businessId) : await hasGmail(user.id, businessId))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
       const { scheduled, replayed } = await scheduleFromCard(user.id, payload, when);
       // The card's Leadtita drafts are now owned by "Programados" (the dispatcher sends them): mark them sent so they
       // aren't sent a second time from /propuestas.
@@ -71,7 +73,7 @@ export async function confirmPendingChange(user: { id: string; credits: number }
 
   // WhatsApp quota is monthly and already counts queued + scheduled messages: refuse a batch that doesn't fit.
   if (payload.kind === "send_whatsapp_batch") {
-    const quota = await whatsAppMonthlyUsage(user.id).catch(() => null);
+    const quota = await whatsAppMonthlyUsage(user.id, await sendBusinessId(user.id, payload.rows?.[0]?.leadId)).catch(() => null);
     if (quota && (payload.rows?.length ?? 0) > quota.remaining) return fail(429, "whatsapp_monthly_limit", { remaining: quota.remaining });
   }
 

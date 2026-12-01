@@ -1314,7 +1314,7 @@ async function alreadyLogged(userId: string, leadId: string, sinceIso: string, m
 }
 
 /** Negocio por el que sale un envío: el del lead (su lote); si el lead todavía no tiene, el activo. undefined = sin negocio. */
-async function sendBusinessId(userId: string, leadId: string | undefined): Promise<string | undefined> {
+export async function sendBusinessId(userId: string, leadId: string | undefined): Promise<string | undefined> {
   const lead = leadId ? await getUserLead(userId, leadId).catch(() => null) : null;
   return lead?.businessId || (await resolveBusinessScope(userId)).businessId || undefined;
 }
@@ -1383,6 +1383,7 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
   const title = String(extra.title);
   if (await alreadyLogged(userId, payload.leadId, since, title, "meeting")) return { kind: payload.kind, leadName: payload.leadName, summary: { replayed: true } };
   const times = meetingTimes(extra.start, extra.durationMinutes)!;
+  const businessId = await sendBusinessId(userId, payload.leadId);
   const event = await createCalendarEvent(userId, {
     title,
     start: times.start,
@@ -1391,7 +1392,7 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
     description: `Leadta · ${payload.leadName}`,
     ...(typeof extra.attendee === "string" && extra.attendee ? { attendees: [extra.attendee] } : {}),
     meet: Boolean(extra.meet),
-  });
+  }, businessId);
   const notes = [`Evento: ${event.htmlLink}`, event.meetLink ? `Meet: ${event.meetLink}` : ""].filter(Boolean).join("\n");
   const contact = await recordLeadContact(userId, { leadId: payload.leadId, channel: "other", status: "meeting", message: title, notes, contactedAt: new Date().toISOString() });
   return { kind: payload.kind, leadName: payload.leadName, contact, summary: { eventLink: event.htmlLink, ...(event.meetLink ? { meetLink: event.meetLink } : {}) } };

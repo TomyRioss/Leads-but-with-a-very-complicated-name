@@ -109,11 +109,12 @@ export function eventResult(event: EventResponse): CalendarEventResult {
 
 const EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
-async function calendarToken(userId: string) {
-  const connection = await getConnection(userId);
+/** `businessId`: negocio cuyo Google se usa (verificado del usuario); omitido → el negocio activo. */
+async function calendarToken(userId: string, businessId?: string) {
+  const connection = await getConnection(userId, businessId);
   if (!connection || !scopesInclude(connection.scopes, GOOGLE_SCOPES.calendarEvents)) throw new CalendarNotConnectedError();
   try {
-    return await getValidAccessToken(userId);
+    return await getValidAccessToken(userId, businessId);
   } catch (error) {
     if (error instanceof GoogleNotConnectedError) throw new CalendarNotConnectedError();
     throw error;
@@ -146,26 +147,26 @@ const eventPath = (eventId: string) => {
   return `${EVENTS}/${encodeURIComponent(eventId)}`;
 };
 
-export async function createCalendarEvent(userId: string, input: CalendarEventInput): Promise<CalendarEventResult> {
+export async function createCalendarEvent(userId: string, input: CalendarEventInput, businessId?: string): Promise<CalendarEventResult> {
   const { body, params } = buildEventPayload(input);
-  const token = await calendarToken(userId);
+  const token = await calendarToken(userId, businessId);
   const response = await calendarFetch(`${EVENTS}?${params}`, token, { method: "POST", body: JSON.stringify(body) });
   return eventResult((await response.json()) as EventResponse);
 }
 
 /** Patches only the given fields; start/end/timeZone must be sent together. */
-export async function updateCalendarEvent(userId: string, eventId: string, input: Partial<CalendarEventInput>): Promise<CalendarEventResult> {
+export async function updateCalendarEvent(userId: string, eventId: string, input: Partial<CalendarEventInput>, businessId?: string): Promise<CalendarEventResult> {
   const path = eventPath(eventId);
   const { body, params } = buildEventPayload(input, { partial: true });
-  const token = await calendarToken(userId);
+  const token = await calendarToken(userId, businessId);
   const response = await calendarFetch(`${path}?${params}`, token, { method: "PATCH", body: JSON.stringify(body) });
   return eventResult((await response.json()) as EventResponse);
 }
 
 /** Deletes the event; guests are notified when `notify` is true (default). An already-deleted event is not an error. */
-export async function deleteCalendarEvent(userId: string, eventId: string, opts: { notify?: boolean } = {}): Promise<void> {
+export async function deleteCalendarEvent(userId: string, eventId: string, opts: { notify?: boolean } = {}, businessId?: string): Promise<void> {
   const path = eventPath(eventId);
-  const token = await calendarToken(userId);
+  const token = await calendarToken(userId, businessId);
   try {
     await calendarFetch(`${path}?sendUpdates=${opts.notify === false ? "none" : "all"}`, token, { method: "DELETE" });
   } catch (error) {

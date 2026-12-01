@@ -114,7 +114,7 @@ export async function scheduleMeeting(scope: BusinessScope, contact: LeadContact
       description: contact.message ? contact.message.slice(0, 2000) : `Leadta · ${contact.leadName}`,
       ...(request.invite && isValidEmail(email) ? { attendees: [email] } : {}),
       meet: request.meet,
-    });
+    }, scope.businessId || undefined);
     const link = [`Evento: ${event.htmlLink}`, event.meetLink ? `Meet: ${event.meetLink}` : ""].filter(Boolean).join("\n");
     const notes = [contact.notes, link].filter(Boolean).join("\n").slice(0, MAX_NOTES);
     return { contact: await updateLeadContact(scope, contact.id, { notes }) };

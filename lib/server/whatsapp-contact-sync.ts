@@ -101,13 +101,15 @@ export async function syncWhatsAppContacts(userId: string, rawItems: unknown, bu
     return { status: 503 as const, body: { error: "status_unavailable" } };
   }
 
+  // Con negocio: se lee y se escribe solo en ese negocio; sin él, todos los del usuario (comportamiento previo).
+  const owner = businessId ? { userId, businessId } : userId;
   const results: Awaited<ReturnType<typeof prepareOne>>[] = [];
   async function prepareOne(item: SyncItem) {
     if (statuses[item.ref] !== "sent") return { leadId: item.leadId, outcome: "not_sent" as const };
     try {
-      const lead = await getUserLead(userId, item.leadId);
+      const lead = await getUserLead(owner, item.leadId);
       if (!lead) return { leadId: item.leadId, outcome: "not_found" as const };
-      const { items: contacts } = await listLeadContacts(userId, { leadId: lead.id, perPage: 50 });
+      const { items: contacts } = await listLeadContacts(owner, { leadId: lead.id, perPage: 50 });
       const sent = contacts.find((contact) => contact.channel === "whatsapp" && contact.message === item.message && contact.status !== "replied");
       if (!sent) return { leadId: lead.id, name: lead.name, outcome: "contact_pending" as const };
       const reply = contacts.find((contact) => contact.channel === "whatsapp" && contact.status === "replied" && contact.contactedAt >= sent.contactedAt);
@@ -141,7 +143,7 @@ export async function syncWhatsAppContacts(userId: string, rawItems: unknown, bu
         pending.push({ leadId: item.lead.id, outcome: "notes_too_long" });
         return;
       }
-      await updateLeadContact(userId, item.sent.id, { notes });
+      await updateLeadContact(owner, item.sent.id, { notes });
       completed.push({ leadId: item.lead.id, name: item.lead.name, outcome: "loaded", replied: Boolean(item.reply), ...(item.reply ? { replyType } : {}) });
     } catch {
       pending.push({ leadId: item.lead.id, outcome: "error" });
