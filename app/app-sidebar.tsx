@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, X } from "lucide-react";
+import { Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -315,10 +315,10 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
             {user && (
               <Popover {...account.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu" aria-label={user.email}>
-                <button type="button" role="menuitem" className="side-nav-item" aria-haspopup="dialog" aria-current={active === "integrations" ? "page" : undefined} onClick={() => { close(); setIntegrationsOpen(true); }}>
-                  <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{s("navIntegrations")}</span>
-                </button>
+                <Link role="menuitem" className="side-nav-item" href="/teams" onClick={close}>
+                  <Users className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{s("navTeams")}</span>
+                </Link>
                 <a role="menuitem" className="side-nav-item" href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
                   <Headset className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s("salesSupport")}</span>
