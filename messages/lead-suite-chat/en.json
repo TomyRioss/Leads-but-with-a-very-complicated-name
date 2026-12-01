@@ -461,6 +461,7 @@
         "topup_batch": "{count, plural, one {# lead added to the batch} other {# leads added to the batch}}"
       },
       "charged": "{count} credits charged",
+      "skippedOwned": "{count, plural, one {Skipped # lead you already had from earlier searches (not charged).} other {Skipped # leads you already had from earlier searches (not charged).}}",
       "preview": "First leads in the batch",
       "noContact": "No public contact",
       "noWebsite": "No website found",

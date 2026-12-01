@@ -719,7 +719,8 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
     const nextProposal = known && delivered > 0
       ? await nextTopUpProposal({ id: batchId, keywords, country: String(extra.country), province: String(extra.province ?? ""), district: String(extra.district ?? ""), missing, topupRounds: 0 }, { filters: presenceFilters(extra), countries, rules, label: typeof extra.label === "string" ? extra.label : "" })
       : null;
-    return { kind: payload.kind, leadName: "", summary: { batchId, delivered, charged: Number(result.creditsUsed ?? delivered * CREDITS_PER_LEAD), preview: previewLeads(result.leads), ...(known ? { missing } : {}) }, ...(nextProposal ? { nextProposal } : {}) };
+    const skippedOwned = Number(result.skippedOwned) || 0;
+    return { kind: payload.kind, leadName: "", summary: { batchId, delivered, charged: Number(result.creditsUsed ?? delivered * CREDITS_PER_LEAD), preview: previewLeads(result.leads), ...(known ? { missing } : {}), ...(skippedOwned > 0 ? { skippedOwned } : {}) }, ...(nextProposal ? { nextProposal } : {}) };
   }
 
   if (payload.kind === "topup_batch") {
@@ -738,7 +739,7 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
       : null;
     return {
       kind: payload.kind, leadName: "",
-      summary: { batchId, delivered: leads.length, charged: Number(result.creditsUsed ?? 0), preview: previewLeads(leads), ...(known ? { missing } : {}), round, ...(result.replayed ? { replayed: true } : {}) },
+      summary: { batchId, delivered: leads.length, charged: Number(result.creditsUsed ?? 0), preview: previewLeads(leads), ...(known ? { missing } : {}), round, ...(result.replayed ? { replayed: true } : {}), ...(Number(result.skippedOwned) > 0 ? { skippedOwned: Number(result.skippedOwned) } : {}) },
       ...(nextProposal ? { nextProposal } : {}),
     };
   }

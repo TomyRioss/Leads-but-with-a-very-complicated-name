@@ -36,7 +36,8 @@ export async function searchCampaignLeads(user: Pick<AppUser, "id">, campaignId:
   if (!batchId) return result; // Error de la búsqueda tal cual /api/search (mensaje, credits, required).
   await appendCampaignBatch(campaign.id, batchId);
   const created = Array.isArray(result.body.leads) ? result.body.leads.length : 0;
-  return { status: 200, body: { batchId, created, credits: result.body.credits }, refreshSession: true };
+  const skippedOwned = Number(result.body.skippedOwned) || 0;
+  return { status: 200, body: { batchId, created, credits: result.body.credits, ...(skippedOwned > 0 ? { skippedOwned } : {}) }, refreshSession: true };
 }
 
 // ---------- Administrar negocios ----------

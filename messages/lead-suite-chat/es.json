@@ -461,6 +461,7 @@
         "topup_batch": "{count, plural, one {# lead sumado al lote} other {# leads sumados al lote}}"
       },
       "charged": "{count} créditos cobrados",
+      "skippedOwned": "{count, plural, one {Se omitió # lead que ya tenías de búsquedas anteriores (no se cobró).} other {Se omitieron # leads que ya tenías de búsquedas anteriores (no se cobraron).}}",
       "preview": "Primeros leads del lote",
       "noContact": "Sin contacto público",
       "noWebsite": "Web no encontrada",

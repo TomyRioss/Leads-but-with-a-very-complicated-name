@@ -85,6 +85,7 @@
       "searchMore": "Find more leads",
       "searching": "Finding leads…",
       "searchDone": "{count, plural, =0 {We found no new leads.} one {We added # new lead.} other {We added # new leads.}}",
+      "searchSkippedOwned": "{count, plural, one {Skipped # lead you already had from earlier searches (not charged).} other {Skipped # leads you already had from earlier searches (not charged).}}",
       "viewProposals": "View proposals",
       "buyCredits": "Buy credits",
       "keywords": "Search: {keywords}",

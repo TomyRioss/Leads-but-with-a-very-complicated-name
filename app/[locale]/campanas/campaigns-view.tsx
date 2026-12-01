@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Building2, CircleCheck, Loader2, Megaphone, Search, Send, Sparkles, Users } from "lucide-react";
+import { ArrowRight, Building2, CircleCheck, CopyX, Loader2, Megaphone, Search, Send, Sparkles, Users } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { CampaignsStep, CompetitorGroup, CompetitorList, LeadsStep } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
@@ -121,7 +121,7 @@ export function CampaignsView() {
   const [leadsState, setLeadsState] = useState<LeadsState>({ campaignId: "", leads: null, error: "" });
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<{ message: string; credits: boolean } | null>(null);
-  const [searchDone, setSearchDone] = useState<number | null>(null);
+  const [searchDone, setSearchDone] = useState<{ created: number; skipped: number } | null>(null);
   const leadsRequest = useRef(0);
 
   const load = useCallback(async () => {
@@ -195,7 +195,7 @@ export function CampaignsView() {
     setSearching(true);
     setSearchError(null);
     setSearchDone(null);
-    const result = await requestJson<{ batchId: string; created: number; credits: number }>(
+    const result = await requestJson<{ batchId: string; created: number; credits: number; skippedOwned?: number }>(
       `/api/sales-campaigns/${encodeURIComponent(campaign.id)}/search`,
       { method: "POST", body: JSON.stringify({}) },
     );
@@ -206,7 +206,7 @@ export function CampaignsView() {
     }
     const created = Number(result.data.created) || 0;
     if (typeof result.data.credits === "number") setSessionCredits(result.data.credits);
-    setSearchDone(created);
+    setSearchDone({ created, skipped: Number(result.data.skippedOwned) || 0 });
     setCampaigns((current) => current?.map((item) => item.id === campaign.id
       ? { ...item, leadCount: item.leadCount + created, batchIds: result.data.batchId ? [...item.batchIds, result.data.batchId] : item.batchIds }
       : item) ?? current);
@@ -299,9 +299,16 @@ export function CampaignsView() {
                 </ErrorBanner>
               ) : null}
               {searchDone !== null ? (
-                <p role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-(color:--lime-dark) bg-(--ash-50) px-4 py-3 text-sm font-medium">
-                  <CircleCheck size={17} aria-hidden="true" className="text-(color:--lime-dark)" />{t("searchDone", { count: searchDone })}
-                </p>
+                <div role="status" className="mb-4 rounded-xl border border-(color:--lime-dark) bg-(--ash-50) px-4 py-3 text-sm">
+                  <p className="flex items-center gap-2 font-medium">
+                    <CircleCheck size={17} aria-hidden="true" className="shrink-0 text-(color:--lime-dark)" />{t("searchDone", { count: searchDone.created })}
+                  </p>
+                  {searchDone.skipped > 0 ? (
+                    <p className="mt-1 flex items-start gap-2 text-(color:--muted)">
+                      <CopyX size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{t("searchSkippedOwned", { count: searchDone.skipped })}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
               {leadsError ? <ErrorBanner message={leadsError} onRetry={() => void loadLeads(selected.id)} /> : null}
               {!leads && !leadsError ? <LoadingState label={t("loadingLeads")} /> : null}

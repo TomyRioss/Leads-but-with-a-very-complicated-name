@@ -14,6 +14,7 @@ import { resolveLocation, type LocationResolution, type ResolvedLocation } from 
 import { isFreeTopUp, isWaReplaceAllowed, matchesLeadRules, parseLeadRules, TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { verifyPendingChange } from "@/lib/server/lead-suite-agent";
 import { checkWhatsAppNumbers, whatsAppDigits } from "@/lib/server/whatsapp";
+import { OWNED_LOOKUP_CHUNK, OWNED_LOOKUP_CONCURRENCY, chunk, matchOwned, ownedLeadsFilter, ownedProbe, placeIdentity, retryPlaceLimit, type OwnedProbe } from "@/lib/server/lead-dedupe";
 
 const actorId = "tBH60CegtoC2QNtaR";
 const allowedCounts = new Set([5, 10, 25, 50, 75, 100, 125, 150]);
@@ -460,6 +461,26 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     // WhatsApp replacement: ask for several places per lead needed (most candidates have no WhatsApp), min 15.
     let searchTarget = waVerify ? Math.min(150, Math.max(15, count * 5)) : count;
     const tried = new Set<string>();
+    // Places this user already got in an earlier batch (any filters): never delivered again, so never charged again.
+    const ownedKeys = new Set<string>();
+    const checkedKeys = new Set<string>();
+    const skippedOwned = new Set<string>();
+    const loadOwned = async (places: ActorPlace[]) => {
+      const probes = new Map<string, OwnedProbe>();
+      for (const place of places) {
+        const probe = ownedProbe(mapPlace(place).maps_url, asText(place.placeId));
+        if (probe && !checkedKeys.has(probe.key)) probes.set(probe.key, probe);
+      }
+      // Only this run's candidates are looked up (batched, bounded), never the user's whole history.
+      await mapLimited(chunk([...probes.values()], OWNED_LOOKUP_CHUNK), OWNED_LOOKUP_CONCURRENCY, async (group) => {
+        const filter = encodeURIComponent(ownedLeadsFilter(user.id, group));
+        const found = await pocketBaseFetch<{ items: { maps_url?: string }[] }>(
+          `/api/collections/leads/records?page=1&perPage=200&skipTotal=1&fields=maps_url&filter=${filter}`,
+        );
+        for (const key of matchOwned(group, found.items.map((item) => item.maps_url ?? ""))) ownedKeys.add(key);
+      });
+      for (const key of probes.keys()) checkedKeys.add(key);
+    };
 
     const addPlaces = (places: ActorPlace[], countryCode: string) => {
       for (const actorPlace of places) {
@@ -470,6 +491,11 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         if (filters.email === "without" && mapped.email) continue;
         if (!matchesLeadRules(mapped, rules)) continue;
         if (mapped.maps_url && knownUrls.has(mapped.maps_url)) continue;
+        const identity = placeIdentity(mapped.maps_url, asText(actorPlace.placeId));
+        if (identity && ownedKeys.has(identity)) {
+          skippedOwned.add(identity);
+          continue;
+        }
         if (waVerify && (tried.has(mapped.source_key) || !whatsAppDigits(mapped.phone))) continue;
         leads.set(mapped.source_key, mapped);
         if (leads.size >= searchTarget) break;
@@ -492,6 +518,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         });
         const plan = planRandomSearch(searchTarget, keywords, Math.floor(Math.random() * searchCountries.length), searchCountries);
         const firstPass = await runSlots(plan);
+        await loadOwned(firstPass.flatMap(({ places }) => places));
         for (const { slot, places } of firstPass) addPlaces(places, expectedCountryCode(slot.country));
 
         // Si faltan resultados, se pide más solo a los países/keywords que devolvieron todo lo pedido (todavía tienen), sin pasar de `searchTarget`.
@@ -500,6 +527,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         if (missing > 0 && saturated.length > 0 && remainingCallTimeoutMs(Date.now() - startedAt) > 0) {
           const extras = splitEvenly(Math.min(missing, saturated.length * 5), saturated.length);
           const secondPass = await runSlots(saturated.flatMap(({ slot }, index) => extras[index] > 0 ? [{ ...slot, limit: slot.limit + extras[index] }] : []));
+          await loadOwned(secondPass.flatMap(({ places }) => places));
           for (const { slot, places } of secondPass) addPlaces(places, expectedCountryCode(slot.country));
         }
 
@@ -507,15 +535,19 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         const short = firstPass.filter(({ slot, places, failed }) => !failed && places.length < slot.limit);
         if (filtered && leads.size < searchTarget && short.length > 0 && remainingCallTimeoutMs(Date.now() - startedAt) > 0) {
           const retry = await runSlots(short.map(({ slot }) => ({ ...slot, limit: filterRetryLimit(slot.limit) })));
+          await loadOwned(retry.flatMap(({ places }) => places));
           for (const { slot, places } of retry) addPlaces(places, expectedCountryCode(slot.country));
         }
       } else {
+        const asked = new Map<string, number>();
         for (const keyword of keywords) {
           const remaining = searchTarget - leads.size;
           if (remaining <= 0) break;
 
           try {
             const places = await actorSearch(token, keyword, location, remaining, monitorName, filters);
+            asked.set(keyword, Math.max(asked.get(keyword) ?? 0, remaining));
+            await loadOwned(places);
             addPlaces(places, expectedCountryCode(target.country));
           } catch (error) {
             actorError = uiError(error instanceof Error ? error.message : t("searchApifyFailed"), t("generic"));
@@ -523,13 +555,18 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
           }
         }
 
-        // Con filtros, si faltan resultados: un reintento por keyword pidiendo más lugares (los repetidos se deduplican).
-        if (filtered && !actorError && leads.size < searchTarget && Date.now() - startedAt < FILTER_RETRY_BEFORE_MS) {
+        // Con filtros, o si se omitieron leads que el usuario ya tenía: un reintento por keyword pidiendo más lugares
+        // (más allá de los ya pedidos, acotado por retryPlaceLimit); los repetidos se deduplican.
+        if ((filtered || skippedOwned.size > 0) && !actorError && leads.size < searchTarget && Date.now() - startedAt < FILTER_RETRY_BEFORE_MS) {
           for (const keyword of keywords) {
             const remaining = searchTarget - leads.size;
             if (remaining <= 0) break;
+            const limit = retryPlaceLimit({ asked: asked.get(keyword) ?? 0, remaining, filtered, skippedOwned: skippedOwned.size });
+            if (limit <= 0) continue;
             try {
-              addPlaces(await actorSearch(token, keyword, location, filterRetryLimit(remaining), monitorName, filters), expectedCountryCode(target.country));
+              const places = await actorSearch(token, keyword, location, limit, monitorName, filters);
+              await loadOwned(places);
+              addPlaces(places, expectedCountryCode(target.country));
             } catch (error) {
               actorError = uiError(error instanceof Error ? error.message : t("searchApifyFailed"), t("generic"));
               break;
@@ -621,6 +658,8 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         shortfall,
         requested,
         missing: Math.max(0, requested - (topUpBase?.results ?? 0) - persistedCount),
+        // Repeats of earlier batches left out (not saved, not charged); the UI tells the user.
+        ...(skippedOwned.size > 0 ? { skippedOwned: skippedOwned.size } : {}),
         ...(topUp ? { round: topUpRound } : {}),
       },
       refreshSession: true,
