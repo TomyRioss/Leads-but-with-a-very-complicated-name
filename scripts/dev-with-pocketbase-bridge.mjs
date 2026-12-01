@@ -2,10 +2,34 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { existsSync } from "node:fs";
 import nextEnv from "@next/env";
 
 const projectRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const baseEnv = { ...process.env };
 nextEnv.loadEnvConfig(projectRoot);
+
+// `npm run dev` desde el worktree principal también levanta el worktree dev (../<proyecto>-dev) en el 3100.
+const DEV_WORKTREE_PORT = "3100";
+const devWorktreeRoot = `${projectRoot}-dev`;
+const devWorktreeScript = path.join(devWorktreeRoot, "scripts", "dev-with-pocketbase-bridge.mjs");
+let devWorktree;
+
+function startDevWorktree() {
+  if (process.env.PORT || projectRoot.endsWith("-dev") || !existsSync(devWorktreeScript)) return;
+  devWorktree = spawn(process.execPath, [devWorktreeScript], {
+    cwd: devWorktreeRoot,
+    stdio: "inherit",
+    windowsHide: true,
+    env: { ...baseEnv, PORT: DEV_WORKTREE_PORT },
+  });
+  devWorktree.once("error", (error) => console.error(`No se pudo iniciar el worktree dev: ${error.message}`));
+}
+
+function waitExit(child) {
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => child.once("exit", resolve));
+}
 
 const pocketBaseUrl = process.env.POCKETBASE_URL || "http://127.0.0.1:18098";
 const pocketBase = new URL(pocketBaseUrl);
@@ -69,6 +93,7 @@ async function startBridge() {
 async function main() {
   try {
     await startBridge();
+    startDevWorktree();
 
     const devPort = Number(process.env.PORT || 3000);
     try {
@@ -79,6 +104,7 @@ async function main() {
         tunnel?.unref();
         tunnel = undefined;
         console.log(`Next.js ya está activo en el puerto ${devPort}. El túnel SSH queda abierto.`);
+        await waitExit(devWorktree);
         return;
       }
     } catch {
@@ -99,13 +125,14 @@ async function main() {
     const code = await new Promise((resolve) => next.once("exit", resolve));
     process.exitCode = typeof code === "number" ? code : 1;
   } finally {
+    await stopProcess(devWorktree);
     await stopProcess(tunnel);
   }
 }
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
-    void stopProcess(next).then(() => stopProcess(tunnel));
+    void stopProcess(next).then(() => stopProcess(devWorktree)).then(() => stopProcess(tunnel));
   });
 }
 
