@@ -9,10 +9,13 @@ const MAX_COMPETITORS = 16;
 const MIN_COMPETITORS = 10; // asked for in the prompt; fewer is shown as is (never invented to fill)
 // ponytail: one bounded retry only when the answer is clearly poor (< 6, usually a failed search); 6-9 is shown as is.
 const RETRY_BELOW = 6;
+// Fewer locals than this also triggers the one retry; a result with none is never cached.
+const RETRY_BELOW_LOCAL = 2;
+const MIN_LOCAL = 4; // asked for in the prompt
 const SCOPES: readonly CompetitorScope[] = ["local", "international"];
 
-/** Bumped when the cached shape changes: v2 = competitors tagged local / international; v3 = 10-16 instead of 8. */
-export const COMPETITORS_CACHE_VERSION = "v3";
+/** Bumped when the cached shape changes: v2 = competitors tagged local / international; v3 = 10-16 instead of 8; v4 = at least one local (v3 cached some all-international results). */
+export const COMPETITORS_CACHE_VERSION = "v4";
 export const competitorsKey = (product: Parameters<typeof competitorsCacheKey>[0], locale: string) =>
   `${COMPETITORS_CACHE_VERSION}:${competitorsCacheKey(product, locale)}`;
 
@@ -42,12 +45,14 @@ const isScope = (value: unknown): value is CompetitorScope => value === "local" 
 /** Locals first, then internationals, then untagged; stable inside each group. */
 const scopeRank = (item: ExploreCompetitor) => (item.scope === "local" ? 0 : item.scope === "international" ? 1 : 2);
 
+const localCount = (value: Pick<ExploreCompetitors, "competitors">) => value.competitors.filter((item) => item.scope === "local").length;
+
 const isCompetitors = (value: unknown): value is ExploreCompetitors => {
   const record = value && typeof value === "object" ? value as Record<string, unknown> : null;
   return Boolean(record && typeof record.headline === "string" && record.headline && Array.isArray(record.valueProps)
     && Array.isArray(record.buyerSearches) && Array.isArray(record.competitors) && record.competitors.length > 0
-    // Pre-v2 shape (no scope at all) is never served; a v2 result with some untagged item is (avoids paying again per visit).
-    && record.competitors.some((item) => item && typeof item === "object" && isScope((item as { scope?: unknown }).scope)));
+    // Never served without a local competitor (pre-v2 shape or all-international); a result with some untagged item is (avoids paying again per visit).
+    && record.competitors.some((item) => item && typeof item === "object" && (item as { scope?: unknown }).scope === "local"));
 };
 
 /**
@@ -75,18 +80,18 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
     "headline: a short category label for the product (2-6 words, e.g. \"No-code small business pages\").",
     "valueProps: exactly 3 short value propositions of the product.",
     "buyerSearches: exactly 3 typical searches a buyer types when looking for this kind of product.",
-    `competitors: two groups, at least ${MIN_COMPETITORS} and at most ${MAX_COMPETITORS} companies in total (ideally ${MIN_COMPETITORS}-${MAX_COMPETITORS}), each with its official, verifiable website domain (e.g. \"wix.com\") and a scope.`,
-    "Split them evenly: 5 to 8 local competitors (scope \"local\"): companies based in or mainly selling to the same country/market as the product;",
-    "and 5 to 8 international competitors (scope \"international\"): companies from other countries or global players.",
-    `If the market has few real local companies, add more international ones until there are ${MIN_COMPETITORS} in total.`,
+    `competitors: two groups, at least ${MIN_COMPETITORS} and at most ${MAX_COMPETITORS} companies in total (ideally ${MIN_COMPETITORS}-${MAX_COMPETITORS}), each with its official, verifiable website domain (as seen in the search results) and a scope.`,
+    `Split them in two groups: ${MIN_LOCAL} to 8 local competitors (scope \"local\"): companies based in or mainly selling to the same country/market as the product (inferred from the domain and language if the market is unknown);`,
+    `and ${MIN_LOCAL} to 8 international competitors (scope \"international\"): companies from other countries or global players.`,
+    `At least ${MIN_LOCAL} competitors must have scope \"local\"; never return only international ones. Search again for local players (local language, local directories) before settling for fewer.`,
     "Only real companies you found in search results, with the domain you saw there; never invent a company or a domain; never the product itself; no marketplaces or review sites.",
     UNTRUSTED_RULE,
     languageRule(locale),
   ].join(" ");
   const user = `Product: ${product.name}\nWebsite: ${product.domain || "(none)"}\nSummary: ${product.summary}\nMarket: ${market || "(unknown: infer it from the website domain and the language)"}`;
-  // maxTokens: 16 items ≈ +300 output tokens over 8; exploreJson keeps an 8000 floor anyway (thinking tokens).
+  // research: web_search only runs without a strict json_schema (see exploreJson). maxTokens: 16 items ≈ +300 output tokens over 8; exploreJson keeps an 8000 floor anyway (thinking tokens).
   const ask = async (): Promise<ExploreCompetitors> => {
-    const result = await exploreJson({ name: "explore_competitors", schema, system, user, tools: [webSearchTool(3)], maxToolCalls: 4, maxTokens: 2500, live, effort: EFFORT, step: "competitors" });
+    const result = await exploreJson({ name: "explore_competitors", schema, system, user, tools: [webSearchTool(4)], maxToolCalls: 5, maxTokens: 2500, timeoutMs: 120_000, research: true, live, effort: EFFORT, step: "competitors" });
     const seen = new Set(product.domain ? [product.domain] : []);
     const competitors = (Array.isArray(result.competitors) ? result.competitors : []).flatMap((item): ExploreCompetitor[] => {
       // With web_search on, the model sometimes returns bare domains ("wix.com") instead of {name, domain, scope}.
@@ -106,12 +111,14 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
     };
   };
   let value = await ask();
-  if (!value.headline || value.competitors.length < RETRY_BELOW) {
+  if (!value.headline || value.competitors.length < RETRY_BELOW || localCount(value) < RETRY_BELOW_LOCAL) {
     live?.reset();
     const second = await ask().catch(() => null); // The first answer still counts if the retry fails.
-    if (second?.headline && second.competitors.length > (value.headline ? value.competitors.length : -1)) value = second;
+    // Better = more locals (up to the minimum), then more competitors.
+    const rank = (v: ExploreCompetitors) => Math.min(localCount(v), RETRY_BELOW_LOCAL) * 100 + v.competitors.length;
+    if (second?.headline && (!value.headline || rank(second) > rank(value))) value = second;
   }
   if (!value.headline || value.competitors.length === 0) throw new Error("competitors: empty result");
-  await writeAiCache("competitors", cacheKey, value, EXPLORE_CACHE_TTL_DAYS);
+  if (localCount(value) > 0) await writeAiCache("competitors", cacheKey, value, EXPLORE_CACHE_TTL_DAYS); // Never cache a result with no local.
   return value;
 }
