@@ -7,6 +7,10 @@ import { maskRun, visitorMessage, type StepMessage } from "../lib/explore/mask";
 // verifica la vista; los pedidos reales sin cookie se prueban al final (404, sin datos).
 
 const SECRETS = ["Café Armenia", "CAFÉ ARMENIA", "cafearmenia", "hola@cafearmenia.com", "4444-5578", "5491144445578", "San Martín 1234", "google.com/maps"];
+// Regla: el 50% final de los caracteres de nombre y contacto va en asteriscos (lib/explore/mask.ts).
+const MASKED_NAME = "Café A******";
+const MASKED_WHATSAPP = "5491144******";
+const MASKED_EMAIL = "hola@cafea**********";
 
 const product = { name: "Loruppa", domain: "loruppa.com", summary: "Catálogo digital para negocios.", location: "Argentina", country: "Argentina" };
 const competitors = { headline: "Páginas para negocios", valueProps: ["a", "b", "c"], buyerSearches: ["x", "y", "z"], competitors: [{ name: "Wix", domain: "wix.com" }] };
@@ -53,9 +57,10 @@ const expectNoSecrets = (text: string) => {
 test("EXPLORAR SIN SESIÓN OCULTA DATOS: la respuesta enmascarada no trae datos reales", () => {
   expectNoSecrets(JSON.stringify(visitorRun));
   expect(visitorRun.masked).toBe(true);
-  expect(visitorRun.leads?.[0].name).toBe("Ca** Ar****");
-  expect(visitorRun.leads?.[0].phone).toBe("+54 11 ****-**78");
-  expect(visitorRun.leads?.[0].email).toBe("h***@c****.com");
+  expect(visitorRun.leads?.[0].name).toBe(MASKED_NAME);
+  expect(visitorRun.leads?.[0].phone).toBe("+54 11 44**-****");
+  expect(visitorRun.leads?.[0].whatsapp).toBe(MASKED_WHATSAPP);
+  expect(visitorRun.leads?.[0].email).toBe(MASKED_EMAIL);
   expect(visitorRun.leads?.[0].website).toBe("ca****.com");
   expect(visitorRun.leads?.[0].maps_url).toBe("");
   expect(visitorRun.proposals?.[0].body).toContain("https://loruppa.com");
@@ -69,10 +74,10 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: tabla de clientes enmascarada y las acc
   await page.getByRole("button", { name: /Buscar clientes potenciales/ }).click();
 
   const table = page.getByRole("table");
-  await expect(table.getByRole("button", { name: "Ca** Ar****", exact: true })).toBeVisible();
+  await expect(table.getByRole("button", { name: MASKED_NAME, exact: true })).toBeVisible();
   await expect(page.getByText("Los nombres y datos de contacto están ocultos")).toBeVisible();
-  await expect(table).toContainText("5491*******78");
-  await expect(table).toContainText("h***@c****.com");
+  await expect(table).toContainText(MASKED_WHATSAPP);
+  await expect(table).toContainText(MASKED_EMAIL);
   await expect(table).toContainText("ca****.com");
 
   // Ningún dato real en la respuesta, en el HTML ni en los links.
@@ -84,7 +89,7 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: tabla de clientes enmascarada y las acc
 
   // El nombre, la web y el email piden crear la cuenta; no navegan ni abren nada.
   const dialog = page.getByRole("dialog");
-  for (const trigger of [table.getByRole("button", { name: "Ca** Ar****", exact: true }), table.getByRole("button", { name: "ca****.com" }), table.getByRole("button", { name: "h***@c****.com" })]) {
+  for (const trigger of [table.getByRole("button", { name: MASKED_NAME, exact: true }), table.getByRole("button", { name: "ca****.com" }), table.getByRole("button", { name: MASKED_EMAIL })]) {
     await trigger.click();
     await expect(dialog.getByRole("heading", { name: "Crea tu cuenta para ver los datos" })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -95,13 +100,36 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: tabla de clientes enmascarada y las acc
   await expect(dialog).toBeVisible();
 });
 
+test("EXPLORAR SIN SESIÓN OCULTA DATOS: 50% final de nombre y contacto en asteriscos, también tras recargar", async ({ page }) => {
+  const seen = await mockApi(page, { signedIn: false, runs: [visitorRun] });
+  const bodies: string[] = [];
+  page.on("response", async (response) => { if (response.url().includes("/api/")) bodies.push(await response.text().catch(() => "")); });
+  for (const reload of [false, true]) {
+    if (reload) await page.reload();
+    else await page.goto("/explorar");
+    await page.getByRole("button", { name: /Buscar clientes potenciales/ }).click();
+    const table = page.getByRole("table");
+    await expect(table.getByRole("button", { name: MASKED_NAME, exact: true })).toBeVisible();
+    const text = await table.innerText();
+    for (const secret of ["Café Armenia", "5491144445578", "hola@cafearmenia.com"]) expect(text).not.toContain(secret);
+    // Mitad inicial visible, mitad final con asteriscos.
+    expect(MASKED_NAME.replace(/\*/g, "")).toBe("Café A");
+    expect(MASKED_NAME.length - MASKED_NAME.replace(/\*/g, "").length).toBe(MASKED_NAME.length / 2);
+    await expect(table).toContainText(MASKED_WHATSAPP);
+    await expect(table).toContainText(MASKED_EMAIL);
+  }
+  seen.forEach(expectNoSecrets);
+  bodies.forEach(expectNoSecrets);
+  expectNoSecrets(await page.content());
+});
+
 test("EXPLORAR SIN SESIÓN OCULTA DATOS: propuestas con destinatario y nombre enmascarados", async ({ page }) => {
   const seen = await mockApi(page, { signedIn: false, runs: [visitorRun] });
   await page.goto("/explorar");
-  await expect(page.getByRole("heading", { name: "Ca** Ar****" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Lista de propuestas" })).toContainText("5491*******78");
+  await expect(page.getByRole("heading", { name: MASKED_NAME })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Lista de propuestas" })).toContainText(MASKED_WHATSAPP);
   const body = page.getByRole("textbox", { name: "Mensaje" });
-  await expect(body).toHaveValue(/Hola Ca\*\* Ar\*\*\*\*, somos el equipo de Loruppa\. Escribinos a https:\/\/loruppa\.com/);
+  await expect(body).toHaveValue(/Hola Café A\*{6}, somos el equipo de Loruppa\. Escribinos a https:\/\/loruppa\.com/);
   expectNoSecrets(await body.inputValue());
   seen.forEach(expectNoSecrets);
   expectNoSecrets(await page.content());
@@ -119,7 +147,7 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: el stream NDJSON del paso propuestas no
   expectNoSecrets(ndjson);
   expect(ndjson).not.toContain('"t"');
   expect(ndjson).not.toContain('"reset"');
-  expect(ndjson).toContain("Ca** Ar****");
+  expect(ndjson).toContain(MASKED_NAME);
 
   const hidden = { ...visitorRun, proposals: null };
   const seen = await mockApi(page, { signedIn: false, runs: [hidden], steps: { proposals: ndjson } });
@@ -127,8 +155,8 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: el stream NDJSON del paso propuestas no
   // En desarrollo (avance manual) el paso espera "Continuar"; en producción arranca solo.
   const next = page.getByRole("button", { name: "Continuar", exact: true });
   await next.click({ timeout: 5000 }).catch(() => {});
-  await expect(page.getByRole("heading", { name: "Ca** Ar****" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Mensaje" })).toHaveValue(/Hola Ca\*\* Ar\*\*\*\*/);
+  await expect(page.getByRole("heading", { name: MASKED_NAME })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Mensaje" })).toHaveValue(/Hola Café A\*{6}/);
   seen.forEach(expectNoSecrets);
   expectNoSecrets(await page.content());
 });

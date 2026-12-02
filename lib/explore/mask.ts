@@ -32,18 +32,29 @@ export function maskText(value: string): string {
   return value.normalize("NFC").replace(WORD, hideWord);
 }
 
-export const maskName = maskText;
+/** Cantidad de caracteres a ocultar: la mitad final (redondeo hacia abajo), al menos 1 si hay algo. */
+const hiddenCount = (total: number): number => (total ? Math.max(Math.floor(total / 2), 1) : 0);
 
-/** Teléfono: conserva separadores, país/área (4 dígitos con 11+) y los últimos 2: "+54 11 4444-5578" → "+54 11 ****-**78". */
+/**
+ * Regla única de nombre y contacto: se conserva la mitad inicial de los caracteres y el 50% final pasa a asteriscos.
+ * "Wodes | Agencia de Marketing" → "Wodes | Agencia**************". Vacío o solo espacios queda igual.
+ */
+export function maskHalf(value: string): string {
+  const text = value.normalize("NFC");
+  if (!text.trim()) return text;
+  const chars = graphemes(text);
+  const keep = chars.length - hiddenCount(chars.length);
+  return chars.slice(0, keep).join("") + STAR.repeat(chars.length - keep);
+}
+
+export const maskName = maskHalf;
+
+/** Teléfono/WhatsApp: separadores intactos y el 50% final de los dígitos en asteriscos: "5491155894900" → "5491155******". */
 export function maskPhone(value: string): string {
   const total = value.match(/\d/g)?.length ?? 0;
-  const keepStart = total >= 11 ? 4 : total >= 9 ? 2 : 0;
-  const keepEnd = total >= 7 ? 2 : 0;
+  const keep = total - hiddenCount(total);
   let index = 0;
-  return value.replace(/\d/g, (digit) => {
-    const position = index++;
-    return position < keepStart || position >= total - keepEnd ? digit : STAR;
-  });
+  return value.replace(/\d/g, (digit) => (index++ < keep ? digit : STAR));
 }
 
 /** Etiquetas del dominio enmascaradas salvo el sufijo (.com, .com.ar). */
@@ -56,14 +67,8 @@ function maskHost(host: string, keep: number): string {
   return [...open, ...labels.slice(labels.length - suffix)].join(".");
 }
 
-/** Email: "contacto@gmail.com" → "co****@g****.com". Sin forma de email se trata como texto. */
-export function maskEmail(value: string): string {
-  const email = value.trim();
-  const at = email.lastIndexOf("@");
-  if (at < 1 || at === email.length - 1) return maskText(email);
-  const local = email.slice(0, at);
-  return `${hide(local, graphemes(local).length >= 5 ? 2 : 1)}@${maskHost(email.slice(at + 1), 1)}`;
-}
+/** Email: el 50% final del texto completo en asteriscos: "contacto@nomada.com.ar" → "contacto@n***********". */
+export const maskEmail = (value: string): string => maskHalf(value.trim());
 
 /** URL o dominio: solo el host enmascarado ("https://www.cafearmenia.com/menu" → "ca*****.com"); ruta, consulta y credenciales se descartan. */
 export function maskUrl(value: string): string {
