@@ -46,13 +46,14 @@ export class NoLeadsError extends Error {
  * Step 4: up to EXPLORE_LEAD_COUNT businesses for the chosen campaign, from the Apify Maps actor. No credits.
  * Cached across visitors for EXPLORE_CACHE_TTL_DAYS (same country, keywords and locale): a hit skips Apify and the
  * descriptions call. Only complete results are cached (no failed or skipped search, descriptions written).
+ * `options.regenerate` skips the cache read (the fresh result still overwrites it); the caller gates it to development (canRegenerate).
  */
-export async function runLeads(product: ExploreProduct, campaign: ExploreCampaign, locale: ExploreLocale): Promise<ExploreLead[]> {
+export async function runLeads(product: ExploreProduct, campaign: ExploreCampaign, locale: ExploreLocale, options?: { regenerate?: boolean }): Promise<ExploreLead[]> {
   const token = process.env.APIFY_TOKEN;
   if (!token) throw new Error("APIFY_TOKEN is not configured");
   const keywords = campaign.keywords.slice(0, 3);
   const cacheKey = leadsCacheKey(product.country || FALLBACK_COUNTRY, keywords, locale);
-  const cached = await readAiCache<ExploreLead[]>("leads", cacheKey);
+  const cached = options?.regenerate ? null : await readAiCache<ExploreLead[]>("leads", cacheKey);
   if (Array.isArray(cached) && cached.length > 0) return cached;
   const startedAt = Date.now();
   let degraded = false;

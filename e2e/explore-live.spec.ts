@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 
 // /explorar con la API simulada en el navegador (fetch con stream NDJSON): no crea corridas en PocketBase ni gasta IA.
 // Cubre: ficha armándose en vivo, ficha terminada visible 5 s antes de avanzar y error traducido (no "step_failed").
-test("EXPLORAR 5 PASOS: ficha en vivo, pausa de 5 s y error legible", async ({ page }) => {
+test("EXPLORAR 5 PASOS: ficha en vivo, pausa de 5 s y error legible", async ({ page, request }) => {
+  // Con ENVIROMENT=dev el avance es manual desde el paso 2 (botón "Continuar"); lo lee el /api/status real (GET sin escrituras).
+  const manualAdvance = ((await (await request.get("/api/status")).json()) as { environment?: string }).environment === "dev";
   await page.addInitScript(() => {
     const run = { token: "", input: { mode: "web", url: "https://loruppa.com" }, campaignId: "", product: null, competitors: null, campaigns: null, leads: null, proposals: null };
     const product = { name: "Loruppa", domain: "loruppa.com", summary: "Catálogo digital y link para la bio de un negocio.", location: "Colombia", country: "Colombia" };
@@ -46,9 +48,10 @@ test("EXPLORAR 5 PASOS: ficha en vivo, pausa de 5 s y error legible", async ({ p
   await page.waitForTimeout(3000);
   await expect(header).toHaveText("Esto encontramos sobre tu empresa");
 
-  // Pasados los 5 s avanza al paso 2 y muestra el error traducido, nunca el código.
+  // Pasados los 5 s avanza al paso 2 (en dev, con "Continuar") y muestra el error traducido, nunca el código.
+  if (manualAdvance) await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(header).toHaveText("Tu producto y tus competidores", { timeout: 6000 });
-  expect(Date.now() - doneAt).toBeGreaterThanOrEqual(4500);
+  if (!manualAdvance) expect(Date.now() - doneAt).toBeGreaterThanOrEqual(4500);
   await expect(page.getByRole("alert").filter({ hasText: "Reintentar" })).toContainText("No pudimos completar este paso.");
   await expect(page.getByText("step_failed")).toHaveCount(0);
 });

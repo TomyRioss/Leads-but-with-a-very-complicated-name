@@ -39,8 +39,8 @@ async function runStep(token: string, step: ExploreStep, campaignId: string, loc
   const state = await getRunState(token);
   if (!state) throw new PrerequisiteError("not_found");
   const { id, run } = state;
-  // Regenerar (solo dev): el paso 2 se recalcula aunque ya esté guardado.
-  const saved = regenerate && step === "competitors" ? null : savedOutput(run, step);
+  // Regenerar (solo dev): el paso se recalcula aunque ya esté guardado.
+  const saved = regenerate ? null : savedOutput(run, step);
   if (saved) return saved;
   if (hasLiveLease(state.lease, step, Date.now())) return waitForStep(token, step);
 
@@ -52,7 +52,10 @@ async function runStep(token: string, step: ExploreStep, campaignId: string, loc
   let work: () => Promise<RunPatch>;
   switch (step) {
     case "research":
-      work = async () => ({ product: await runResearch(run.input, locale, live) });
+      // Regenerar vacía los pasos 2-5 de esta corrida (la del token); el negocio guardado no se toca.
+      work = async () => regenerate
+        ? { product: await runResearch(run.input, locale, live, { regenerate }), competitors: null, campaigns: null, leads: null, proposals: null, campaignId: "" }
+        : { product: await runResearch(run.input, locale, live) };
       break;
     case "competitors": {
       const product = need(run.product);
@@ -65,13 +68,17 @@ async function runStep(token: string, step: ExploreStep, campaignId: string, loc
     case "campaigns": {
       const product = need(run.product);
       const competitors = need(run.competitors);
-      work = async () => ({ campaigns: await runCampaigns(product, competitors, locale, live) });
+      work = async () => regenerate
+        ? { campaigns: await runCampaigns(product, competitors, locale, live), leads: null, proposals: null, campaignId: "" }
+        : { campaigns: await runCampaigns(product, competitors, locale, live) };
       break;
     }
     case "leads": {
       const product = need(run.product);
       const campaign = need(need(run.campaigns).find((item) => item.id === campaignId));
-      work = async () => ({ campaignId: campaign.id, leads: await runLeads(product, campaign, locale) });
+      work = async () => regenerate
+        ? { campaignId: campaign.id, leads: await runLeads(product, campaign, locale, { regenerate }), proposals: null }
+        : { campaignId: campaign.id, leads: await runLeads(product, campaign, locale) };
       break;
     }
     case "proposals": {
@@ -111,7 +118,7 @@ async function waitForStep(token: string, step: ExploreStep): Promise<unknown> {
 
 /**
  * POST /api/explore/{research|competitors|campaigns|leads|proposals} {campaignId?, locale?, regenerate?}: public, token cookie required.
- * regenerate (competitors, dev only) recomputes the step skipping the saved output and the AI cache.
+ * regenerate (any step, dev only) recomputes the step skipping the saved output and the cache, and empties the later steps of this run.
  * Answers NDJSON so the card builds live: {"t":delta} raw model JSON text, {"reset":true} drop the text so far,
  * {"item":proposal} one finished proposal, then {"data":result} or {"error":code}.
  * Without a session the leads and proposals steps answer masked (lib/explore/mask.ts visitorMessage: no raw "t"/"reset",
@@ -134,7 +141,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
   const campaignId = typeof body?.campaignId === "string" ? body.campaignId.slice(0, 60) : "";
   if (step === "leads" && !campaignId) return fail("prerequisite", 400);
   // Solo NODE_ENV=development; en producción se ignora.
-  const regenerate = step === "competitors" && canRegenerate(body?.regenerate);
+  const regenerate = canRegenerate(body?.regenerate);
 
   // Only these steps carry business data; the session is checked once per request and a failed check hides the data.
   const hide = (step === "leads" || step === "proposals") && !(await hasSession(request));

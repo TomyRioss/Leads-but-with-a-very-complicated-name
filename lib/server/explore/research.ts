@@ -40,12 +40,13 @@ const isProduct = (value: unknown): value is ExploreProduct => {
 /**
  * Step 1: product card. Web mode reads the site (web_fetch) and searches the web; text/services derive it from the visitor's words.
  * Cached across users for EXPLORE_CACHE_TTL_DAYS (same domain, or same visitor text, and locale): a hit skips the model.
+ * `options.regenerate` skips the cache read (the fresh result still overwrites it); the caller gates it to development (canRegenerate).
  */
-export async function runResearch(input: ExploreInput, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreProduct> {
+export async function runResearch(input: ExploreInput, locale: ExploreLocale, live?: ExploreLive, options?: { regenerate?: boolean }): Promise<ExploreProduct> {
   const domain = input.mode === "web" ? hostOf(input.url) : "";
   const web = input.mode === "web" && Boolean(domain);
   const cacheKey = researchCacheKey(input, domain, locale);
-  const cached = await readAiCache<ExploreProduct>("research", cacheKey);
+  const cached = options?.regenerate ? null : await readAiCache<ExploreProduct>("research", cacheKey);
   if (isProduct(cached)) {
     live?.text(JSON.stringify(cached)); // One chunk so the card renders like a live answer.
     return cached;

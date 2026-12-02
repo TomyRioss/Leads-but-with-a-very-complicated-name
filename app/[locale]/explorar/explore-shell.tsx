@@ -269,17 +269,23 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     setCampaignConfirmed(true);
   }
 
-  // Regenerar (solo dev): recalcula competidores sin caché y vacía los pasos 3-5 de esta corrida.
+  // Regenerar (solo dev): recalcula el paso a la vista sin caché y vacía los pasos siguientes de esta corrida.
   function onRegenerate() {
+    const step = view;
+    const index = EXPLORE_STEPS.indexOf(step);
+    const later = Object.fromEntries(EXPLORE_STEPS.slice(index + 1).map((next) => [FIELD[next], null]));
+    const campaignId = step === "leads" ? selectedCampaignId : step === "proposals" ? run?.campaignId ?? "" : "";
     clearTimeout(holdTimer.current);
     holding.current = false;
-    setRun((prev) => (prev ? { ...prev, campaigns: null, leads: null, proposals: null, campaignId: "" } : prev));
+    setRun((prev) => (prev ? { ...prev, ...later, ...(index < EXPLORE_STEPS.indexOf("leads") ? { campaignId: "" } : {}) } : prev));
     setErrors({});
     setReleased(null);
-    setPickedCampaign("");
-    setCampaignConfirmed(false);
+    if (index < EXPLORE_STEPS.indexOf("leads")) {
+      setPickedCampaign("");
+      setCampaignConfirmed(false);
+    }
     setEdits({});
-    void runStep("competitors", "", true);
+    void runStep(step, campaignId, true);
   }
 
   function onContinue() {
@@ -393,8 +399,8 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const liveCampaignsCard = view === "campaigns" && record ? liveCampaigns(record) : null;
   const liveProposals = view === "proposals" && Array.isArray(partial) && partial.length ? partial : null;
   const showContinue = awaitingContinue && !running && !pendingFailed;
-  // Regenerar: solo en desarrollo (NODE_ENV se fija en build; en producción el botón no existe).
-  const showRegenerate = process.env.NODE_ENV === "development" && view === "competitors" && Boolean(run.competitors) && !running;
+  // Regenerar: solo en desarrollo (NODE_ENV se fija en build; en producción el botón no existe). Vale para los 5 pasos.
+  const showRegenerate = process.env.NODE_ENV === "development" && run[FIELD[view]] !== null && !running;
   const liveCard = liveProductCard ? <ResearchStep product={liveProductCard} live />
     : liveCompetitorsCard ? <CompetitorsStep data={liveCompetitorsCard} />
     : liveCampaignsCard ? <CampaignsStep campaigns={liveCampaignsCard} selectedId="" onSelect={() => {}} />
