@@ -44,18 +44,20 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
   const mounted = useRef(true);
   const pollStart = useRef(0);
 
-  /** Single in-flight request: a new one aborts the previous. Resolves null when aborted by unmount. */
+  /** Single in-flight request: a new one aborts the previous. Resolves null when aborted by a newer request or by unmount; only a timeout or a real failure throws. */
   const call = useCallback(async <T,>(path: string, method: "GET" | "POST"): Promise<T | null> => {
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
-    const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let timedOut = false;
+    const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
     try {
       const response = await fetch(`${BASE}/${path}`, { method, cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new HttpError(response.status);
       return (await response.json()) as T;
     } catch (cause) {
-      if (!mounted.current) return null;
+      // Superseded (the newer request reports its own result) or unmounted: not an error. StrictMode's remount used to land here as "load".
+      if (!mounted.current || (controller.signal.aborted && !timedOut)) return null;
       throw cause;
     } finally {
       window.clearTimeout(timer);
