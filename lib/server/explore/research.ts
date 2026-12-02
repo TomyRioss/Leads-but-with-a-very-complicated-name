@@ -7,6 +7,9 @@ import { EXPLORE_CACHE_TTL_DAYS, researchCacheKey } from "@/lib/server/explore/d
 
 const EFFORT: ReasoningEffort = "low";
 
+/** Bumped when the cached card changes: v2 = web mode runs the tools for real (v1 cards were written from memory: generic summary, no country). */
+export const RESEARCH_CACHE_VERSION = "v2";
+
 const schema = objectSchema({
   name: { type: "string", maxLength: 80 },
   summary: { type: "string", maxLength: 400 },
@@ -45,7 +48,7 @@ const isProduct = (value: unknown): value is ExploreProduct => {
 export async function runResearch(input: ExploreInput, locale: ExploreLocale, live?: ExploreLive, options?: { regenerate?: boolean }): Promise<ExploreProduct> {
   const domain = input.mode === "web" ? hostOf(input.url) : "";
   const web = input.mode === "web" && Boolean(domain);
-  const cacheKey = researchCacheKey(input, domain, locale);
+  const cacheKey = `${RESEARCH_CACHE_VERSION}:${researchCacheKey(input, domain, locale)}`;
   const cached = options?.regenerate ? null : await readAiCache<ExploreProduct>("research", cacheKey);
   if (isProduct(cached)) {
     live?.text(JSON.stringify(cached)); // One chunk so the card renders like a live answer.
@@ -54,12 +57,12 @@ export async function runResearch(input: ExploreInput, locale: ExploreLocale, li
   const system = [
     "You profile a product or service so a sales tool can find its customers.",
     web
-      ? `First call web_fetch on ${input.mode === "web" ? input.url : ""} to read the site; use web_search at most once only if the site is unreadable. Base every field on what you read.`
+      ? `First call web_fetch on ${input.mode === "web" ? input.url : ""} to read the site; use web_search at most once only if the site is unreadable. Base every field on what you read; never answer from memory.`
       : "Derive every field only from the visitor's text. Do not invent facts that are not implied by it.",
     "name: the product or company name (short); if none is given, a short descriptive name.",
     "summary: 1-2 sentences: what it is, for whom, and its main benefit.",
-    "location: main country or region where it sells, or \"\" if unknown.",
-    "country: the single main country name in English (e.g. \"Argentina\", \"Spain\", \"United States\"), or \"\" if unknown.",
+    "location: main country or region where it sells, or \"\" only if nothing points to one.",
+    "country: the single main country name in English (e.g. \"Argentina\", \"Spain\", \"United States\"). Infer it from the site (address, currency, phone prefix, shipping, language) and from the domain (country-code TLD such as .ar, .es, .mx); \"\" only if nothing points to one.",
     UNTRUSTED_RULE,
     languageRule(locale),
   ].join(" ");
@@ -71,6 +74,8 @@ export async function runResearch(input: ExploreInput, locale: ExploreLocale, li
     tools: web ? [webFetchTool(2, [domain]), webSearchTool(1)] : [],
     maxToolCalls: 3,
     maxTokens: 1200,
+    timeoutMs: 120_000,
+    research: web, // Tools only run without a strict json_schema (see exploreJson); text/services have no tools.
     live,
     effort: EFFORT,
     step: "research",
