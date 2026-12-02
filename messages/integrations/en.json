@@ -12,7 +12,6 @@
     "notConfigured": "Integration not configured. Let us know and we'll turn it on.",
     "connect": "Connect Google Drive",
     "hintFiles": "You only share the files you pick. You can disconnect at any time.",
-    "hintFull": "Leadtita will be able to search your whole Drive (read-only). You can disconnect at any time.",
     "pickFiles": "Pick files",
     "pickerNotConfigured": "The file picker isn't configured yet.",
     "pickerError": "We couldn't open the Google picker. Try again.",

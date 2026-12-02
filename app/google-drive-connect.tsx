@@ -8,7 +8,7 @@ import "./google-drive-connect.css";
 
 export type ConnectedDriveFile = { id: string; name: string; mimeType: string; url: string; addedAt?: string };
 export type GoogleFeatureName = "drive" | "gmail" | "calendar";
-type Status = { configured: boolean; connected: boolean; email: string; files: ConnectedDriveFile[]; fullAccess: boolean; features: Record<GoogleFeatureName, boolean> };
+type Status = { configured: boolean; connected: boolean; email: string; files: ConnectedDriveFile[]; features: Record<GoogleFeatureName, boolean> };
 type ReturnPath = "/integraciones" | "/leadtita";
 
 // Estado compartido entre tarjetas: un solo /status en vuelo y aviso a todas cuando algo cambia (p. ej. desconectar).
@@ -185,7 +185,7 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
       {status?.configured && !status.connected && (
         <div className="gdrive-actions">
           <a className="gdrive-primary" href={connectHref}><SiGoogledrive size={16} aria-hidden="true" /> {t("connect")}</a>
-          <p className="gdrive-hint">{status.fullAccess ? t("hintFull") : t("hintFiles")}</p>
+          <p className="gdrive-hint">{t("hintFiles")}</p>
         </div>
       )}
 

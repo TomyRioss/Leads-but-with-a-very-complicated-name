@@ -47,8 +47,6 @@ type ConnectionRow = {
   refresh_token_enc?: string; access_token_enc?: string; access_expires_at?: string; files?: unknown;
 };
 
-export const isGoogleDriveFullAccess = () => process.env.GOOGLE_DRIVE_FULL_ACCESS === "true";
-
 export const GOOGLE_SCOPES = {
   driveFile: "https://www.googleapis.com/auth/drive.file",
   gmailSend: "https://www.googleapis.com/auth/gmail.send",
@@ -65,15 +63,12 @@ export function parseGoogleFeatures(value: string | null | undefined): GoogleFea
 }
 
 /**
- * Scopes to request: base Drive scopes for the current mode plus the requested features.
+ * Scopes to request: drive.file plus the requested features.
  * Used with include_granted_scopes=true, so previously granted scopes are kept (incremental consent).
  */
 export function googleScopes(features: readonly GoogleFeature[] = []): string[] {
   const base = ["openid", "email"];
-  const drive = isGoogleDriveFullAccess()
-    ? ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/documents.readonly"]
-    : [GOOGLE_SCOPES.driveFile];
-  return [...new Set([...base, ...drive, ...features.map((feature) => FEATURE_SCOPES[feature])])];
+  return [...new Set([...base, GOOGLE_SCOPES.driveFile, ...features.map((feature) => FEATURE_SCOPES[feature])])];
 }
 
 /** Union of space-separated scope lists, order kept. */

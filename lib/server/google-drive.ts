@@ -1,5 +1,5 @@
 // Reads connected Google Drive files as a table (Sheets/CSV) or text (Docs/PDF/MD/TXT). File content is untrusted data.
-import { getValidAccessToken, isGoogleDriveFullAccess, listFiles, type GoogleFile } from "@/lib/server/google-connections";
+import { getValidAccessToken, listFiles } from "@/lib/server/google-connections";
 import { parseCsv, sanitizeText, truncateText } from "@/lib/server/leadtita-attachments";
 
 export const GOOGLE_DRIVE_LIMITS = {
@@ -9,7 +9,6 @@ export const GOOGLE_DRIVE_LIMITS = {
   maxBytes: 10 * 1024 * 1024,
   maxTextChars: 100_000,
   timeoutMs: 20_000,
-  searchResults: 20,
 } as const;
 
 export type DriveFileContent =
@@ -64,11 +63,6 @@ export function valuesToTable(values: unknown, limits: { maxRows?: number; maxCo
   return { columns, rows, totalRows: data.length, truncated };
 }
 
-/** Escapes a value for a Drive `q` string literal ('...' with \ and ' escaped). */
-export function driveQueryLiteral(value: string) {
-  return `'${value.replace(/[\\']/g, "\\$&")}'`;
-}
-
 // ---------- Google REST ----------
 
 async function googleFetch(url: string, token: string): Promise<Response> {
@@ -113,7 +107,7 @@ const DRIVE = "https://www.googleapis.com/drive/v3/files";
  */
 export async function readDriveFile(userId: string, fileId: string, { picked = false } = {}): Promise<DriveFileContent> {
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(fileId)) throw new GoogleDriveError("not_found", "Invalid file id.");
-  if (!picked && !isGoogleDriveFullAccess() && !(await listFiles(userId)).some((file) => file.id === fileId)) {
+  if (!picked && !(await listFiles(userId)).some((file) => file.id === fileId)) {
     throw new GoogleDriveError("not_found", "File is not connected.");
   }
   const token = await getValidAccessToken(userId);
@@ -149,25 +143,4 @@ export async function readDriveFile(userId: string, fileId: string, { picked = f
   const content = new TextDecoder().decode(bytes);
   if (isCsv) return { kind: "table", name, ...valuesToTable(parseCsv(content, GOOGLE_DRIVE_LIMITS.maxRows + 1).rows) };
   return textResult(name, content);
-}
-
-/** Full-access mode: Drive-wide name search. Otherwise: only the connected files, filtered by name. */
-export async function searchDriveFiles(userId: string, query: string): Promise<GoogleFile[]> {
-  const term = query.trim().slice(0, 100);
-  if (!isGoogleDriveFullAccess()) {
-    const needle = term.toLowerCase();
-    return (await listFiles(userId)).filter((file) => !needle || file.name.toLowerCase().includes(needle));
-  }
-  const token = await getValidAccessToken(userId);
-  const q = [`trashed = false`, term ? `name contains ${driveQueryLiteral(term)}` : ""].filter(Boolean).join(" and ");
-  const params = new URLSearchParams({
-    q,
-    pageSize: String(GOOGLE_DRIVE_LIMITS.searchResults),
-    fields: "files(id,name,mimeType,webViewLink)",
-    orderBy: "modifiedTime desc",
-    supportsAllDrives: "true",
-    includeItemsFromAllDrives: "true",
-  });
-  const payload = (await (await googleFetch(`${DRIVE}?${params}`, token)).json()) as { files?: { id: string; name?: string; mimeType?: string; webViewLink?: string }[] };
-  return (payload.files ?? []).map((file) => ({ id: file.id, name: file.name ?? file.id, mimeType: file.mimeType ?? "", url: file.webViewLink ?? "", addedAt: "" }));
 }

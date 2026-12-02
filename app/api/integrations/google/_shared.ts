@@ -23,7 +23,7 @@ export function appOrigin() {
   return url.origin;
 }
 
-export { googleScopes as driveScopes, isGoogleDriveFullAccess as isFullAccess } from "@/lib/server/google-connections";
+export { googleScopes as driveScopes } from "@/lib/server/google-connections";
 
 /** Integración usable: client OAuth del login con Google + clave de cifrado de tokens. */
 export function isConfigured() {

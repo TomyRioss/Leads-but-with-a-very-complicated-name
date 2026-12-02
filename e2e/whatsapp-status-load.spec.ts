@@ -20,7 +20,7 @@ async function mockApi(page: Page, whatsappStatus: (route: Route) => Promise<voi
     if (pathname === "/api/auth/me") return json(route, { user });
     if (pathname === "/api/subscriptions") return json(route, { subscription: null });
     if (pathname === "/api/oauth/grants") return json(route, { items: [] });
-    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: false, email: "", files: [], fullAccess: false, features: { drive: false, gmail: false, calendar: false } });
+    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: false, email: "", files: [], features: { drive: false, gmail: false, calendar: false } });
     if (pathname === "/api/integrations/whatsapp/status") return whatsappStatus(route);
     if (pathname === "/api/businesses") return json(route, { businesses: [business], activeId: business.id });
     return json(route, { error: "not_found" }, 404);

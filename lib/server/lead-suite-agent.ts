@@ -815,7 +815,6 @@ function toolProgressLabel(name: string, locale: "es" | "en") {
     propose_import_contacts: ["Preparando la importación de contactos…", "Preparing contact import…"],
     list_google_files: ["Revisando archivos de Drive…", "Checking Drive files…"],
     read_google_file: ["Leyendo el archivo…", "Reading file…"],
-    search_google_drive: ["Buscando en Drive…", "Searching Drive…"],
     propose_send_email: ["Preparando el email…", "Preparing email…"],
     propose_send_email_batch: ["Preparando los emails…", "Preparing emails…"],
     propose_send_whatsapp_batch: ["Preparando los WhatsApp…", "Preparing WhatsApp messages…"],
@@ -844,8 +843,8 @@ function toolProgressDetail(name: string, rawArgs: string, ctx: ToolContext) {
     const description = [keywords, place].filter(Boolean).join(" · ");
     if (description) parts.push(`${ctx.locale === "en" ? "Batch" : "Lote"}: ${description}`);
   }
-  if ((name === "search_leads" || name === "search_google_drive" || name === "propose_search_people") && typeof args.query === "string") {
-    parts.push(`${name === "search_google_drive" ? (ctx.locale === "en" ? "File" : "Archivo") : (ctx.locale === "en" ? "Search" : "Búsqueda")}: ${args.query.slice(0, 90)}`);
+  if ((name === "search_leads" || name === "propose_search_people") && typeof args.query === "string") {
+    parts.push(`${ctx.locale === "en" ? "Search" : "Búsqueda"}: ${args.query.slice(0, 90)}`);
   }
   if (name === "propose_search_businesses") {
     const terms = Array.isArray(args.keywords) ? args.keywords.filter((value): value is string => typeof value === "string").slice(0, 5) : [];
@@ -872,7 +871,7 @@ function toolProgressOutcome(name: string, result: unknown, ctx: ToolContext, fa
   if (ctx.actions.length > actionCount && ctx.actions.slice(actionCount).some((action) => action.type === "pending_change")) return ctx.locale === "en" ? "Proposal ready for your review" : "Propuesta lista para revisar";
   if (ctx.actions.length > actionCount && ctx.actions.slice(actionCount).some((action) => action.type === "message_suggestions")) return ctx.locale === "en" ? "Drafts ready" : "Borradores listos";
   if (isObject(result)) {
-    const countKeys: Record<string, string[]> = { search_leads: ["leads"], lead_history: ["contacts"], list_whatsapp_contacted_leads: ["leads"], list_batches: ["batches"], list_saved_leads: ["leads"], list_google_files: ["files"], search_google_drive: ["files"], offer_lead_choices: ["candidates"] };
+    const countKeys: Record<string, string[]> = { search_leads: ["leads"], lead_history: ["contacts"], list_whatsapp_contacted_leads: ["leads"], list_batches: ["batches"], list_saved_leads: ["leads"], list_google_files: ["files"], offer_lead_choices: ["candidates"] };
     for (const key of countKeys[name] ?? []) {
       const value = result[key];
       if (Array.isArray(value)) {

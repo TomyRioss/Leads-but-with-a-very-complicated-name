@@ -12,7 +12,6 @@
     "notConfigured": "Integración no configurada. Avísanos y la activamos.",
     "connect": "Conectar Google Drive",
     "hintFiles": "Solo vas a compartir los archivos que elijas. Puedes desconectar cuando quieras.",
-    "hintFull": "Leadtita va a poder buscar en todo tu Drive (solo lectura). Puedes desconectar cuando quieras.",
     "pickFiles": "Elegir archivos",
     "pickerNotConfigured": "El selector de archivos todavía no está configurado.",
     "pickerError": "No pudimos abrir el selector de Google. Prueba de nuevo.",

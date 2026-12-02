@@ -28,7 +28,7 @@ async function mockApi(page: Page) {
     if (pathname === "/api/oauth/grants") return json(route, { items: [] });
     if (pathname === "/api/integrations/google/status") {
       calls.google += 1;
-      return json(route, { configured: true, connected: false, email: "", files: [], fullAccess: false, features: { drive: false, gmail: false, calendar: false } });
+      return json(route, { configured: true, connected: false, email: "", files: [], features: { drive: false, gmail: false, calendar: false } });
     }
     if (pathname === "/api/integrations/whatsapp/status") {
       calls.whatsapp += 1;
