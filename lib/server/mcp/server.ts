@@ -17,7 +17,6 @@ import { CREDITS_PER_PAIN_ANALYSIS, CreditOperationBusyError, InsufficientCredit
 import { getPlanLimits, hasActivePlan } from "@/lib/server/usage-limits";
 import { getCommercialProfile } from "@/lib/server/user-profile";
 import { GmailNotConnectedError, GmailQuotaError } from "@/lib/server/google-gmail";
-import { CalendarNotConnectedError } from "@/lib/server/google-calendar";
 import { WhatsAppNotConnectedError, WhatsAppUnavailableError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { MAX_DELETE_LEADS } from "@/lib/server/leads";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -103,7 +102,7 @@ function pendingResult(action: Extract<LeadSuiteAction, { type: "pending_change"
 function agentResult(result: unknown, actions: LeadSuiteAction[], call: Call) {
   for (const action of actions) {
     if (action.type === "google_connect") throw new ToolError(connectText("Google Drive", call));
-    if (action.type === "google_feature_connect") throw new ToolError(connectText(action.feature === "gmail" ? "Gmail" : "Google Calendar", call));
+    if (action.type === "google_feature_connect") throw new ToolError(connectText("Gmail", call));
     if (action.type === "whatsapp_connect") throw new ToolError(connectText("WhatsApp", call));
   }
   if (isObject(result) && typeof result.error === "string") {
@@ -154,7 +153,6 @@ const CONFIRM_TEXT: Record<string, string> = {
 function confirmErrorText(outcome: Extract<ConfirmOutcome, { ok: false }>, call: Call) {
   const { code, extra } = outcome;
   if (code === "needs_gmail") return connectText("Gmail", call);
-  if (code === "needs_calendar") return connectText("Google Calendar", call);
   if (code === "needs_whatsapp") return connectText("WhatsApp", call);
   if (code === "no_credits") return `Not enough credits: ${extra?.required ?? "?"} required, ${extra?.available ?? "?"} available. Credits: ${links(call).pricing}`;
   if (code === "whatsapp_monthly_limit") return `Monthly WhatsApp quota exceeded${extra?.remaining !== undefined ? ` (${extra.remaining} left)` : ""}.`;
@@ -400,8 +398,8 @@ function buildTools(): Tool[] {
     keywords: { type: "array", minItems: 1, maxItems: 5, items: { type: "string", maxLength: 120 }, description: "propose_search_businesses only: the subset of the proposed keywords to keep." },
     edits: { ...object({
       subject: { type: "string", minLength: 1, maxLength: 200 }, body: { type: "string", minLength: 1, maxLength: 5000 },
-      start: { type: "string", maxLength: 40 }, durationMinutes: { type: "integer", enum: [15, 30, 45, 60, 90, 120] }, title: { type: "string", minLength: 1, maxLength: 200 }, meet: { type: "boolean" }, invite: { type: "boolean" },
-    }), description: "Replaces the proposed values. send_email: subject and body (the recipient stays the lead's); create_meeting: start and title (+ durationMinutes, meet, invite)." },
+      start: { type: "string", maxLength: 40 }, durationMinutes: { type: "integer", enum: [15, 30, 45, 60, 90, 120] }, title: { type: "string", minLength: 1, maxLength: 200 }, invite: { type: "boolean" },
+    }), description: "Replaces the proposed values. send_email: subject and body (the recipient stays the lead's); create_meeting: start and title (+ durationMinutes, invite)." },
     review: { type: "array", minItems: 1, maxItems: 20, description: "Batch sends only: the preview rows to keep, each with its final subject+body (email) or text (WhatsApp).", items: object({
       leadId: { type: "string", pattern: RECORD_PATTERN }, subject: { type: "string", maxLength: 200 }, body: { type: "string", maxLength: 5000 }, text: { type: "string", maxLength: WHATSAPP_TEXT_MAX },
     }, ["leadId"]) },
@@ -418,7 +416,6 @@ function errorText(error: unknown, call: Call) {
   if (error instanceof InsufficientCreditsError) return `Not enough credits: ${error.required} required, ${error.available} available. Credits: ${links(call).pricing}`;
   if (error instanceof CreditOperationBusyError) return CONFIRM_TEXT.credit_busy;
   if (error instanceof GmailNotConnectedError) return connectText("Gmail", call);
-  if (error instanceof CalendarNotConnectedError) return connectText("Google Calendar", call);
   if (error instanceof WhatsAppNotConnectedError) return connectText("WhatsApp", call);
   if (error instanceof WhatsAppUnavailableError) return CONFIRM_TEXT.whatsapp_unavailable;
   if (error instanceof GmailQuotaError) return CONFIRM_TEXT.gmail_quota;

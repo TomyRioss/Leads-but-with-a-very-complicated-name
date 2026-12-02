@@ -17,12 +17,12 @@
     "pickerError": "We couldn't open the Google picker. Try again.",
     "disconnect": "Disconnect Google",
     "disconnectTitle": "Disconnect Google",
-    "disconnectBody": "Drive, Gmail and Calendar disconnect together: Leadtita stops using them and we revoke access on Google. You can reconnect at any time.",
+    "disconnectBody": "Drive and Gmail disconnect together: Leadtita stops using them and we revoke access on Google. You can reconnect at any time.",
     "disconnectConfirm": "Yes, disconnect",
     "disconnecting": "Disconnecting…",
     "disconnectError": "We couldn't disconnect. Try again.",
     "cancel": "Cancel",
-    "noticeConnected": "Done: Google Drive is connected.",
+    "noticeConnected": "Done: Google is connected.",
     "noticeDenied": "You cancelled the Google permission. You can try again any time.",
     "noticeError": "We couldn't finish connecting to Google. Try again.",
     "features": {
@@ -34,14 +34,7 @@
         "connect": "Connect Gmail",
         "description": "Leadtita sends the emails you confirm from your account.",
         "hint": "Send-only permission: we never read your inbox.",
-        "disconnect": "Disconnect Google (Drive and Calendar too)"
-      },
-      "calendar": {
-        "title": "Google Calendar",
-        "connect": "Connect Calendar",
-        "description": "Leadtita books meetings with your leads on your primary calendar.",
-        "hint": "Permission to create and edit events; we don't read the rest of your calendar.",
-        "disconnect": "Disconnect Google (Drive and Gmail too)"
+        "disconnect": "Disconnect Google (Drive too)"
       }
     },
     "whatsapp": {

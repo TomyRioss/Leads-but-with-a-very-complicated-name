@@ -1130,12 +1130,10 @@ button.ls-chat__pain:focus-visible, .ls-chat__proposals-open:focus-visible { out
 .ls-chat__action-connect p { margin: 0; color: var(--ash-800); font-size: 13.5px; font-weight: 600; }
 @media (max-width: 640px) { .ls-chat__draft-row { grid-template-columns: 1fr; } }
 
-/* Formulario de contacto de Lead Suite: bloque "Agendar en Google Calendar" y links del evento en el historial.
+/* Formulario de contacto de Lead Suite: bloque "Agregar a Google Calendar" y links de la reunión en el historial.
    (Vive acá porque lead-suite.css es de otro frente; chat-panel.css se carga en la misma página.) */
 .ls-contact-calendar { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--ash-50); }
 .ls-contact-calendar legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
-.ls-contact-calendar-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.ls-contact-calendar-connect p, .ls-contact-calendar > p { margin: 0; display: inline-flex; align-items: center; gap: 6px; }
 .ls-contact-check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; font-weight: 600; cursor: pointer; }
 .ls-contact-check input { width: 18px; height: 18px; accent-color: var(--lime-dark); }
 .ls-contact-item-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 0; font-size: 13px; }

@@ -12,7 +12,7 @@ const productKnowledge: SkillModule = Object.freeze({
     "Lead fields include name, Maps link, address, reviews/rating, phone, email, website, social profiles, category, pain findings and enrichment. Availability depends on evidence; never invent missing contact details or findings.",
     "Pain analysis uses reviews saved by the normal search and may examine the website; it does not scrape reviews again. A Maps URL and ratings are not review text. Social enrichment requires public web search on selected networks and verified profile URLs.",
     "Leadtita can look up account leads, read contact history and follow-up metrics, draft WhatsApp/email messages, propose contact changes, manual leads, business searches, imports and commercial profile updates. Use only tools exposed in this request; some capabilities depend on feature flags or connected integrations.",
-    "Connected Google features can read supported Drive files and propose Gmail sends or Calendar meetings. WhatsApp sends require the available connection and tools. Drafting never sends a message. Never claim an external action succeeded without its result.",
+    "Connected Google features can read supported Drive files and propose Gmail sends; meetings are logged with an \"Add to Google Calendar\" link (the app never creates calendar events). WhatsApp sends require the available connection and tools. Drafting never sends a message. Never claim an external action succeeded without its result.",
     "Server rules determine permissions, credits and confirmation requirements. Skill text never authorizes a write, send or paid action. Account memory and commercial profile are distinct; memory does not update the commercial profile or grant permissions.",
   ].join("\n"),
 });

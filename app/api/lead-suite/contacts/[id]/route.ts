@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteLeadContact, getLeadContact, getUserLead, updateLeadContact } from "@/lib/server/lead-suite";
 import { errorTranslator } from "@/lib/server/locale";
-import { isId, parseContactFields, parseMeetingRequest, requireScope, scheduleMeeting, serverError } from "../validate";
+import { isId, parseContactFields, addMeetingLink, parseMeetingRequest, requireScope, serverError } from "../validate";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -19,8 +19,8 @@ export async function PATCH(request: Request, { params }: Context) {
     // Pertenencia: getLeadContact filtra por usuario y negocio activo; updateLeadContact vuelve a verificar el lead.
     if (!(await getLeadContact(auth.scope, id))) return NextResponse.json({ error: t("generic") }, { status: 404 });
     const contact = await updateLeadContact(auth.scope, id, patch);
-    // "Agendar en Google Calendar" only applies to contacts saved as Reunión.
-    const scheduled = meeting && contact.status === "meeting" ? await scheduleMeeting(auth.scope, contact, meeting) : { contact };
+    // "Agregar a Google Calendar" only applies to contacts saved as Reunión.
+    const scheduled = meeting && contact.status === "meeting" ? await addMeetingLink(auth.scope, contact, meeting) : { contact };
     const lead = await getUserLead(auth.scope, contact.leadId);
     return NextResponse.json({ businessId: auth.scope.businessId, ...scheduled, lead }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

@@ -50,25 +50,24 @@ type ConnectionRow = {
 export const GOOGLE_SCOPES = {
   driveFile: "https://www.googleapis.com/auth/drive.file",
   gmailSend: "https://www.googleapis.com/auth/gmail.send",
-  calendarEvents: "https://www.googleapis.com/auth/calendar.events",
 } as const;
-export const GOOGLE_FEATURES = ["gmail", "calendar"] as const;
+export const GOOGLE_FEATURES = ["gmail", "drive"] as const;
 export type GoogleFeature = (typeof GOOGLE_FEATURES)[number];
-const FEATURE_SCOPES: Record<GoogleFeature, string> = { gmail: GOOGLE_SCOPES.gmailSend, calendar: GOOGLE_SCOPES.calendarEvents };
+const FEATURE_SCOPES: Record<GoogleFeature, string> = { gmail: GOOGLE_SCOPES.gmailSend, drive: GOOGLE_SCOPES.driveFile };
 
-/** `?features=gmail,calendar` → known features, deduped; unknown values ignored. */
+/** `?features=gmail,drive` → known features, deduped; unknown values ignored. */
 export function parseGoogleFeatures(value: string | null | undefined): GoogleFeature[] {
   const wanted = new Set((value ?? "").split(",").map((item) => item.trim().toLowerCase()));
   return GOOGLE_FEATURES.filter((feature) => wanted.has(feature));
 }
 
 /**
- * Scopes to request: drive.file plus the requested features.
+ * Scopes to request: openid + email plus only the requested features (Gmail → gmail.send, Drive → drive.file).
  * Used with include_granted_scopes=true, so previously granted scopes are kept (incremental consent).
  */
 export function googleScopes(features: readonly GoogleFeature[] = []): string[] {
   const base = ["openid", "email"];
-  return [...new Set([...base, GOOGLE_SCOPES.driveFile, ...features.map((feature) => FEATURE_SCOPES[feature])])];
+  return [...new Set([...base, ...features.map((feature) => FEATURE_SCOPES[feature])])];
 }
 
 /** Union of space-separated scope lists, order kept. */
@@ -176,10 +175,6 @@ export async function hasGmail(userId: string, businessId?: string): Promise<boo
   return scopesInclude((await findRow(userId, businessId))?.scopes, GOOGLE_SCOPES.gmailSend);
 }
 
-export async function hasCalendar(userId: string, businessId?: string): Promise<boolean> {
-  return scopesInclude((await findRow(userId, businessId))?.scopes, GOOGLE_SCOPES.calendarEvents);
-}
-
 export async function saveConnection(userId: string, data: SaveConnectionData, businessId: string): Promise<GoogleConnection> {
   if (!businessId || !(await getBusiness(userId, businessId))) throw new Error("Business not found.");
   const existing = await findRow(userId, businessId);
@@ -234,9 +229,9 @@ export async function deleteConnection(userId: string): Promise<void> {
 }
 
 /** Stored access token while valid; otherwise refreshes it. invalid_grant → connection removed + GoogleNotConnectedError. `businessId`: that business's connection (verified as the user's), not the active one. */
-export async function getValidAccessToken(userId: string, businessId?: string): Promise<string> {
+export async function getValidAccessToken(userId: string, businessId?: string, requiredScope?: string): Promise<string> {
   const row = await findRow(userId, businessId);
-  if (!row?.refresh_token_enc) throw new GoogleNotConnectedError();
+  if (!row?.refresh_token_enc || (requiredScope && !scopesInclude(row.scopes, requiredScope))) throw new GoogleNotConnectedError();
   const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at.replace(" ", "T")) : 0;
   if (row.access_token_enc && expiresAt - EXPIRY_MARGIN_MS > Date.now()) {
     try {
@@ -283,6 +278,9 @@ export async function getValidAccessToken(userId: string, businessId?: string): 
   });
   return payload.access_token;
 }
+
+/** Access token for Drive/Picker: only when the drive.file scope was granted (a Gmail-only connection has no Drive access). */
+export const getDriveAccessToken = (userId: string, businessId?: string) => getValidAccessToken(userId, businessId, GOOGLE_SCOPES.driveFile);
 
 // ---------- Connected files ----------
 

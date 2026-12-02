@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { deleteLeadContact, getLeadContact, getUserLead, listLeadContacts, recordLeadContact } from "@/lib/server/lead-suite";
 import type { LeadContact, LeadMatch } from "@/lib/lead-suite";
 import { errorTranslator } from "@/lib/server/locale";
-import { isId, parseContactFields, parseMeetingRequest, requireScope, scheduleMeeting, serverError } from "./validate";
+import { isId, parseContactFields, addMeetingLink, parseMeetingRequest, requireScope, serverError } from "./validate";
 
 /** Historial de contactos de un lead del negocio activo (más nuevo primero). */
 export async function GET(request: Request) {
@@ -40,8 +40,8 @@ export async function POST(request: Request) {
       message: fields.message ?? "",
       notes: fields.notes ?? "",
     });
-    // "Agendar en Google Calendar": the contact stays saved even if the event can't be created.
-    const scheduled = meeting ? await scheduleMeeting(auth.scope, contact, meeting) : { contact };
+    // "Agregar a Google Calendar": the link goes into the notes; the contact stays saved either way.
+    const scheduled = meeting ? await addMeetingLink(auth.scope, contact, meeting) : { contact };
     const lead = await getUserLead(auth.scope, leadId);
     return NextResponse.json({ businessId: auth.scope.businessId, ...scheduled, lead }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

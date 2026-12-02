@@ -217,7 +217,7 @@ type ChatAction =
   | { type: "message_model_choice"; models: { id: string; name: string }[] }
   | { type: "message_model_delete_confirmation"; id: string; name: string; preview: string }
   | { type: "google_connect" }
-  | { type: "google_feature_connect"; feature: "gmail" | "calendar" }
+  | { type: "google_feature_connect"; feature: "gmail" }
   | { type: "whatsapp_connect" }
   | { type: "drive_file"; name: string; kind: "csv" | "text"; rows: number }
   /** Leadtita changed leads of this batch (enrichment): reload its card. */
@@ -334,7 +334,7 @@ const batchHref = (_kind: PendingKind, batchId: string) => `/lead-suite?tab=lead
 /** WhatsAppContact expects an international number; a wa.me link carries the digits. */
 const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.phone || (lead.whatsapp.match(/(\d{8,15})/)?.[1] ? `+${lead.whatsapp.match(/(\d{8,15})/)![1]}` : "");
 const RESULT_KINDS: PendingKind[] = ["search_businesses", "search_people", "import_leads", "topup_batch"];
-type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; eventLink?: string; meetLink?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
+type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; calendarUrl?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
 const SPEND_KINDS: PendingKind[] = ["search_businesses", "search_people", "analyze_pains", "topup_batch"];
 /** Lead fields update_lead can change (the card shows one chip per changed field). */
 const LEAD_EDIT_FIELDS = ["name", "phone", "email", "website", "category", "address"] as const;
@@ -391,7 +391,7 @@ const subscribeNarrow = (onChange: () => void) => {
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 };
-type CardState = "busy" | "done" | "cancelled" | "error" | "no_credits" | "expired" | "needs_gmail" | "needs_calendar" | "needs_whatsapp";
+type CardState = "busy" | "done" | "cancelled" | "error" | "no_credits" | "expired" | "needs_gmail" | "needs_whatsapp";
 /** Cards whose content the user can edit before confirming (their own email draft / meeting). */
 const EDITABLE_KINDS: PendingKind[] = ["send_email", "create_meeting"];
 /** The "?" button in the page corner asks LeadtitaOnboarding to replay the tour. */
@@ -598,7 +598,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const editOf = (token: string, extra: ChangeExtra) => ({
     to: String(extra.to ?? ""), subject: String(extra.subject ?? ""), body: String(extra.body ?? ""),
     start: toLocalInput(String(extra.start ?? "")), durationMinutes: String(extra.durationMinutes ?? 30), title: String(extra.title ?? ""),
-    meet: Boolean(Number(extra.meet ?? 0)), invite: Boolean(extra.attendee),
+    invite: Boolean(extra.attendee),
     ...cardEdits[token],
   });
   const setEdit = (token: string, key: string, value: string | boolean) => setCardEdits((current) => ({ ...current, [token]: { ...current[token], [key]: value } }));
@@ -1356,7 +1356,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
             const edit = editOf(token, cardExtra);
             return kind === "send_email"
               ? { to: edit.to, subject: edit.subject, body: edit.body }
-              : { start: edit.start ? new Date(String(edit.start)).toISOString() : "", durationMinutes: Number(edit.durationMinutes), title: edit.title, meet: edit.meet, invite: edit.invite };
+              : { start: edit.start ? new Date(String(edit.start)).toISOString() : "", durationMinutes: Number(edit.durationMinutes), title: edit.title, invite: edit.invite };
           })() } : {}),
           ...(reviewRows ? { review: batchReviewPayload(reviewOf(token, reviewRows), kind === "send_email_batch" ? "email" : "whatsapp") } : {}),
           ...(sendAt ? { sendAt } : {}),
@@ -1377,7 +1377,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           setCards((current) => { const next = { ...current }; delete next[token]; return next; });
           return;
         }
-        setCards((current) => ({ ...current, [token]: code === "needs_gmail" ? "needs_gmail" : code === "needs_calendar" ? "needs_calendar" : code === "needs_whatsapp" ? "needs_whatsapp" : "stale" }));
+        setCards((current) => ({ ...current, [token]: code === "needs_gmail" ? "needs_gmail" : code === "needs_whatsapp" ? "needs_whatsapp" : "stale" }));
         return;
       }
       if (response.status === 410) {
@@ -1416,8 +1416,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         delivered: summary.delivered ?? 0,
         charged: summary.charged ?? 0,
         tags: summary.tags?.join(", ") || "—",
-        event: summary.eventLink ?? "",
-        meet: summary.meetLink ?? "",
+        calendar: summary.calendarUrl ?? "",
         created: Number(summary.created ?? 0),
         skipped: summary.skipped ?? 0,
         failed: summary.failed ?? 0,
@@ -2566,7 +2565,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                               </select>
                             </label>
                           </div>
-                          <label className="ls-chat__check"><input type="checkbox" checked={Boolean(edit.meet)} onChange={(event) => setEdit(action.token, "meet", event.target.checked)} disabled={!editable} /><span>{t("meetingCard.meet")}</span></label>
                           {extra.attendee ? <label className="ls-chat__check"><input type="checkbox" checked={Boolean(edit.invite)} onChange={(event) => setEdit(action.token, "invite", event.target.checked)} disabled={!editable} /><span>{t("meetingCard.invite", { email: String(extra.attendee) })}</span></label> : null}
                         </div>
                       ) : null}
@@ -2585,10 +2583,10 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                           <p className="ls-chat__action-status"><Ban aria-hidden="true" size={16} />{t("statusCancelled")}</p>
                         ) : state === "expired" ? (
                           <p className="ls-chat__action-status"><Ban aria-hidden="true" size={16} />{t("statusExpired")}</p>
-                        ) : state === "needs_gmail" || state === "needs_calendar" ? (
+                        ) : state === "needs_gmail" ? (
                           <div className="ls-chat__action-connect" role="status">
-                            <p>{t(state === "needs_gmail" ? "googleNeeds.gmail" : "googleNeeds.calendar")}</p>
-                            <GoogleFeatureConnectButton feature={state === "needs_gmail" ? "gmail" : "calendar"} returnTo="/leadtita" />
+                            <p>{t("googleNeeds.gmail")}</p>
+                            <GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" />
                           </div>
                         ) : state === "needs_whatsapp" ? (
                           <div className="ls-chat__drive-connect">
@@ -2865,8 +2863,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                   );
                 }
                 if (action.type === "google_feature_connect") {
-                  // The email/meeting card already offers the connect button when confirming; don't repeat it.
-                  if (message.actions?.some((item) => item.type === "pending_change" && ["send_email", "send_email_batch", "create_meeting"].includes(item.change.kind))) return null;
+                  // The email card already offers the connect button when confirming; don't repeat it.
+                  if (message.actions?.some((item) => item.type === "pending_change" && ["send_email", "send_email_batch"].includes(item.change.kind))) return null;
                   return (
                     <div key={index} className="ls-chat__action-connect">
                       <p>{t(`googleNeeds.${action.feature}`)}</p>

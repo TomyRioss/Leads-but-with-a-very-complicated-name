@@ -30,7 +30,7 @@ async function mockApi(page: Page, scenario: Scenario) {
     if (path === "/api/integrations/whatsapp/status") return json({ configured: true, status: scenario.wa ?? "connected", qrDataUrl: scenario.wa === "qr" ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" : null, phone: "5491155555555", sentThisMonth: 12345, monthlyLimit: 99999, queued: 1234 });
     if (path === "/api/integrations/google/status") {
       const on = scenario.google !== "off";
-      return json({ configured: true, connected: on, email: on ? "una.direccion.de.correo.muy.larga@empresa-ejemplo.com.ar" : "", files: on ? [{ id: "f1", name: `${LONG_WORD}.pdf`, mimeType: "application/pdf", url: LONG_URL }] : [], features: { drive: on, gmail: on, calendar: on } });
+      return json({ configured: true, connected: on, email: on ? "una.direccion.de.correo.muy.larga@empresa-ejemplo.com.ar" : "", files: on ? [{ id: "f1", name: `${LONG_WORD}.pdf`, mimeType: "application/pdf", url: LONG_URL }] : [], features: { drive: on, gmail: on } });
     }
     if (path === "/api/oauth/grants") return json({ items: [{ id: "g1", clientName: `Claude.ai ${LONG_WORD}`, scopes: ["read", "write", "credits", "send"], createdAt: "2026-11-01T10:00:00Z", lastUsedAt: "2026-11-20T10:00:00Z" }] });
     if (path === "/api/lead-suite/leads") return json({ items: leads });

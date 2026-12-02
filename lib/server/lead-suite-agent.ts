@@ -50,8 +50,8 @@ export type LeadSuiteAction =
   | { type: "message_model_delete_confirmation"; id: string; name: string; preview: string }
   /** Google Drive isn't connected: the chat shows the connect card. */
   | { type: "google_connect" }
-  /** Gmail or Calendar permission missing: the chat shows the incremental "Connect" button. */
-  | { type: "google_feature_connect"; feature: "gmail" | "calendar" }
+  /** Gmail permission missing: the chat shows the incremental "Connect" button. */
+  | { type: "google_feature_connect"; feature: "gmail" }
   /** WhatsApp isn't linked: the chat shows the QR card. */
   | { type: "whatsapp_connect" }
   /** A Drive file Leadtita read this turn (shown as a chip; its content stays server-side). */
@@ -71,7 +71,7 @@ export type ConfirmedChange = {
     batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; replayed?: boolean; limitReached?: boolean;
     /** First rows of a delivered batch, for the result card in the chat. */
     preview?: LeadPreview[];
-    eventLink?: string; meetLink?: string; stoppedBy?: string;
+    calendarUrl?: string; stoppedBy?: string;
     /** WhatsApp messages accepted by the worker queue. */
     queued?: number;
     /** Per-message references returned by the worker, used to show delivery state in the chat. */

@@ -35,11 +35,11 @@ import {
 } from "@/lib/server/lead-suite";
 import { deleteBatchLeads } from "@/lib/server/leads";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type AttachmentContext } from "@/lib/server/leadtita-attachments";
-import { getConnection, GoogleNotConnectedError, hasCalendar, hasGmail } from "@/lib/server/google-connections";
+import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, hasGmail, scopesInclude } from "@/lib/server/google-connections";
 import { isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
-import { createCalendarEvent } from "@/lib/server/google-calendar";
+import { googleCalendarUrl } from "@/lib/calendar-link";
 import { GoogleDriveError, readDriveFile } from "@/lib/server/google-drive";
 import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { toUserRole } from "@/lib/server/auth";
@@ -1085,7 +1085,7 @@ export const DRIVE_PROMPT = "GOOGLE DRIVE: when the user mentions a Google Sheet
 async function runDriveTool(h: LeadtitaHelpers, name: string, args: Record<string, unknown>): Promise<unknown> {
   try {
     const connection = await getConnection(h.userId, h.scope.businessId || undefined);
-    if (!connection) throw new GoogleNotConnectedError();
+    if (!connection || !scopesInclude(connection.scopes, GOOGLE_SCOPES.driveFile)) throw new GoogleNotConnectedError();
     if (name === "list_google_files") {
       // Per-message attachments only: nothing kept on the account to list (an attached file is already in this turn).
       return { connected: true, email: connection.googleEmail, files: [], note: "Drive files aren't kept on the account: ask the user to attach the file to their message with \"+ > Google Drive\"." };
@@ -1107,7 +1107,7 @@ async function runDriveTool(h: LeadtitaHelpers, name: string, args: Record<strin
 }
 
 
-// ---------- Gmail + Google Calendar (send / schedule with a signed, editable Yes/No card) ----------
+// ---------- Gmail (send) + meetings ("Agregar a Google Calendar" link) with a signed, editable Yes/No card ----------
 
 export const EMAIL_BATCH_MAX = 10;
 const EMAIL_BATCH_DELAY_MS = 20_000;
@@ -1121,17 +1121,16 @@ export const googleActionTools = [
     items: { type: "array", minItems: 2, maxItems: EMAIL_BATCH_MAX, items: { type: "object", additionalProperties: false, properties: { leadRef: leadRefSchema, subject: { type: "string", minLength: 1, maxLength: 200 }, body: { type: "string", minLength: 1, maxLength: 5000 } }, required: ["leadRef", "subject", "body"] } },
     sendAt: sendAtSchema,
   }, ["items"]),
-  fn("propose_create_meeting", "Propose creating a Google Calendar event for a meeting with a lead (editable on the card). start = ISO 8601 with offset in the user's time zone. Optionally add a Meet link and invite the lead's email. Logged in Lead Suite as status meeting.", {
+  fn("propose_create_meeting", "Propose a meeting with a lead (editable on the card). start = ISO 8601 with offset in the user's time zone. Once confirmed it is logged in Lead Suite as status meeting, with an \"Add to Google Calendar\" link the user opens to create the event themselves (nothing is created in their calendar automatically, there is no Meet link). Optionally include the lead's email as a guest of that link.", {
     leadRef: leadRefSchema,
     start: { type: "string", maxLength: 40 },
     durationMinutes: { type: "integer", enum: MEETING_DURATIONS },
     title: text(200),
-    meet: { type: "boolean" },
-    invite: { type: "boolean", description: "Invite the lead's email (default true when it has one)." },
+    invite: { type: "boolean", description: "Include the lead's email as a guest in the Google Calendar link (default true when it has one)." },
   }, ["leadRef", "start"]),
 ];
 
-export const GOOGLE_ACTIONS_PROMPT = "EMAIL & MEETINGS: when the user explicitly asks to send an email, use propose_send_email (use verified details already in context; call lead_brief only when needed details or contact history are missing; follow MESSAGES for initial sales outreach and keep the subject separate). Several leads → propose_send_email_batch. To schedule a meeting use propose_create_meeting (ask the date/time if missing; default 30 minutes). Nothing is sent or scheduled until the user confirms the card. To send LATER ('in 2 hours', 'tomorrow at 9'), pass sendAt on the send tool: the message goes to the user's 'Programados' queue and is sent at that time. If Gmail or Calendar isn't connected, say so in one line; the app shows the connect button. Include every lead the user asked for; if the result has skippedWithoutEmail, name each skipped lead in one line and say it has no valid email.";
+export const GOOGLE_ACTIONS_PROMPT = "EMAIL & MEETINGS: when the user explicitly asks to send an email, use propose_send_email (use verified details already in context; call lead_brief only when needed details or contact history are missing; follow MESSAGES for initial sales outreach and keep the subject separate). Several leads → propose_send_email_batch. To schedule a meeting use propose_create_meeting (ask the date/time if missing; default 30 minutes): confirming the card logs the meeting in Lead Suite and shows an \"Add to Google Calendar\" link; the app never creates calendar events or Meet links itself. Nothing is sent or logged until the user confirms the card. To send LATER ('in 2 hours', 'tomorrow at 9'), pass sendAt on the send tool: the message goes to the user's 'Programados' queue and is sent at that time. If Gmail isn't connected, say so in one line; the app shows the connect button. Include every lead the user asked for; if the result has skippedWithoutEmail, name each skipped lead in one line and say it has no valid email.";
 
 type GoogleHelpers = Pick<LeadtitaHelpers, "userId" | "scope" | "leadByRef" | "propose" | "canPropose" | "push" | "timeZone">;
 const emailOk = (value: string) => isValidGmailAddress(value);
@@ -1152,9 +1151,9 @@ const proposalIdOk = (value: unknown) => value === undefined || (typeof value ==
 /** Sent drafts of a card's rows with the final (possibly edited) text, so the proposal keeps what was actually sent. */
 const rowSentDrafts = (rows: Record<string, string>[]): LeadtitaSentDraft[] => rows.flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : []));
 
-async function requireFeature(h: GoogleHelpers, feature: "gmail" | "calendar") {
-  const ok = feature === "gmail" ? await hasGmail(h.userId, h.scope.businessId || undefined) : await hasCalendar(h.userId, h.scope.businessId || undefined);
-  if (!ok) h.push({ type: "google_feature_connect", feature });
+async function requireGmail(h: GoogleHelpers) {
+  const ok = await hasGmail(h.userId, h.scope.businessId || undefined);
+  if (!ok) h.push({ type: "google_feature_connect", feature: "gmail" });
   return ok;
 }
 
@@ -1171,7 +1170,7 @@ export async function proposeGoogleAction(h: GoogleHelpers, name: string, args: 
     const lead = h.leadByRef(args.leadRef);
     if (!lead) return { error: "Unknown leadRef." };
     // Without the permission the draft is still shown (and editable); the card asks to connect before sending.
-    const connected = await requireFeature(h, "gmail");
+    const connected = await requireGmail(h);
     const to = str(args.to, 254) || (await getLeadPainBrief(h.userId, lead.id))?.email || "";
     if (!emailOk(to)) return { error: "This lead has no valid email. Ask the user for the address (pass it as `to`)." };
     const subject = str(args.subject, 200);
@@ -1183,7 +1182,7 @@ export async function proposeGoogleAction(h: GoogleHelpers, name: string, args: 
   }
 
   if (name === "propose_send_email_batch") {
-    const connected = await requireFeature(h, "gmail");
+    const connected = await requireGmail(h);
     const rows: Record<string, string>[] = [];
     const skipped: string[] = [];
     for (const raw of (Array.isArray(args.items) ? args.items : []).slice(0, EMAIL_BATCH_MAX)) {
@@ -1209,16 +1208,15 @@ export async function proposeGoogleAction(h: GoogleHelpers, name: string, args: 
   // propose_create_meeting
   const lead = h.leadByRef(args.leadRef);
   if (!lead) return { error: "Unknown leadRef." };
-  const connected = await requireFeature(h, "calendar");
   const times = meetingTimes(args.start, args.durationMinutes);
   if (!times) return { error: "start must be a valid ISO 8601 date-time (not in the past)." };
   const email = (await getLeadPainBrief(h.userId, lead.id))?.email ?? "";
   const invite = args.invite !== false && emailOk(email);
   const proposed = h.propose({
     kind: "create_meeting", leadId: lead.id, leadName: lead.name, data: {},
-    extra: { title: str(args.title, 200) || `Reunión con ${lead.name}`, start: times.start, durationMinutes: times.durationMinutes, timeZone: h.timeZone, meet: args.meet ? 1 : 0, ...(invite ? { attendee: email } : {}) },
+    extra: { title: str(args.title, 200) || `Reunión con ${lead.name}`, start: times.start, durationMinutes: times.durationMinutes, ...(invite ? { attendee: email } : {}) },
   });
-  return connected ? proposed : { ...(proposed as object), note: "Google Calendar isn't connected: the card shows the meeting and a connect button. Say so in one line." };
+  return proposed;
 }
 
 /** Card edits sent with the confirmation (the user is the author of the email/meeting); re-validated here. */
@@ -1240,7 +1238,7 @@ export function withGoogleEdits(payload: PendingPayload, edits: unknown): Pendin
     const title = str(input.title, 200);
     if (!times || !title) return null;
     const attendee = typeof extra.attendee === "string" ? extra.attendee : "";
-    Object.assign(extra, { title, start: times.start, durationMinutes: times.durationMinutes, meet: input.meet ? 1 : 0 });
+    Object.assign(extra, { title, start: times.start, durationMinutes: times.durationMinutes });
     if (input.invite === false || !attendee) delete extra.attendee;
     return { ...payload, extra };
   }
@@ -1374,19 +1372,16 @@ export async function applyGoogleAction(userId: string, payload: PendingPayload)
   const title = String(extra.title);
   if (await alreadyLogged(userId, payload.leadId, since, title, "meeting")) return { kind: payload.kind, leadName: payload.leadName, summary: { replayed: true } };
   const times = meetingTimes(extra.start, extra.durationMinutes)!;
-  const businessId = await sendBusinessId(userId, payload.leadId);
-  const event = await createCalendarEvent(userId, {
+  const calendarUrl = googleCalendarUrl({
     title,
     start: times.start,
     end: times.end,
-    timeZone: String(extra.timeZone || "UTC"),
-    description: `Leadta · ${payload.leadName}`,
-    ...(typeof extra.attendee === "string" && extra.attendee ? { attendees: [extra.attendee] } : {}),
-    meet: Boolean(extra.meet),
-  }, businessId);
-  const notes = [`Evento: ${event.htmlLink}`, event.meetLink ? `Meet: ${event.meetLink}` : ""].filter(Boolean).join("\n");
+    details: `Leadta · ${payload.leadName}`,
+    email: typeof extra.attendee === "string" ? extra.attendee : "",
+  });
+  const notes = calendarUrl ? `Calendario: ${calendarUrl}` : "";
   const contact = await recordLeadContact(userId, { leadId: payload.leadId, channel: "other", status: "meeting", message: title, notes, contactedAt: new Date().toISOString() });
-  return { kind: payload.kind, leadName: payload.leadName, contact, summary: { eventLink: event.htmlLink, ...(event.meetLink ? { meetLink: event.meetLink } : {}) } };
+  return { kind: payload.kind, leadName: payload.leadName, contact, summary: { ...(calendarUrl ? { calendarUrl } : {}) } };
 }
 
 // ---------- WhatsApp (user's own linked number via the Baileys worker; queued, spaced out, daily cap) ----------

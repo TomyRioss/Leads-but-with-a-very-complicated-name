@@ -192,7 +192,7 @@
       "send_email": "Listo: envié el correo a **{lead}** desde tu Gmail y lo registré en Lead Suite.",
       "send_email_batch": "Listo: envié {delivered, plural, one {# correo} other {# correos}}{failed, plural, =0 {} other {, # fallaron}}{skipped, plural, =0 {} other {, # quedaron sin enviar}}. Quedaron registrados en Lead Suite.",
       "send_whatsapp_batch": "Listo: puse {queued, plural, one {# WhatsApp} other {# WhatsApp}} en cola{skipped, plural, =0 {} other {; omití #}}{failed, plural, =0 {} other {; # sin WhatsApp o con número inválido}}. Salen de a uno y quedan registrados en Lead Suite.",
-      "create_meeting": "Listo: agendé la reunión con **{lead}** y la registré como Reunión en Lead Suite. [Abrir en Google Calendar]({event})",
+      "create_meeting": "Listo: registré la reunión con **{lead}** como Reunión en Lead Suite. [Agregar a Google Calendar]({calendar})",
       "update_commercial_profile": "Listo: guardé tu perfil comercial. Lo uso para analizar dolores y sugerirte rubros.",
       "topup_batch": "Listo: {delivered, plural, =0 {no encontré leads nuevos para el lote} one {sumé # lead al lote} other {sumé # leads al lote}}{charged, plural, =0 {} other {, # créditos cobrados}}. [Ver el lote]({href})",
       "filter_batch": "Listo: descarté {discarded}, quedan {kept}.{refunded, plural, =0 {} other { Te devolví # créditos.}}",
@@ -560,7 +560,7 @@
       "driveHint": "Se adjunta solo a este mensaje",
       "attachTitle": "Adjuntar",
       "connectors": "Conectores",
-      "connectorsHint": "Drive, Gmail, Calendar y WhatsApp"
+      "connectorsHint": "Drive, Gmail y WhatsApp"
     },
     "drive": {
       "read": "Leí «{name}» de Google Drive",
@@ -594,12 +594,10 @@
       "start": "Fecha y hora",
       "duration": "Duración",
       "minutes": "{minutes} min",
-      "meet": "Agregar link de Google Meet",
-      "invite": "Invitar a {correo electrónico}"
+      "invite": "Agregar a {email} como invitado en Google Calendar"
     },
     "googleNeeds": {
-      "gmail": "Para enviar correos desde tu cuenta, conecta Gmail.",
-      "calendar": "Para agendar reuniones, conecta Google Calendar."
+      "gmail": "Para enviar correos desde tu cuenta, conecta Gmail."
     },
     "whatsappNeeds": "Para enviar WhatsApp desde tu número, vincúlalo primero. Después pídemelo de nuevo.",
     "dropzone": {
@@ -662,7 +660,7 @@
     "salesDisconnectError": "No se pudo desconectar. Prueba de nuevo.",
     "salesDisconnectAsk": {
       "whatsapp": "¿Desconectar WhatsApp?",
-      "gmail": "¿Desconectar Google? También se desconectan Drive y Calendar."
+      "gmail": "¿Desconectar Google? También se desconecta Drive."
     },
     "shortcuts": {
       "email": {

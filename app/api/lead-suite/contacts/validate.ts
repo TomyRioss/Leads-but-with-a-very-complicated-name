@@ -7,8 +7,7 @@ import { CONTACT_CHANNELS, CONTACT_STATUSES, type ContactChannel, type ContactSt
 import { getLeadPainBrief, updateLeadContact } from "@/lib/server/lead-suite";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import type { BusinessScope } from "@/lib/business-scope";
-import { CalendarNotConnectedError, createCalendarEvent } from "@/lib/server/google-calendar";
-import { isValidEmail } from "@/lib/server/google-gmail";
+import { googleCalendarUrl } from "@/lib/calendar-link";
 
 // Reglas compartidas por las rutas de contactos (alta, edición y "Modificar con IA").
 const CHANNELS: readonly string[] = CONTACT_CHANNELS;
@@ -80,47 +79,42 @@ export function serverError(request: Request, label: string, error: unknown) {
   return NextResponse.json({ error: uiError(detail, t("generic")) }, { status: 502 });
 }
 
-// ---------- "Agendar en Google Calendar" (status Reunión) ----------
+// ---------- "Agregar a Google Calendar" (status Reunión) ----------
+// Sin API ni scope de Calendar: se guarda en las notas el link de plantilla de Google Calendar y el usuario lo abre.
 
-export type MeetingRequest = { start: string; durationMinutes: number; timeZone: string; invite: boolean; meet: boolean };
+export type MeetingRequest = { start: string; durationMinutes: number };
 const MEETING_MINUTES = [15, 30, 45, 60, 90, 120];
+/** Línea de las notas con el link (`Calendario: https://calendar.google.com/…`); se reemplaza al volver a agendar. */
+const CALENDAR_LINE = /^Calendario: https:\/\/\S+$/m;
+const MEETING_DETAILS_MAX = 200;
 
-/** Optional `calendar` object of the contact form; null when absent, "invalid" when malformed. */
+/** Optional `meeting` object of the contact form; null when absent, "invalid" when malformed. */
 export function parseMeetingRequest(body: unknown): MeetingRequest | null | "invalid" {
-  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).calendar : undefined;
+  const raw = body && typeof body === "object" ? (body as Record<string, unknown>).meeting : undefined;
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== "object") return "invalid";
   const value = raw as Record<string, unknown>;
   const start = typeof value.start === "string" ? Date.parse(value.start) : NaN;
   const minutes = Number(value.durationMinutes);
-  const timeZone = typeof value.timeZone === "string" && value.timeZone.length <= 64 ? value.timeZone : "UTC";
   if (!Number.isFinite(start) || start < Date.now() - 60 * 60_000 || !MEETING_MINUTES.includes(minutes)) return "invalid";
-  return { start: new Date(start).toISOString(), durationMinutes: minutes, timeZone, invite: value.invite === true, meet: value.meet === true };
+  return { start: new Date(start).toISOString(), durationMinutes: minutes };
 }
 
 /**
- * Creates the Calendar event for a contact saved as Reunión and appends its link to the contact notes (so it shows in
- * the contact history). The contact is already saved: a Calendar failure is reported, never undoes it.
+ * Appends the "Agregar a Google Calendar" link to the notes of a contact saved as Reunión (so it shows in the contact
+ * history). The contact is already saved: if the link can't be built or doesn't fit the notes, the contact stays as is.
  */
-export async function scheduleMeeting(scope: BusinessScope, contact: LeadContact, request: MeetingRequest): Promise<{ contact: LeadContact; calendarError?: "needs_calendar" | "failed" }> {
-  try {
-    const brief = await getLeadPainBrief(scope, contact.leadId);
-    const email = brief?.email ?? "";
-    const event = await createCalendarEvent(scope.userId, {
-      title: `Reunión con ${contact.leadName}`,
-      start: request.start,
-      end: new Date(Date.parse(request.start) + request.durationMinutes * 60_000).toISOString(),
-      timeZone: request.timeZone,
-      description: contact.message ? contact.message.slice(0, 2000) : `Leadta · ${contact.leadName}`,
-      ...(request.invite && isValidEmail(email) ? { attendees: [email] } : {}),
-      meet: request.meet,
-    }, scope.businessId || undefined);
-    const link = [`Evento: ${event.htmlLink}`, event.meetLink ? `Meet: ${event.meetLink}` : ""].filter(Boolean).join("\n");
-    const notes = [contact.notes, link].filter(Boolean).join("\n").slice(0, MAX_NOTES);
-    return { contact: await updateLeadContact(scope, contact.id, { notes }) };
-  } catch (error) {
-    if (error instanceof CalendarNotConnectedError) return { contact, calendarError: "needs_calendar" };
-    console.error("Lead Suite calendar event failed:", error instanceof Error ? error.name : "unknown");
-    return { contact, calendarError: "failed" };
-  }
+export async function addMeetingLink(scope: BusinessScope, contact: LeadContact, request: MeetingRequest): Promise<{ contact: LeadContact }> {
+  const brief = await getLeadPainBrief(scope, contact.leadId).catch(() => null);
+  const url = googleCalendarUrl({
+    title: `Reunión con ${contact.leadName}`,
+    start: request.start,
+    durationMinutes: request.durationMinutes,
+    details: (contact.message ? contact.message : `Leadta · ${contact.leadName}`).slice(0, MEETING_DETAILS_MAX),
+    email: brief?.email ?? "",
+  });
+  if (!url) return { contact };
+  const notes = [contact.notes.replace(CALENDAR_LINE, "").trim(), `Calendario: ${url}`].filter(Boolean).join("\n");
+  if (notes.length > MAX_NOTES) return { contact };
+  return { contact: await updateLeadContact(scope, contact.id, { notes }) };
 }

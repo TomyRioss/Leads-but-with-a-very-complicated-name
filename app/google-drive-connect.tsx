@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Plus, RefreshCw, Unplug } from "lucide-react";
-import { SiGmail, SiGooglecalendar, SiGoogledrive } from "react-icons/si";
+import { SiGmail, SiGoogledrive } from "react-icons/si";
 import "./google-drive-connect.css";
 
 export type ConnectedDriveFile = { id: string; name: string; mimeType: string; url: string; addedAt?: string };
-export type GoogleFeatureName = "drive" | "gmail" | "calendar";
+export type GoogleFeatureName = "drive" | "gmail";
 type Status = { configured: boolean; connected: boolean; email: string; files: ConnectedDriveFile[]; features: Record<GoogleFeatureName, boolean> };
 type ReturnPath = "/integraciones" | "/leadtita";
 
@@ -19,7 +19,7 @@ function fetchGoogleStatus(): Promise<Status> {
     .then(async (response) => {
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json() as Status;
-      return { ...data, features: data.features ?? { drive: data.connected, gmail: false, calendar: false } };
+      return { ...data, features: data.features ?? { drive: data.connected, gmail: false } };
     })
     .finally(() => { statusRequest = null; });
   return statusRequest;
@@ -29,12 +29,12 @@ function announceStatusChange() {
 }
 
 function connectHrefFor(feature: GoogleFeatureName, returnTo: ReturnPath, locale: string) {
-  const params = new URLSearchParams({ returnTo: locale === "en" ? `/en${returnTo}` : returnTo });
-  if (feature !== "drive") params.set("features", feature);
+  // Cada botón pide solo su permiso: Drive → drive.file, Gmail → gmail.send.
+  const params = new URLSearchParams({ returnTo: locale === "en" ? `/en${returnTo}` : returnTo, features: feature });
   return `/api/integrations/google/connect?${params}`;
 }
 
-const featureIcons = { drive: SiGoogledrive, gmail: SiGmail, calendar: SiGooglecalendar } as const;
+const featureIcons = { drive: SiGoogledrive, gmail: SiGmail } as const;
 
 // Tipos mínimos de Google Picker (script oficial, cargado bajo demanda).
 type PickerDoc = { id: string; name?: string; mimeType?: string; url?: string };
@@ -160,6 +160,8 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
   }
 
   const connectHref = connectHrefFor("drive", returnTo, locale);
+  // Conectado a Drive = permiso drive.file concedido (una cuenta con solo Gmail no tiene acceso a Drive).
+  const driveConnected = Boolean(status?.features.drive);
 
   return (
     <section className={`gdrive-card${compact ? " gdrive-card-compact" : ""}`} aria-labelledby="gdrive-title" aria-busy={!status}>
@@ -167,9 +169,9 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
         <span className="gdrive-logo" aria-hidden="true"><SiGoogledrive size={20} /></span>
         <div className="gdrive-head-text">
           <h2 id="gdrive-title">Google Drive</h2>
-          <p>{status?.connected ? t("connectedAs", { email: status.email || "Google" }) : t("description")}</p>
+          <p>{driveConnected ? t("connectedAs", { email: status?.email || "Google" }) : t("description")}</p>
         </div>
-        {status?.connected && <span className="gdrive-badge">{t("connected")}</span>}
+        {driveConnected && <span className="gdrive-badge">{t("connected")}</span>}
       </header>
 
       {!status && !error && <p className="gdrive-state" role="status"><LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> {t("loading")}</p>}
@@ -182,14 +184,14 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
 
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
-      {status?.configured && !status.connected && (
+      {status?.configured && !driveConnected && (
         <div className="gdrive-actions">
           <a className="gdrive-primary" href={connectHref}><SiGoogledrive size={16} aria-hidden="true" /> {t("connect")}</a>
           <p className="gdrive-hint">{t("hintFiles")}</p>
         </div>
       )}
 
-      {status?.configured && status.connected && (
+      {status?.configured && driveConnected && (
         <>
           {onPicked ? (
             <div className="gdrive-actions">
@@ -219,7 +221,7 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
 
 /**
  * Botón reutilizable para pedir un permiso de Google (consentimiento incremental).
- * Leadtita lo muestra cuando falta Gmail o Calendar: `<GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" />`.
+ * Leadtita lo muestra cuando falta Gmail: `<GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" />`.
  */
 export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", className = "gdrive-primary" }: { feature: GoogleFeatureName; returnTo?: ReturnPath; className?: string }) {
   const t = useTranslations("integrations");
@@ -232,7 +234,7 @@ export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", cl
   );
 }
 
-/** Tarjeta de Gmail o Calendar en /integraciones: qué permite, estado, conectar y desconectar (desconecta toda la cuenta de Google). */
+/** Tarjeta de Gmail en /integraciones: qué permite, estado, conectar y desconectar (desconecta toda la cuenta de Google). */
 export function GoogleFeatureCard({ feature, returnTo = "/integraciones" }: { feature: Exclude<GoogleFeatureName, "drive">; returnTo?: ReturnPath }) {
   const t = useTranslations("integrations");
   const [status, setStatus] = useState<Status | null>(null);

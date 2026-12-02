@@ -15,7 +15,7 @@ import "./integrations-view.css";
 const notices = { connected: "noticeConnected", denied: "noticeDenied", error: "noticeError", not_configured: "notConfigured" } as const;
 
 /**
- * Aviso del resultado del OAuth (flash cookie, una sola vez) + tarjetas de Google Drive, Gmail, Calendar y WhatsApp.
+ * Aviso del resultado del OAuth (flash cookie, una sola vez) + tarjetas de Google Drive, Gmail y WhatsApp.
  * `returnTo`: adónde vuelve el OAuth de Google (la página o Leadtita, cuando se abre como modal desde el chat).
  * "Apps conectadas" (MCP) solo en la página: el modal de Leadtita es para conectar canales.
  */
@@ -37,7 +37,6 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
       <div className="integrations-grid" key={generation}>
         <GoogleDriveConnect returnTo={returnTo} />
         <GoogleFeatureCard feature="gmail" returnTo={returnTo} />
-        <GoogleFeatureCard feature="calendar" returnTo={returnTo} />
         <WhatsAppConnectCard />
         {returnTo === "/integraciones" && <ConnectedAppsCard />}
       </div>

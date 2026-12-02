@@ -46,7 +46,7 @@ async function mockApi(page: Page) {
     if (pathname === "/api/subscriptions") return json(route, { subscription: null });
     if (pathname === "/api/businesses") return json(route, { businesses: [], activeId: "" });
     if (pathname === "/api/integrations/whatsapp/status") return json(route, { configured: true, status: "connected", qrDataUrl: null, phone: "5491155555555", sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
-    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: true, email: "drafts@example.com", files: [], features: { drive: true, gmail: true, calendar: true } });
+    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: true, email: "drafts@example.com", files: [], features: { drive: true, gmail: true } });
     if (pathname === "/api/lead-suite/leads" || pathname === "/api/lead-suite/chat/message-models" || pathname === "/api/scheduled") return json(route, { items: [] });
     return json(route, {}, 404);
   });

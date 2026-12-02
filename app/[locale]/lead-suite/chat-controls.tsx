@@ -34,7 +34,7 @@ export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTypin
   const [statusErrors, setStatusErrors] = useState({ whatsapp: false, gmail: false });
   // Bumped when the sales popover opens: status loads on mount (button warning) and refreshes on each open.
   const [statusReload, setStatusReload] = useState(0);
-  // Inline "Disconnect?" confirmation per channel; Gmail drops the whole Google link (Drive and Calendar too).
+  // Inline "Disconnect?" confirmation per channel; Gmail drops the whole Google link (Drive too).
   const [disconnecting, setDisconnecting] = useState<"whatsapp" | "gmail" | null>(null);
   const [disconnectBusy, setDisconnectBusy] = useState(false);
   const [disconnectError, setDisconnectError] = useState(false);

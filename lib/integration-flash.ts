@@ -7,7 +7,7 @@ export const INTEGRATION_FLASH_MAX_AGE = 60;
 export const INTEGRATION_FLASH_STATUSES = ["connected", "denied", "error", "not_configured"] as const;
 export type IntegrationFlashStatus = (typeof INTEGRATION_FLASH_STATUSES)[number];
 
-/** `provider` is an open slug (google, slack, hubspot…); `feature` is provider-specific (google: drive|gmail|calendar). */
+/** `provider` is an open slug (google, slack, hubspot…); `feature` is provider-specific (google: drive|gmail). */
 export type IntegrationFlash = { provider: string; feature?: string; status: IntegrationFlashStatus };
 
 const SLUG = /^[a-z][a-z0-9_-]{0,31}$/;

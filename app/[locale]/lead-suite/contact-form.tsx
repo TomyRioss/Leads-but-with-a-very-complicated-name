@@ -7,7 +7,6 @@ import { CalendarPlus, Ellipsis, ExternalLink, Handshake, LoaderCircle, Mail, Pe
 import { FaInstagram, FaLinkedin, FaWhatsapp } from "react-icons/fa";
 import { CONTACT_STATUSES } from "@/lib/lead-suite";
 import type { ContactChannel, ContactStatus, LeadContact, LeadMatch } from "@/lib/lead-suite";
-import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import "@/app/modal-dialog.css";
 
 type ChannelIcon = ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" }>;
@@ -25,12 +24,16 @@ type Field = "channel" | "contactedAt" | "status" | "message" | "notes";
 type Saved = { contact: LeadContact; lead: LeadMatch };
 const MEETING_MINUTES = [15, 30, 45, 60, 90, 120];
 
-/** Event / Meet links appended to the notes when a meeting was scheduled ("Evento: …", "Meet: …"). */
+/**
+ * Links kept in the notes of a meeting: "Calendario: …" (template link of "Agregar a Google Calendar") and, in contacts
+ * saved before that change, "Evento: …" / "Meet: …". `rest` is the notes without those lines.
+ */
 export function meetingLinks(notes: string) {
+  const calendar = notes.match(/^Calendario: (https:\/\/\S+)$/m)?.[1] ?? "";
   const event = notes.match(/^Evento: (https:\/\/\S+)$/m)?.[1] ?? "";
   const meet = notes.match(/^Meet: (https:\/\/\S+)$/m)?.[1] ?? "";
-  const rest = notes.split("\n").filter((line) => !/^(Evento|Meet): https:\/\//.test(line)).join("\n").trim();
-  return { event, meet, rest };
+  const rest = notes.split("\n").filter((line) => !/^(Calendario|Evento|Meet): https:\/\//.test(line)).join("\n").trim();
+  return { calendar, event, meet, rest };
 }
 
 /** Lead mínimo para el formulario: desde "Contactos recientes" solo se conoce id y nombre. */
@@ -64,14 +67,11 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
   const [aiStatus, setAiStatus] = useState("");
   const [changed, setChanged] = useState<ReadonlySet<Field>>(new Set());
   const [openedFor, setOpenedFor] = useState<ContactFormTarget>(null);
-  // "Agendar en Google Calendar" (only for status Reunión). calendarReady: null = unknown, false = not connected.
+  // "Agregar a Google Calendar" (only for status Reunión): the saved contact keeps the template link in its notes.
   const [schedule, setSchedule] = useState(false);
   const [meetingAt, setMeetingAt] = useState("");
   const [meetingMinutes, setMeetingMinutes] = useState(30);
-  const [invite, setInvite] = useState(true);
-  const [meetLink, setMeetLink] = useState(false);
-  const [calendarReady, setCalendarReady] = useState<boolean | null>(null);
-  const [savedWithWarning, setSavedWithWarning] = useState<Saved | null>(null);
+  const [savedMeeting, setSavedMeeting] = useState<(Saved & { calendarUrl: string }) | null>(null);
   const editing = target?.contact;
   const busy = saving || aiBusy;
 
@@ -91,9 +91,7 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
     setSchedule(false);
     setMeetingAt("");
     setMeetingMinutes(30);
-    setInvite(true);
-    setMeetLink(false);
-    setSavedWithWarning(null);
+    setSavedMeeting(null);
   }
 
   useEffect(() => {
@@ -103,21 +101,10 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
     if (!target && dialog.open) dialog.close();
   }, [target]);
 
-  // Calendar permission, checked once the user picks Reunión (one request per opened form).
-  useEffect(() => {
-    if (status !== "meeting" || calendarReady !== null || !target) return;
-    let current = true;
-    fetch("/api/integrations/google/status", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { connected?: boolean; features?: { calendar?: boolean } } | null) => { if (current) setCalendarReady(Boolean(payload?.connected && payload.features?.calendar)); })
-      .catch(() => { if (current) setCalendarReady(false); });
-    return () => { current = false; };
-  }, [status, calendarReady, target]);
-
   function close() {
     if (busy) return;
-    // A contact saved with a Calendar warning still counts as saved.
-    if (savedWithWarning) onSaved(savedWithWarning);
+    // A contact saved with a Calendar link still counts as saved.
+    if (savedMeeting) onSaved(savedMeeting);
     else onClose();
   }
 
@@ -170,7 +157,7 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
     const date = new Date(contactedAt);
     if (!contactedAt || Number.isNaN(date.getTime())) return setError(t("formDateInvalid"));
     if (date.getTime() > Date.now() + 60_000) return setError(t("formDateFuture"));
-    const wantsMeeting = status === "meeting" && schedule && calendarReady === true;
+    const wantsMeeting = status === "meeting" && schedule;
     const meetingDate = new Date(meetingAt);
     if (wantsMeeting && (!meetingAt || Number.isNaN(meetingDate.getTime()))) return setError(t("calendarDateInvalid"));
     setSaving(true);
@@ -178,19 +165,19 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
     try {
       const fields = {
         channel, contactedAt: date.toISOString(), status, message, notes,
-        ...(wantsMeeting ? { calendar: { start: meetingDate.toISOString(), durationMinutes: meetingMinutes, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", invite, meet: meetLink } } : {}),
+        ...(wantsMeeting ? { meeting: { start: meetingDate.toISOString(), durationMinutes: meetingMinutes } } : {}),
       };
       const response = await fetch(editing ? `/api/lead-suite/contacts/${encodeURIComponent(editing.id)}` : "/api/lead-suite/contacts", {
         method: editing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editing ? fields : { leadId: target.lead.id, ...fields }),
       });
-      const body = await response.json().catch(() => null) as { contact?: LeadContact; lead?: LeadMatch; error?: string; calendarError?: "needs_calendar" | "failed" } | null;
+      const body = await response.json().catch(() => null) as { contact?: LeadContact; lead?: LeadMatch; error?: string } | null;
       if (!response.ok || !body?.contact || !body.lead) throw new Error(body?.error || t("formError"));
-      if (body.calendarError) {
-        // Saved, but no event: keep the dialog open with the warning; closing reports the save.
-        setSavedWithWarning({ contact: body.contact, lead: body.lead });
-        setError(t(body.calendarError === "needs_calendar" ? "calendarNeeds" : "calendarFailed"));
+      const calendarUrl = wantsMeeting ? meetingLinks(body.contact.notes ?? "").calendar : "";
+      if (calendarUrl) {
+        // Saved: keep the dialog open with the "Agregar a Google Calendar" link; closing reports the save.
+        setSavedMeeting({ contact: body.contact, lead: body.lead, calendarUrl });
         return;
       }
       onSaved({ contact: body.contact, lead: body.lead });
@@ -284,49 +271,37 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
 
 
           {status === "meeting" && (
-            <fieldset className="ls-contact-calendar" disabled={busy || Boolean(savedWithWarning)}>
+            <fieldset className="ls-contact-calendar" disabled={busy || Boolean(savedMeeting)}>
               <legend className="modal-label"><CalendarPlus size={14} aria-hidden="true" /> {t("calendarTitle")}</legend>
-              {calendarReady === false ? (
-                <div className="ls-contact-calendar-connect">
-                  <p className="ls-muted">{t("calendarConnectHint")}</p>
-                  <GoogleFeatureConnectButton feature="calendar" returnTo="/integraciones" />
-                </div>
-              ) : calendarReady === null ? (
-                <p className="ls-muted"><LoaderCircle className="modal-spin" size={14} aria-hidden="true" /> {t("calendarChecking")}</p>
-              ) : (
-                <>
-                  <label className="ls-contact-check">
-                    <input type="checkbox" checked={schedule} onChange={(event) => { setSchedule(event.target.checked); if (event.target.checked && !meetingAt) { const next = new Date(); next.setDate(next.getDate() + 1); next.setHours(10, 0, 0, 0); setMeetingAt(toLocalInput(next)); } }} />
-                    <span>{t("calendarSchedule")}</span>
+              <label className="ls-contact-check">
+                <input type="checkbox" checked={schedule} onChange={(event) => { setSchedule(event.target.checked); if (event.target.checked && !meetingAt) { const next = new Date(); next.setDate(next.getDate() + 1); next.setHours(10, 0, 0, 0); setMeetingAt(toLocalInput(next)); } }} />
+                <span>{t("calendarSchedule")}</span>
+              </label>
+              {schedule && (
+                <div className="ls-contact-row">
+                  <label className="ls-contact-field">
+                    <span className="modal-label">{t("calendarStart")}</span>
+                    <input type="datetime-local" value={meetingAt} min={toLocalInput(new Date())} onChange={(event) => setMeetingAt(event.target.value)} required />
                   </label>
-                  {schedule && (
-                    <>
-                      <div className="ls-contact-row">
-                        <label className="ls-contact-field">
-                          <span className="modal-label">{t("calendarStart")}</span>
-                          <input type="datetime-local" value={meetingAt} min={toLocalInput(new Date())} onChange={(event) => setMeetingAt(event.target.value)} required />
-                        </label>
-                        <label className="ls-contact-field">
-                          <span className="modal-label">{t("calendarDuration")}</span>
-                          <select value={meetingMinutes} onChange={(event) => setMeetingMinutes(Number(event.target.value))}>
-                            {MEETING_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{t("calendarMinutes", { minutes })}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                      <label className="ls-contact-check"><input type="checkbox" checked={invite} onChange={(event) => setInvite(event.target.checked)} /><span>{t("calendarInvite")}</span></label>
-                      <label className="ls-contact-check"><input type="checkbox" checked={meetLink} onChange={(event) => setMeetLink(event.target.checked)} /><span>{t("calendarMeet")}</span></label>
-                    </>
-                  )}
-                </>
+                  <label className="ls-contact-field">
+                    <span className="modal-label">{t("calendarDuration")}</span>
+                    <select value={meetingMinutes} onChange={(event) => setMeetingMinutes(Number(event.target.value))}>
+                      {MEETING_MINUTES.map((minutes) => <option key={minutes} value={minutes}>{t("calendarMinutes", { minutes })}</option>)}
+                    </select>
+                  </label>
+                </div>
               )}
             </fieldset>
           )}
 
-          <p className="modal-status" role={error ? "alert" : undefined}>{error}</p>
+          <p className="modal-status" role={error ? "alert" : savedMeeting ? "status" : undefined}>{error || (savedMeeting ? t("calendarSaved") : "")}</p>
+          {savedMeeting && (
+            <a className="auth-secondary-button ls-button" href={savedMeeting.calendarUrl} target="_blank" rel="noreferrer"><CalendarPlus size={15} aria-hidden="true" />{t("calendarAdd")}<ExternalLink size={12} aria-hidden="true" /></a>
+          )}
           <div className="ls-contact-actions">
             <button type="button" className="auth-secondary-button ls-button" onClick={close} disabled={busy}>{t("formCancel")}</button>
-            {savedWithWarning ? (
-              <button type="button" className="primary-button ls-contact-submit" onClick={() => onSaved(savedWithWarning)}>{t("calendarSavedClose")}</button>
+            {savedMeeting ? (
+              <button type="button" className="primary-button ls-contact-submit" onClick={() => onSaved(savedMeeting)}>{t("calendarSavedClose")}</button>
             ) : (
               <button type="submit" className="primary-button ls-contact-submit" disabled={busy}>
                 {saving && <LoaderCircle className="modal-spin" size={16} aria-hidden="true" />}
@@ -442,6 +417,7 @@ export function ContactList({ contacts, showLead, compact, onEdit, onDeleted }: 
           const checked = selected.has(contact.id);
           const confirming = !pending?.bulk && pending?.ids[0] === contact.id;
           const when = format.dateTime(new Date(contact.contactedAt), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+          const links = meetingLinks(contact.notes ?? "");
           return (
             <li key={contact.id} className={`ls-contact-item${checked ? " is-selected" : ""}${compact ? " py-1.5!" : ""}`}>
               <input type="checkbox" className="ls-contact-item-check" checked={checked} onChange={() => toggle(contact.id)} aria-label={t("selectContactAria", { name: contact.leadName, date: when })} id={`${uid}-${contact.id}`} />
@@ -455,19 +431,20 @@ export function ContactList({ contacts, showLead, compact, onEdit, onDeleted }: 
                   </div>
                 </div>
                 {compact ? (
-                  <p className="ls-muted m-0 line-clamp-2 sm:line-clamp-none sm:truncate" title={contact.notes || undefined}>
+                  <p className="ls-muted m-0 line-clamp-2 sm:line-clamp-none sm:truncate" title={links.rest || undefined}>
                     <time dateTime={contact.contactedAt}>{showLead ? `${t(`channels.${contact.channel}`)} · ` : ""}{when}</time>
-                    {contact.notes && <><span aria-hidden="true"> · </span><span className="ls-sr">{t("formNotes")}: </span>{contact.notes}</>}
+                    {links.rest && <><span aria-hidden="true"> · </span><span className="ls-sr">{t("formNotes")}: </span>{links.rest}</>}
                   </p>
                 ) : <time className="ls-muted" dateTime={contact.contactedAt}>{showLead ? `${t(`channels.${contact.channel}`)} · ` : ""}{when}</time>}
                 {!compact && contact.message && <p className="ls-contact-item-text"><span className="ls-sr">{t("formMessage")}: </span>{contact.message}</p>}
                 {!compact && (() => {
-                  const { event, meet, rest } = meetingLinks(contact.notes ?? "");
+                  const { calendar, event, meet, rest } = links;
                   return (
                     <>
                       {rest && <p className="ls-contact-item-notes"><span>{t("formNotes")}:</span> {rest}</p>}
-                      {(event || meet) && (
+                      {(calendar || event || meet) && (
                         <p className="ls-contact-item-links">
+                          {calendar && <a href={calendar} target="_blank" rel="noreferrer"><CalendarPlus size={14} aria-hidden="true" />{t("calendarAdd")}<ExternalLink size={12} aria-hidden="true" /></a>}
                           {event && <a href={event} target="_blank" rel="noreferrer"><CalendarPlus size={14} aria-hidden="true" />{t("calendarOpenEvent")}<ExternalLink size={12} aria-hidden="true" /></a>}
                           {meet && <a href={meet} target="_blank" rel="noreferrer"><Video size={14} aria-hidden="true" />{t("calendarOpenMeet")}<ExternalLink size={12} aria-hidden="true" /></a>}
                         </p>

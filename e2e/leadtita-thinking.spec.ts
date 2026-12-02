@@ -18,7 +18,7 @@ async function openThinking(page: Page) {
     if (path === "/api/subscriptions") return json({ subscription: null });
     if (path === "/api/businesses") return json({ businesses: [{ id: "b1", name: "Negocio", domain: "negocio.com" }], activeId: "b1" });
     if (path === "/api/integrations/whatsapp/status") return json({ configured: true, status: "connected", qrDataUrl: null, phone: "5491155555555", sentThisMonth: 0, monthlyLimit: 1000, queued: 0 });
-    if (path === "/api/integrations/google/status") return json({ configured: true, connected: true, email: "g@example.com", files: [], features: { drive: true, gmail: true, calendar: true } });
+    if (path === "/api/integrations/google/status") return json({ configured: true, connected: true, email: "g@example.com", files: [], features: { drive: true, gmail: true } });
     if (path === "/api/lead-suite/leads") return json({ items: [] });
     if (path === "/api/lead-suite/chat/message-models") return json({ items: [] });
     if (path === "/api/leadtita/conversations" && route.request().method() === "GET") return json({ conversations: [] });

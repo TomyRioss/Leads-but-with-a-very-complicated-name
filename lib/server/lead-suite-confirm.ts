@@ -1,7 +1,6 @@
 import { applyPendingChange, StaleChangeError, verifyPendingChange } from "@/lib/server/lead-suite-agent";
 import { sendBusinessId, withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
 import { GmailNotConnectedError, GmailQuotaError, GmailValidationError } from "@/lib/server/google-gmail";
-import { CalendarNotConnectedError, CalendarValidationError } from "@/lib/server/google-calendar";
 import { isWhatsAppConnected, WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
 import { CreditOperationBusyError, InsufficientCreditsError } from "@/lib/server/credits";
 import { parseSendAt, SCHEDULABLE_KINDS, ScheduleError, scheduleFromCard, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
@@ -82,7 +81,6 @@ export async function confirmPendingChange(user: { id: string; credits: number }
   } catch (error) {
     if (error instanceof StaleChangeError) return { ok: false, status: 409, code: "stale", error: error.message };
     if (error instanceof GmailNotConnectedError) return fail(409, "needs_gmail");
-    if (error instanceof CalendarNotConnectedError) return fail(409, "needs_calendar");
     if (error instanceof WhatsAppNotConnectedError) return fail(409, "needs_whatsapp");
     if (error instanceof WhatsAppUnavailableError) {
       console.error("Lead Suite confirm: WhatsApp worker", error.message);
@@ -91,7 +89,7 @@ export async function confirmPendingChange(user: { id: string; credits: number }
     if (error instanceof InsufficientCreditsError) return fail(402, "no_credits", { available: error.available, required: error.required });
     if (error instanceof CreditOperationBusyError) return fail(409, "credit_busy");
     if (error instanceof GmailQuotaError) return fail(429, "gmail_quota");
-    if (error instanceof GmailValidationError || error instanceof CalendarValidationError) return fail(400, "invalid");
+    if (error instanceof GmailValidationError) return fail(400, "invalid");
     console.error("Lead Suite confirm failed", error);
     const detail = error instanceof Error ? error.message : String(error);
     return { ok: false, status: 502, error: uiError(detail, getTranslator(opts.locale, "Errors")("generic")) };

@@ -1,5 +1,5 @@
 // Reads connected Google Drive files as a table (Sheets/CSV) or text (Docs/PDF/MD/TXT). File content is untrusted data.
-import { getValidAccessToken, listFiles } from "@/lib/server/google-connections";
+import { getDriveAccessToken, listFiles } from "@/lib/server/google-connections";
 import { parseCsv, sanitizeText, truncateText } from "@/lib/server/leadtita-attachments";
 
 export const GOOGLE_DRIVE_LIMITS = {
@@ -110,7 +110,7 @@ export async function readDriveFile(userId: string, fileId: string, { picked = f
   if (!picked && !(await listFiles(userId)).some((file) => file.id === fileId)) {
     throw new GoogleDriveError("not_found", "File is not connected.");
   }
-  const token = await getValidAccessToken(userId);
+  const token = await getDriveAccessToken(userId);
   const id = encodeURIComponent(fileId);
   const meta = (await (await googleFetch(`${DRIVE}/${id}?fields=id,name,mimeType,size&supportsAllDrives=true`, token)).json()) as { name?: string; mimeType?: string; size?: string };
   const name = (meta.name ?? fileId).slice(0, 300);
