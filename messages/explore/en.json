@@ -13,6 +13,7 @@
     "retry": "Retry",
     "back": "Back",
     "continue": "Continue",
+    "waiting": "This step is waiting. Press Continue to generate it.",
     "regenerate": "Regenerate",
     "stepsAria": "Exploration steps",
     "steps": {

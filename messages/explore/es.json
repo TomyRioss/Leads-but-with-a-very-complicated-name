@@ -13,6 +13,7 @@
     "retry": "Reintentar",
     "back": "Volver",
     "continue": "Continuar",
+    "waiting": "Este paso espera. Toca Continuar para generarlo.",
     "regenerate": "Regenerar",
     "stepsAria": "Pasos de la exploración",
     "steps": {

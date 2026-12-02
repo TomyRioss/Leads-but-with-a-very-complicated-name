@@ -329,7 +329,8 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     setRun((prev) => (prev ? { ...prev, product, ...(reset ? { competitors: null, campaigns: null, leads: null, proposals: null, campaignId: "" } : {}) } : prev));
     if (!reset) return;
     setErrors({});
-    setReleased(null);
+    // El visitante ya pidió regenerar al guardar: el paso 2 arranca solo, sin esperar el "Continuar" del avance manual.
+    setReleased("competitors");
     setPickedCampaign("");
     setCampaignConfirmed(false);
     setEdits({});
@@ -519,7 +520,14 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
               <LeadsStep leads={run.leads} campaign={leadsCampaign} loading={viewStatus === "running"} locked={masked} onUnlock={unlock} />
             ) : view === "proposals" && run.proposals ? (
               <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} {...sendProps} />
-            ) : null}
+            ) : (
+              // Paso sin datos todavía: nunca un área vacía. Espera el "Continuar" (avance manual) o arranca en un instante.
+              <div role="status" className="flex items-center gap-3 rounded-xl border border-(color:--line) bg-(--paper) p-8 text-sm text-(color:--muted)">
+                {awaitingContinue && pending === view ? t("waiting") : (
+                  <><Loader2 size={18} className="animate-spin text-(color:--ink) motion-reduce:animate-none" aria-hidden="true" />{t(`working.${view}`)}</>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </main>
