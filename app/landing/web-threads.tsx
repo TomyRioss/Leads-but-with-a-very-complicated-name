@@ -464,6 +464,8 @@ export default function WebThreads({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return undefined;
+    // ponytail: navegadores automatizados (Playwright, scripts) corren sin GPU y WebGL por software satura la CPU; mismo camino que sin WebGL2.
+    if (navigator.webdriver) return undefined;
     const canvas = document.createElement('canvas');
     canvas.className = CANVAS;
     container.appendChild(canvas);
