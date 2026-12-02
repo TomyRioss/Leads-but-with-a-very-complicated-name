@@ -4,6 +4,7 @@ import { LandingFooter } from "@/app/landing/footer";
 import { LandingHeader } from "@/app/landing/header";
 import { Hero } from "@/app/landing/hero";
 import { HowItWorks } from "@/app/landing/how-it-works";
+import { HowVideo } from "@/app/landing/how-video";
 import { ThreeThings } from "@/app/landing/three-things";
 import { ClosingCta } from "@/app/landing/closing-cta";
 import { WhatsappFloat } from "@/app/landing/whatsapp-float";
@@ -63,6 +64,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
       <LandingHeader />
       <main>
         <Hero />
+        <HowVideo />
         <HowItWorks />
         <ThreeThings />
         <ClosingCta />

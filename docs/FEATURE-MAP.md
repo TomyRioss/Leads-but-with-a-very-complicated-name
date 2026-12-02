@@ -1,6 +1,7 @@
 FEATURE | ROUTE
 --- | ---
 VER LANDING | "/"
+VER VIDEO CÓMO FUNCIONA | "/" > Sección "Cómo funciona" (primer bloque bajo el hero) > Video vertical sin audio, en bucle, se reproduce al entrar en pantalla (con reduced-motion: no se anima y muestra controles) + descripción (en "/en": "How it works")
 IR A PLANES DESDE LANDING | "/" > Header > Link "Precios" (en "/en": "Pricing"); navbar sin "Producto"
 IR A BLOG DESDE LANDING | "/" > Header > Link "Blog"
 IR A BLOG DESDE LANDING | "/" > Footer > "Blog"

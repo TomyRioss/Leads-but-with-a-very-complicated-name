@@ -66,6 +66,11 @@
         "sent": "Enviado"
       }
     },
+    "howVideo": {
+      "title": "Cómo funciona",
+      "description": "En menos de 5 minutos podes contactar tus primeros clientes potenciales y comenzar a vender tú producto.",
+      "videoLabel": "Video de Leadta mostrando cómo funciona la app"
+    },
     "edge": {
       "title": "Tres cosas que <mark>solo Leadta</mark> hace por ti.",
       "items": [
