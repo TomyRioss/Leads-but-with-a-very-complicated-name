@@ -109,8 +109,6 @@
       "steps": { "send": "Send proposals", "replies": "Track replies", "close": "Close clients" }
     },
     "unlock": {
-      "text": "Names and contact details are hidden. Create your account to see them in full.",
-      "cta": "Create free account",
       "action": "Create your account to see this detail"
     },
     "trial": "7-day trial with $10 USD of FREE usage.",

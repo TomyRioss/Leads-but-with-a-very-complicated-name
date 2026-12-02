@@ -75,7 +75,8 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: tabla de clientes enmascarada y las acc
 
   const table = page.getByRole("table");
   await expect(table.getByRole("button", { name: MASKED_NAME, exact: true })).toBeVisible();
-  await expect(page.getByText("Los nombres y datos de contacto están ocultos")).toBeVisible();
+  await expect(page.getByText("Los nombres y datos de contacto están ocultos")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Crear cuenta Gratis" })).toHaveCount(0);
   await expect(table).toContainText(MASKED_WHATSAPP);
   await expect(table).toContainText(MASKED_EMAIL);
   await expect(table).toContainText("ca****.com");
@@ -96,8 +97,6 @@ test("EXPLORAR SIN SESIÓN OCULTA DATOS: tabla de clientes enmascarada y las acc
     await expect(dialog).toBeHidden();
   }
   expect(new URL(page.url()).pathname).toBe("/explorar");
-  await page.getByRole("button", { name: "Crear cuenta Gratis" }).first().click();
-  await expect(dialog).toBeVisible();
 });
 
 test("EXPLORAR SIN SESIÓN OCULTA DATOS: 50% final de nombre y contacto en asteriscos, también tras recargar", async ({ page }) => {
