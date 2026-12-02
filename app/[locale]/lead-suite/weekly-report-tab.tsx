@@ -175,7 +175,8 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
   const format = useFormatter();
   const [state, setState] = useState<State>({ status: "loading" });
   const [retryKey, setRetryKey] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
+  // 0 hasta que llega el reporte: Date.now() en el render rompe el prerender (cacheComponents). Countdown solo se monta en "ready", tras setNow(Date.now()).
+  const [now, setNow] = useState(0);
   // El reporte es del negocio activo: al cambiar de negocio se descarta el anterior y se vuelve a cargar.
   const businessId = useActiveBusinessId();
   const [shownBusiness, setShownBusiness] = useState(businessId);
