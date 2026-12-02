@@ -219,7 +219,8 @@ export function CampaignsStep({ campaigns, selectedId, onSelect, extra }: { camp
   );
 }
 
-export function LeadsStep({ leads, campaign, loading }: { leads: ExploreLead[] | null; campaign: ExploreCampaign | null; loading: boolean }) {
+/** locked: visitante sin sesión (datos enmascarados por el servidor); `onUnlock` abre el registro. */
+export function LeadsStep({ leads, campaign, loading, locked = false, onUnlock }: { leads: ExploreLead[] | null; campaign: ExploreCampaign | null; loading: boolean; locked?: boolean; onUnlock?: () => void }) {
   const t = useTranslations("Explore");
   const count = leads?.length ?? EXPLORE_LEAD_COUNT;
   const name = campaign?.name ?? "";
@@ -233,7 +234,13 @@ export function LeadsStep({ leads, campaign, loading }: { leads: ExploreLead[] |
           <Loader2 size={16} className="animate-spin text-(color:--ink) motion-reduce:animate-none" aria-hidden="true" />{t("working.leads")}
         </p>
       ) : null}
-      <LeadsTable leads={leads} loading={loading} />
+      {locked && !loading && leads?.length ? (
+        <div className="mb-3 flex flex-col gap-3 rounded-xl border border-(color:--line) bg-(--paper) p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-center gap-2 text-sm text-(color:--ash-800)"><Lock size={16} className="shrink-0 text-(color:--ash-700)" aria-hidden="true" />{t("unlock.text")}</p>
+          <button type="button" onClick={onUnlock} className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-(--lime) px-5 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) ${FOCUS}`}>{t("unlock.cta")}</button>
+        </div>
+      ) : null}
+      <LeadsTable leads={leads} loading={loading} locked={locked} onUnlock={onUnlock} />
     </section>
   );
 }

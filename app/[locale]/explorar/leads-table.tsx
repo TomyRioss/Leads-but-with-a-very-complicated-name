@@ -64,11 +64,16 @@ function LeadLocation({ lead, locale, fallback }: { lead: ExploreLead; locale: s
   );
 }
 
-/** Tabla de clientes potenciales del paso 4 de /explorar. */
-export function LeadsTable({ leads, loading }: { leads: ExploreLead[] | null; loading: boolean }) {
+/**
+ * Tabla de clientes potenciales del paso 4 de /explorar.
+ * locked: visitante sin sesión, los datos ya llegan enmascarados del servidor (lib/explore/mask.ts). Lo que antes era un
+ * link (Maps, web, email) pasa a ser un botón que pide crear la cuenta (`onUnlock`); nunca se usa el dato oculto.
+ */
+export function LeadsTable({ leads, loading, locked = false, onUnlock }: { leads: ExploreLead[] | null; loading: boolean; locked?: boolean; onUnlock?: () => void }) {
   const t = useTranslations("Explore");
   const locale = useLocale();
   const missing = <span className="text-(color:--ash-500)">{t("noData")}</span>;
+  const unlockProps = { type: "button" as const, onClick: onUnlock, title: t("unlock.action") };
   const columns = [t("columns.business"), t("columns.description"), t("columns.location"), t("columns.contact"), t("columns.customers")];
 
   return (
@@ -91,12 +96,16 @@ export function LeadsTable({ leads, loading }: { leads: ExploreLead[] | null; lo
                 <tr key={lead.id} className="transition-colors hover:bg-(--ash-50)/60">
                   <td className={`${TD} w-[24%]`}>
                     <div className="flex min-w-0 items-center gap-3">
-                      <LeadIcon website={lead.website} />
+                      <LeadIcon website={locked ? "" : lead.website} />
                       <div className="min-w-0">
-                        {lead.maps_url
+                        {locked
+                          ? <button {...unlockProps} className="block max-w-full truncate text-left font-semibold text-(color:--ink) hover:underline focus-visible:outline-2 focus-visible:outline-(color:--ink)">{lead.name}</button>
+                          : lead.maps_url
                           ? <a href={lead.maps_url} target="_blank" rel="noopener noreferrer" title={lead.name} className="block truncate font-semibold text-(color:--ink) hover:underline">{lead.name}</a>
                           : <strong title={lead.name} className="block truncate font-semibold">{lead.name}</strong>}
-                        {lead.website
+                        {lead.website && locked
+                          ? <button {...unlockProps} className="block max-w-full truncate text-left text-xs text-(color:--muted) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--ink)">{host(lead.website)}</button>
+                          : lead.website
                           ? <a href={href(lead.website)} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-(color:--muted) hover:text-(color:--ink)">{host(lead.website)}</a>
                           : <span className="block text-xs text-(color:--ash-500)">{t("noData")}</span>}
                       </div>
@@ -109,7 +118,9 @@ export function LeadsTable({ leads, loading }: { leads: ExploreLead[] | null; lo
                       {lead.whatsapp
                         ? <span className="flex items-center gap-1.5 text-(color:--whatsapp) tabular-nums"><FaWhatsapp aria-hidden="true" />{lead.whatsapp}</span>
                         : lead.phone ? <span className="flex items-center gap-1.5 tabular-nums"><Phone size={12} aria-hidden="true" />{lead.phone}</span> : null}
-                      {lead.email
+                      {lead.email && locked
+                        ? <button {...unlockProps} className="flex min-w-0 items-center gap-1.5 text-left text-(color:--ash-800) hover:underline focus-visible:outline-2 focus-visible:outline-(color:--ink)"><Mail size={12} className="shrink-0" aria-hidden="true" /><span className="truncate">{lead.email}</span></button>
+                        : lead.email
                         ? <a href={`mailto:${lead.email}`} title={lead.email} className="flex min-w-0 items-center gap-1.5 text-(color:--ash-800) hover:underline"><Mail size={12} className="shrink-0" aria-hidden="true" /><span className="truncate">{lead.email}</span></a>
                         : null}
                       {!lead.whatsapp && !lead.phone && !lead.email ? missing : null}

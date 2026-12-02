@@ -107,12 +107,18 @@
       "next": "Qué sigue",
       "steps": { "send": "Enviar propuestas", "replies": "Seguir respuestas", "close": "Cerrar clientes" }
     },
+    "unlock": {
+      "text": "Los nombres y datos de contacto están ocultos. Crea tu cuenta para verlos completos.",
+      "cta": "Crear cuenta Gratis",
+      "action": "Crea tu cuenta para ver este dato"
+    },
     "trial": "7 Días de Prueba con $10 USD de uso GRATIS.",
     "signup": {
       "title": "Crea tu cuenta para enviar",
       "create": "Crear cuenta",
       "google": "Continuar con Google",
-      "close": "Cerrar"
+      "close": "Cerrar",
+      "titleUnlock": "Crea tu cuenta para ver los datos"
     }
   }
 }

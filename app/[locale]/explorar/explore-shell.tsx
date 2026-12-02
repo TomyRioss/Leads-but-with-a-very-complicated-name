@@ -91,6 +91,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
   const [view, setView] = useState<ExploreStep>("research");
   const [pickedCampaign, setPickedCampaign] = useState("");
   const [signupOpen, setSignupOpen] = useState(false);
+  const [signupReason, setSignupReason] = useState<"send" | "unlock">("send");
   const router = useRouter();
   // Reclamo de la corrida (pasa a la cuenta). Devuelve el status HTTP (0 sin red). Sin ediciones se reusa el reclamo en
   // curso o ya hecho; con ediciones se encadena otro después (las aplica aunque la corrida ya esté en la cuenta).
@@ -123,6 +124,21 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     return () => { alive = false; };
   }, []);
   const [sendError, setSendError] = useState("");
+  // Visitante sin sesión: el servidor ya mandó los negocios y propuestas enmascarados (`masked`). Si resulta que hay sesión
+  // (se entró en otra pestaña), se vuelven a pedir completos sin tocar el resto del estado.
+  const masked = run?.masked === true;
+  useEffect(() => {
+    if (signedIn !== true || !masked) return;
+    let ignore = false;
+    fetch("/api/explore", { cache: "no-store" })
+      .then(async (response) => (response.ok ? ((await response.json()) as ExploreRun) : null))
+      .then((data) => {
+        if (ignore || !data) return;
+        setRun((prev) => (prev ? { ...prev, leads: prev.leads ? data.leads : null, proposals: prev.proposals ? data.proposals : null, masked: data.masked === true } : prev));
+      })
+      .catch(() => {});
+    return () => { ignore = true; };
+  }, [signedIn, masked]);
   const [partials, setPartials] = useState<Partial<Record<ExploreStep, LivePartial>>>({});
   const inFlight = useRef(false);
   // Paso que la vista debe seguir (en curso o fallido) y si la ficha recién terminada todavía se está mostrando.
@@ -183,6 +199,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       let raw = "";
       const proposals: ExploreProposal[] = [];
       let data: unknown = null;
+      let hidden = false;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -192,12 +209,12 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         let changed = false;
         for (const line of lines) {
           if (!line) continue;
-          const message = JSON.parse(line) as { t?: string; reset?: true; item?: ExploreProposal; data?: unknown; error?: string };
+          const message = JSON.parse(line) as { t?: string; reset?: true; item?: ExploreProposal; data?: unknown; masked?: true; error?: string };
           if (message.error) throw new Error(message.error);
           if (typeof message.t === "string") { raw += message.t; changed = true; }
           else if (message.reset) { raw = ""; changed = true; }
           else if (message.item) { proposals.push(message.item); changed = true; }
-          else if ("data" in message) data = message.data;
+          else if ("data" in message) { data = message.data; hidden = message.masked === true; }
         }
         // Un parseo por lote de red, no por delta.
         if (changed) {
@@ -206,7 +223,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         }
       }
       if (data == null) throw new Error("step_failed");
-      setRun((prev) => (prev ? { ...prev, [FIELD[step]]: data, ...(step === "leads" ? { campaignId } : {}) } : prev));
+      setRun((prev) => (prev ? { ...prev, [FIELD[step]]: data, ...(step === "leads" ? { campaignId } : {}), ...(hidden ? { masked: true } : {}) } : prev));
       // La ficha terminada queda a la vista HOLD_MS; el paso siguiente arranca ya, de fondo.
       active.current = null;
       clearTimeout(holdTimer.current);
@@ -294,6 +311,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         await fetch("/api/explore", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ edits: changes }) }).catch(() => {});
       }
       setSending(false);
+      setSignupReason("send");
       return setSignupOpen(true);
     }
     setSending(false);
@@ -347,6 +365,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
     );
   }
 
+  const unlock = () => { setSignupReason("unlock"); setSignupOpen(true); };
   const stepIndex = (step: ExploreStep) => EXPLORE_STEPS.indexOf(step) + 1;
   const lastDone = [...EXPLORE_STEPS].reverse().find((step) => run[FIELD[step]] !== null);
   const failed = EXPLORE_STEPS.find((step) => errors[step]);
@@ -491,7 +510,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
             ) : view === "campaigns" && run.campaigns ? (
               <CampaignsStep campaigns={run.campaigns} selectedId={selectedCampaignId} onSelect={run.leads ? () => {} : setPickedCampaign} />
             ) : view === "leads" ? (
-              <LeadsStep leads={run.leads} campaign={leadsCampaign} loading={viewStatus === "running"} />
+              <LeadsStep leads={run.leads} campaign={leadsCampaign} loading={viewStatus === "running"} locked={masked} onUnlock={unlock} />
             ) : view === "proposals" && run.proposals ? (
               <ProposalsStep proposals={run.proposals} leads={run.leads ?? []} {...sendProps} />
             ) : null}
@@ -499,7 +518,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         </div>
       </main>
       {/* Al entrar con una cuenta existente, reclamar con las ediciones antes de salir de la página. */}
-      <SignupDialog open={signupOpen} onClose={() => setSignupOpen(false)} beforeLeave={() => claim(changedEdits())} />
+      <SignupDialog open={signupOpen} reason={signupReason} onClose={() => setSignupOpen(false)} beforeLeave={() => claim(changedEdits())} />
     </div>
   );
 }

@@ -98,6 +98,7 @@ export type ExploreRun = {
   leads: ExploreLead[] | null;
   proposals: ExploreProposal[] | null;
   linked?: boolean; // ya ligada a una cuenta (arrancada con sesión o reclamada): no pide registro
+  masked?: boolean; // solo en respuestas: negocios y propuestas con datos ocultos (visitante sin sesión), ver lib/explore/mask.ts
 };
 
 export const EXPLORE_LEAD_COUNT = 50;

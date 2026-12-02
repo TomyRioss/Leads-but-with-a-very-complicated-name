@@ -8,10 +8,10 @@ import { getPathname } from "@/i18n/navigation";
 import "@/app/modal-dialog.css";
 
 /**
- * Se abre al intentar enviar una propuesta: el envío exige cuenta. `beforeLeave` corre al entrar, antes de salir de la
+ * Se abre al intentar enviar una propuesta (el envío exige cuenta) o ver los datos ocultos de un negocio (`reason: "unlock"`). `beforeLeave` corre al entrar, antes de salir de la
  * página (p. ej. reclamar la corrida con las ediciones); si falla, igual se sale.
  */
-export function SignupDialog({ open, onClose, beforeLeave }: { open: boolean; onClose: () => void; beforeLeave?: () => Promise<unknown> }) {
+export function SignupDialog({ open, onClose, beforeLeave, reason = "send" }: { open: boolean; onClose: () => void; beforeLeave?: () => Promise<unknown>; reason?: "send" | "unlock" }) {
   const t = useTranslations("Explore.signup");
   const tExplore = useTranslations("Explore");
   const locale = useLocale();
@@ -43,7 +43,7 @@ export function SignupDialog({ open, onClose, beforeLeave }: { open: boolean; on
       <div className="modal-body">
         <div className="modal-head">
           <span className="modal-icon" aria-hidden="true"><Lock size={18} /></span>
-          <h2 id="explore-signup-title">{t("title")}</h2>
+          <h2 id="explore-signup-title">{t(reason === "unlock" ? "titleUnlock" : "title")}</h2>
           <button type="button" className="modal-close" onClick={() => dialogRef.current?.close()} aria-label={t("close")}><X size={18} aria-hidden="true" /></button>
         </div>
         <p id="explore-signup-text" className="mb-4 flex items-center gap-2 text-sm font-semibold text-(color:--ink)">

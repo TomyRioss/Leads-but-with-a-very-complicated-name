@@ -3,8 +3,14 @@ import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { getRun, parseProposalEdits, saveProposalEdits, updateRun } from "@/lib/server/explore/store";
 import { canonicalCountry } from "@/lib/server/explore/research";
 import { editRateLimited, stepRateLimited } from "@/lib/server/explore/guard";
+import { hasSession } from "@/lib/server/explore/viewer";
+import { maskRun } from "@/lib/explore/mask";
 
-/** GET /api/explore: the visitor's run (from the token cookie) without the token, or 404. */
+/**
+ * GET /api/explore: the visitor's run (from the token cookie) without the token, or 404.
+ * Without a session the businesses (leads) and proposals come masked (lib/explore/mask.ts) with `masked: true`: the real
+ * data stays saved for the claim and never reaches the browser.
+ */
 export async function GET(request: NextRequest) {
   const token = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value ?? "";
   if (!token || token.length > 200) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -13,7 +19,9 @@ export async function GET(request: NextRequest) {
     if (!run) return NextResponse.json({ error: "not_found" }, { status: 404 });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { token: _token, ...visible } = run;
-    return NextResponse.json(visible, { headers: { "Cache-Control": "no-store" } });
+    // The session is only checked when there is something to hide.
+    const open = !(visible.leads || visible.proposals) || (await hasSession(request));
+    return NextResponse.json(open ? visible : maskRun(visible), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Explore get failed:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "unavailable" }, { status: 503 });

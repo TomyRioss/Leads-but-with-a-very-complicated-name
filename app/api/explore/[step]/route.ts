@@ -1,9 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { NextResponse, type NextRequest } from "next/server";
-import { EXPLORE_STEPS, EXPLORE_TOKEN_COOKIE, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
+import { EXPLORE_STEPS, EXPLORE_TOKEN_COOKIE, type ExploreLead, type ExploreProposal, type ExploreRun, type ExploreStep } from "@/lib/explore/types";
+import { visitorMessage, type StepMessage } from "@/lib/explore/mask";
+import { hasSession } from "@/lib/server/explore/viewer";
 import type { ExploreLive, ExploreLocale } from "@/lib/server/explore/ai";
 import { once, stepRateLimited } from "@/lib/server/explore/guard";
-import { getRunState, releaseLease, takeLease, updateRun } from "@/lib/server/explore/store";
+import { getRun, getRunState, releaseLease, takeLease, updateRun } from "@/lib/server/explore/store";
 import { hasLiveLease } from "@/lib/server/explore/dedupe";
 import { runResearch } from "@/lib/server/explore/research";
 import { canRegenerate, runCompetitors } from "@/lib/server/explore/competitors";
@@ -112,6 +114,8 @@ async function waitForStep(token: string, step: ExploreStep): Promise<unknown> {
  * regenerate (competitors, dev only) recomputes the step skipping the saved output and the AI cache.
  * Answers NDJSON so the card builds live: {"t":delta} raw model JSON text, {"reset":true} drop the text so far,
  * {"item":proposal} one finished proposal, then {"data":result} or {"error":code}.
+ * Without a session the leads and proposals steps answer masked (lib/explore/mask.ts visitorMessage: no raw "t"/"reset",
+ * items and data masked) and the final message carries "masked":true. The saved result stays complete for the claim.
  */
 export async function POST(request: NextRequest, ctx: { params: Promise<{ step: string }> }) {
   const { step } = await ctx.params;
@@ -132,20 +136,27 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
   // Solo NODE_ENV=development; en producción se ignora.
   const regenerate = step === "competitors" && canRegenerate(body?.regenerate);
 
+  // Only these steps carry business data; the session is checked once per request and a failed check hides the data.
+  const hide = (step === "leads" || step === "proposals") && !(await hasSession(request));
+  let maskLeadsOf: ExploreLead[] = [];
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let open = true;
-      const send = (message: unknown) => {
-        if (!open) return;
+      // Without a session every message goes through visitorMessage: raw model text never leaves, items and data are masked.
+      const send = (message: StepMessage) => {
+        const out = hide ? visitorMessage(step, message, maskLeadsOf) : message;
+        if (!open || !out) return;
         try {
-          controller.enqueue(encoder.encode(`${JSON.stringify(message)}\n`));
+          controller.enqueue(encoder.encode(`${JSON.stringify(out)}\n`));
         } catch {
           open = false; // Visitor left: the step still finishes and is saved.
         }
       };
       const live: Live = { text: (t) => send({ t }), reset: () => send({ reset: true }), item: (item) => send({ item }) };
       try {
+        if (hide && step === "proposals") maskLeadsOf = (await getRun(token))?.leads ?? [];
         // A duplicate call while the step runs (same instance via once(), other instances via the lease) gets only the final result.
         const data = await once(`${token}:${step}`, () => runStep(token, step as ExploreStep, campaignId, locale, live, regenerate));
         send({ data });

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { EXPLORE_PROPOSAL_COUNT, type ExploreInput, type ExploreLead, type ExploreRun } from "@/lib/explore/types";
+import { restoreLeadText } from "@/lib/explore/mask";
 import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { bodyLimit, businessRecord, campaignRecord, proposalRecord } from "@/lib/server/workspace/mapping";
 import { createBusinessForRun, createCampaign, createProposal, findBusinessIdForRun, listProposals, patchProposal } from "@/lib/server/workspace/repository";
@@ -212,11 +213,18 @@ export function parseProposalEdits(value: unknown): Map<string, string> {
   return edits;
 }
 
+/** Ediciones hechas sobre el texto enmascarado que ve el visitante sin sesión: vuelven a los datos reales del negocio antes de guardarse. */
+function restoreEdits(edits: ProposalEdits, leads: ExploreRun["leads"] | undefined): ProposalEdits {
+  if (!edits.size || !leads?.length) return edits;
+  const byId = new Map(leads.map((lead) => [lead.id, lead]));
+  return new Map([...edits].map(([leadId, body]) => [leadId, restoreLeadText(body, byId.get(leadId))]));
+}
+
 /** Guarda las ediciones en una corrida todavía sin reclamar (así el reclamo por registro/Google las usa). False si ya se reclamó. */
 export async function saveProposalEdits(token: string, edits: ProposalEdits): Promise<boolean> {
   const record = await findRecord(token);
   if (!record?.proposals || record.claimed_at) return false;
-  if (edits.size) await pocketBaseFetch(recordPath(record.id), { method: "PATCH", body: JSON.stringify({ proposals: withEdits(record.proposals, edits) }) });
+  if (edits.size) await pocketBaseFetch(recordPath(record.id), { method: "PATCH", body: JSON.stringify({ proposals: withEdits(record.proposals, restoreEdits(edits, record.leads)) }) });
   return true;
 }
 
@@ -274,9 +282,10 @@ export async function claimOnSignIn(token: string, userId: string): Promise<bool
   return result !== "pending" && result !== "error";
 }
 
-async function claimOnce(token: string, userId: string, edits: ProposalEdits): Promise<ClaimResult> {
+async function claimOnce(token: string, userId: string, rawEdits: ProposalEdits): Promise<ClaimResult> {
   const record = await findRecord(token);
   if (!record) return "missing";
+  const edits = restoreEdits(rawEdits, record.leads);
   const owner = record.claimed_by ?? "";
   if (owner && owner !== userId) return "foreign";
   if (record.claimed_at) {
