@@ -37,7 +37,7 @@
       "aiGenerate": "Generar con Leadtita",
       "aiGenerating": "Generando...",
       "aiDraftNote": "Borrador de Leadtita. Revisalo y guardalo.",
-      "name": "Nombre",
+      "name": "Nombre de la plantilla",
       "namePlaceholder": "Ej.: Primer contacto",
       "subject": "Asunto",
       "body": "Mensaje",
@@ -49,6 +49,13 @@
         "ciudad_lead": "Ciudad del lead",
         "mi_negocio": "Tu negocio",
         "mi_web": "Tu web"
+      },
+      "preview": {
+        "title": "Vista previa",
+        "sample": "Datos de ejemplo. Así lo vería quien lo recibe.",
+        "empty": "Escribí el mensaje para verlo acá.",
+        "to": "Para: {name}",
+        "noSubject": "(sin asunto)"
       },
       "unknownVariables": "Variables que no reconocemos: {names}. Se enviarían tal cual.",
       "chars": "{count} / {max}",

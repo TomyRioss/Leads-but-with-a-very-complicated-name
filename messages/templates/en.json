@@ -37,7 +37,7 @@
       "aiGenerate": "Generate with Leadtita",
       "aiGenerating": "Generating...",
       "aiDraftNote": "Leadtita draft. Review it and save it.",
-      "name": "Name",
+      "name": "Template name",
       "namePlaceholder": "E.g.: First contact",
       "subject": "Subject",
       "body": "Message",
@@ -49,6 +49,13 @@
         "ciudad_lead": "Lead city",
         "mi_negocio": "Your business",
         "mi_web": "Your website"
+      },
+      "preview": {
+        "title": "Preview",
+        "sample": "Sample data. This is how the recipient would see it.",
+        "empty": "Write the message to see it here.",
+        "to": "To: {name}",
+        "noSubject": "(no subject)"
       },
       "unknownVariables": "Variables we do not recognize: {names}. They would be sent as written.",
       "chars": "{count} / {max}",

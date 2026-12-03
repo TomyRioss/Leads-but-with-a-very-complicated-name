@@ -90,6 +90,29 @@ export function unknownVariables(text: string): string[] {
   return [...new Set(found.filter((name) => !(TEMPLATE_VARIABLES as readonly string[]).includes(name)))];
 }
 
+/** Datos de ejemplo para la vista previa de una plantilla: {mi_negocio} y {mi_web} usan el negocio activo si lo hay. */
+export const TEMPLATE_SAMPLE = { nombre_lead: "Café Armenia", rubro_lead: "cafetería", ciudad_lead: "Palermo", mi_negocio: "Tu negocio", mi_web: "https://tunegocio.com" } as const;
+
+export function templatePreview(text: string, business: { name: string; domain: string }): string {
+  const domain = business.domain.trim().replace(/^https?:\/\//i, "");
+  return applyTemplate(text, { ...TEMPLATE_SAMPLE, mi_negocio: business.name.trim() || TEMPLATE_SAMPLE.mi_negocio, mi_web: domain ? `https://${domain}` : TEMPLATE_SAMPLE.mi_web });
+}
+
+export type TemplateSegment = { text: string; variable: "known" | "unknown" | null };
+
+/** Parte un texto en tramos de texto plano y de variables {x} (conocidas o desconocidas); la concatenación de los `text` es el texto original. */
+export function splitTemplateVariables(text: string): TemplateSegment[] {
+  const segments: TemplateSegment[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/\{([A-Za-z_]+)\}/g)) {
+    if (match.index > last) segments.push({ text: text.slice(last, match.index), variable: null });
+    segments.push({ text: match[0], variable: (TEMPLATE_VARIABLES as readonly string[]).includes(match[1]) ? "known" : "unknown" });
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) segments.push({ text: text.slice(last), variable: null });
+  return segments;
+}
+
 const clean = (value: string, max: number) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, " ").replace(/</g, "&lt;").replace(/>/g, "&gt;").slice(0, max);
 
 /**

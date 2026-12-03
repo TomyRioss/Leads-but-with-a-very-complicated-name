@@ -1,27 +1,20 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { FilePlus2, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
 import { isForActiveBusiness, readBusinessCache, subscribeBusinesses, useActiveBusinessId } from "@/app/active-business";
 import { CARD, EmptyState, ErrorBanner, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
-import { TEMPLATE_CHANNELS, TEMPLATE_VARIABLES, type ProposalTemplate, type TemplateChannel } from "@/lib/proposal-templates";
+import { TEMPLATE_CHANNELS, type ProposalTemplate, type TemplateChannel } from "@/lib/proposal-templates";
 import { ChannelIcon, DeleteTemplateDialog, TemplateDialog } from "./template-dialog";
+import { VariableText } from "./variable-highlight";
 import { useTemplateError } from "./use-template-error";
 
 type Filter = "all" | TemplateChannel;
 type DialogState = { kind: "create" } | { kind: "edit"; template: ProposalTemplate } | { kind: "delete"; template: ProposalTemplate } | null;
 
 const ICON_BUTTON = `inline-grid size-10 place-items-center rounded-lg text-(color:--ash-700) hover:bg-(--ash-100) hover:text-(color:--ink) ${FOCUS}`;
-const VARIABLE_TOKEN = new RegExp(`(\\{(?:${TEMPLATE_VARIABLES.join("|")})\\})`, "g");
-
-/** Texto con las variables conocidas resaltadas, para ver de un vistazo qué completa Leadtita. */
-function WithVariables({ text }: { text: string }) {
-  return text.split(VARIABLE_TOKEN).map((part, index) => (index % 2 === 1
-    ? <span key={index} className="rounded bg-(--ash-150) px-1 font-mono text-[0.85em] text-(color:--ash-800)">{part}</span>
-    : <Fragment key={index}>{part}</Fragment>));
-}
 
 function TemplateCard({ template, onEdit, onDelete }: { template: ProposalTemplate; onEdit: () => void; onDelete: () => void }) {
   const t = useTranslations("Templates");
@@ -40,9 +33,9 @@ function TemplateCard({ template, onEdit, onDelete }: { template: ProposalTempla
         </div>
         <h2 id={titleId} className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{template.name}</h2>
         {template.channel === "gmail" ? (
-          <p className="text-sm [overflow-wrap:anywhere]"><span className="font-semibold text-(color:--ash-700)">{t("subjectLabel")}: </span><WithVariables text={template.subject} /></p>
+          <p className="text-sm [overflow-wrap:anywhere]"><span className="font-semibold text-(color:--ash-700)">{t("subjectLabel")}: </span><VariableText text={template.subject} /></p>
         ) : null}
-        <p className="line-clamp-6 text-sm leading-relaxed whitespace-pre-line text-(color:--ash-800) [overflow-wrap:anywhere]"><WithVariables text={template.body} /></p>
+        <p className="line-clamp-6 text-sm leading-relaxed whitespace-pre-line text-(color:--ash-800) [overflow-wrap:anywhere]"><VariableText text={template.body} /></p>
         {template.updated ? (
           <p className="mt-auto pt-1 text-xs text-(color:--muted)">{t("updated", { date: format.dateTime(new Date(template.updated), { dateStyle: "medium" }) })}</p>
         ) : null}
@@ -57,7 +50,9 @@ export function TemplatesView() {
   const errorMessage = useTemplateError();
   const businessId = useActiveBusinessId();
   const businesses = useSyncExternalStore(subscribeBusinesses, readBusinessCache, () => null);
-  const businessName = businesses?.businesses.find((item) => item.id === (businessId || businesses.activeId))?.name ?? "";
+  const activeBusiness = businesses?.businesses.find((item) => item.id === (businessId || businesses.activeId));
+  const businessName = activeBusiness?.name ?? "";
+  const businessDomain = activeBusiness?.domain ?? "";
   const [templates, setTemplates] = useState<ProposalTemplate[] | null>(null);
   const [hasBusiness, setHasBusiness] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
@@ -173,8 +168,8 @@ export function TemplatesView() {
         </>
       ) : null}
 
-      {dialog?.kind === "create" ? <TemplateDialog template={null} initialChannel={filter === "all" ? "gmail" : filter} businessName={businessName} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
-      {dialog?.kind === "edit" ? <TemplateDialog key={dialog.template.id} template={dialog.template} initialChannel={dialog.template.channel} businessName={businessName} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
+      {dialog?.kind === "create" ? <TemplateDialog template={null} initialChannel={filter === "all" ? "gmail" : filter} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
+      {dialog?.kind === "edit" ? <TemplateDialog key={dialog.template.id} template={dialog.template} initialChannel={dialog.template.channel} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "delete" ? <DeleteTemplateDialog key={dialog.template.id} template={dialog.template} onClose={() => setDialog(null)} onDeleted={remove} /> : null}
     </div>
   );

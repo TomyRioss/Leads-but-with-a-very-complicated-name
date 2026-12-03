@@ -8,6 +8,8 @@ import { TEMPLATE_CHANNELS, TEMPLATE_LIMITS, TEMPLATE_VARIABLES, templateBodyLim
 import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { DIALOG, DIALOG_ERROR, useModalDialog } from "@/app/[locale]/negocios/business-edit-dialog";
 import { useTemplateError } from "./use-template-error";
+import { TemplatePreview } from "./template-preview";
+import { VariableInput, VariableTextarea } from "./variable-highlight";
 
 const FIELD = `w-full rounded-lg border border-(color:--line) bg-(--paper) px-3 py-2.5 text-sm text-(color:--ink) disabled:opacity-60 ${FOCUS}`;
 const FIELD_LABEL = "text-xs font-semibold text-(color:--ash-800)";
@@ -23,10 +25,11 @@ type Form = { name: string; subject: string; body: string };
 type Mode = "manual" | "ai";
 
 /** Crear (con `template` ausente) o editar una plantilla. Crear permite escribirla a mano o pedirle el borrador a Leadtita. */
-export function TemplateDialog({ template, initialChannel, businessName, onClose, onSaved }: {
+export function TemplateDialog({ template, initialChannel, businessName, businessDomain = "", onClose, onSaved }: {
   template: ProposalTemplate | null;
   initialChannel: TemplateChannel;
   businessName: string;
+  businessDomain?: string;
   onClose: () => void;
   onSaved: (template: ProposalTemplate) => void;
 }) {
@@ -102,8 +105,9 @@ export function TemplateDialog({ template, initialChannel, businessName, onClose
   const titleId = `${id}-title`;
   const showForm = editing || mode === "manual";
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} className={DIALOG} onCancel={(event) => { if (busy) event.preventDefault(); }}>
-      <form onSubmit={submit} className="grid grid-cols-1 gap-4 p-5 sm:p-6">
+    <dialog ref={dialogRef} aria-labelledby={titleId} className={`${DIALOG} ${showForm ? "lg:w-[min(1040px,calc(100vw-32px))]!" : ""}`} onCancel={(event) => { if (busy) event.preventDefault(); }}>
+      <form onSubmit={submit} className={`grid grid-cols-1 gap-x-6 gap-y-4 p-5 sm:p-6 ${showForm ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]" : ""}`}>
+<div className="grid min-w-0 grid-cols-1 gap-4 lg:col-start-1">
         <h2 id={titleId} className="text-xl font-semibold tracking-tight">{editing ? t("editTitle") : t("createTitle")}<span className="text-(color:--lime-dark)" aria-hidden="true">.</span></h2>
 
         {editing ? null : (
@@ -153,14 +157,14 @@ export function TemplateDialog({ template, initialChannel, businessName, onClose
             {gmail ? (
               <label htmlFor={`${id}-subject`} className="grid gap-1.5">
                 <span className={FIELD_LABEL}>{t("subject")}</span>
-                <input id={`${id}-subject`} ref={subjectRef} value={form.subject} onFocus={() => { lastField.current = "subject"; }}
+                <VariableInput id={`${id}-subject`} inputRef={subjectRef} value={form.subject} onFocus={() => { lastField.current = "subject"; }}
                   onChange={(event) => setForm((current) => ({ ...current, subject: event.target.value }))} disabled={Boolean(busy)}
                   className={FIELD} maxLength={TEMPLATE_LIMITS.subject} required autoComplete="off" />
               </label>
             ) : null}
             <div className="grid gap-1.5">
               <label htmlFor={`${id}-body`} className={FIELD_LABEL}>{t("body")}</label>
-              <textarea id={`${id}-body`} ref={bodyRef} value={form.body} onFocus={() => { lastField.current = "body"; }}
+              <VariableTextarea id={`${id}-body`} textareaRef={bodyRef} value={form.body} onFocus={() => { lastField.current = "body"; }}
                 onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))} disabled={Boolean(busy)}
                 className={`${FIELD} resize-y`} rows={gmail ? 7 : 5} maxLength={bodyMax} required aria-describedby={`${id}-count`} />
               <p id={`${id}-count`} className="text-right text-xs text-(color:--muted) tabular-nums">{t("chars", { count: form.body.length, max: bodyMax })}</p>
@@ -181,6 +185,9 @@ export function TemplateDialog({ template, initialChannel, businessName, onClose
           </>
         )}
 
+</div>
+        {showForm ? <TemplatePreview channel={channel} subject={form.subject} body={form.body} businessName={businessName} businessDomain={businessDomain} className="lg:sticky lg:top-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start" /> : null}
+        <div className="grid gap-4 lg:col-start-1">
         {error ? <p role="alert" className={DIALOG_ERROR}>{error}</p> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={SECONDARY_BUTTON} disabled={Boolean(busy)} onClick={() => dialogRef.current?.close()}>{t("cancel")}</button>
@@ -189,6 +196,7 @@ export function TemplateDialog({ template, initialChannel, businessName, onClose
               {busy === "save" ? <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}{t("save")}
             </button>
           ) : null}
+        </div>
         </div>
       </form>
     </dialog>

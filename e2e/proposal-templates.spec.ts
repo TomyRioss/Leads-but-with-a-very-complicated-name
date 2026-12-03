@@ -127,7 +127,7 @@ test("PLANTILLAS PROPUESTAS > Crear (a mano): guarda una plantilla de WhatsApp",
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await dialog.getByRole("button", { name: "WhatsApp" }).click();
-  await dialog.getByLabel("Nombre").fill("Oferta rápida");
+  await dialog.getByLabel("Nombre de la plantilla").fill("Oferta rápida");
   await dialog.getByLabel("Mensaje").fill("Hola ");
   await dialog.getByRole("button", { name: "{nombre_lead}" }).click();
   await expect(dialog.getByLabel("Mensaje")).toHaveValue("Hola {nombre_lead}");
@@ -142,7 +142,7 @@ test("PLANTILLAS PROPUESTAS > Crear: Gmail pide asunto", async ({ page }) => {
   await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
-  await dialog.getByLabel("Nombre").fill("Sin asunto");
+  await dialog.getByLabel("Nombre de la plantilla").fill("Sin asunto");
   await dialog.getByLabel("Mensaje").fill("Texto");
   await dialog.getByLabel("Asunto").fill("   ");
   await dialog.getByRole("button", { name: "Guardar" }).click();
@@ -158,9 +158,9 @@ test("PLANTILLAS PROPUESTAS > Crear con Leadtita: genera un borrador editable y 
   await dialog.getByLabel("¿Qué querés lograr?").fill("invitar a una demo");
   await dialog.getByRole("button", { name: "Generar con Leadtita" }).click();
   await expect(dialog.getByText("Borrador de Leadtita. Revisalo y guardalo.")).toBeVisible();
-  await expect(dialog.getByLabel("Nombre")).toHaveValue("Demo de 15 minutos");
+  await expect(dialog.getByLabel("Nombre de la plantilla")).toHaveValue("Demo de 15 minutos");
   await expect(dialog.getByLabel("Asunto")).toHaveValue("Una demo para {nombre_lead}");
-  await dialog.getByLabel("Nombre").fill("Demo corta");
+  await dialog.getByLabel("Nombre de la plantilla").fill("Demo corta");
   await dialog.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("heading", { name: "Demo corta" })).toBeVisible();
   expect(calls.find((call) => call.path === "/api/proposal-templates/generate")?.body).toEqual({ channel: "gmail", instruction: "invitar a una demo" });
@@ -183,7 +183,7 @@ test("PLANTILLAS PROPUESTAS > Editar: actualiza la plantilla", async ({ page }) 
   await page.getByRole("button", { name: "Editar Seguimiento corto" }).click();
   const dialog = page.getByRole("dialog", { name: "Editar plantilla" });
   await expect(dialog.getByLabel("Asunto")).toHaveCount(0);
-  await dialog.getByLabel("Nombre").fill("Seguimiento largo");
+  await dialog.getByLabel("Nombre de la plantilla").fill("Seguimiento largo");
   await dialog.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("heading", { name: "Seguimiento largo" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Seguimiento corto" })).toHaveCount(0);
@@ -229,4 +229,71 @@ test("PLANTILLAS PROPUESTAS: en móvil no desborda horizontalmente", async ({ pa
   await page.goto("/campanas?tab=plantillas");
   await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test("PLANTILLAS PROPUESTAS > Crear: las variables se resaltan en verde en Mensaje y Asunto sin alterar el texto", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Crear" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await dialog.getByLabel("Asunto").fill("Para {nombre_lead} {inventada}");
+  await dialog.getByLabel("Mensaje").fill("Hola {nombre_lead}, soy de {mi_negocio}.\n{ciudad_lead}");
+  const marks = dialog.locator("[data-variable-mirror] mark");
+  await expect(marks).toHaveText(["{nombre_lead}", "{inventada}", "{nombre_lead}", "{mi_negocio}", "{ciudad_lead}"]);
+  await expect(dialog.getByLabel("Mensaje")).toHaveValue("Hola {nombre_lead}, soy de {mi_negocio}.\n{ciudad_lead}");
+  await expect(dialog.getByLabel("Asunto")).toHaveValue("Para {nombre_lead} {inventada}");
+  // La variable conocida es lima (no gris); el espejo no recibe foco ni eventos.
+  const known = marks.nth(2);
+  expect(await known.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  // Insertar con el chip actualiza el espejo.
+  await dialog.getByLabel("Mensaje").fill("Hola ");
+  await dialog.getByRole("button", { name: "{rubro_lead}" }).click();
+  await expect(dialog.locator("[data-variable-mirror] mark", { hasText: "{rubro_lead}" })).toHaveCount(1);
+  // Espejo y campo miden lo mismo (mismo wrap y scroll).
+  const sizes = await dialog.getByLabel("Mensaje").evaluate((el) => {
+    const mirror = el.previousElementSibling as HTMLElement;
+    return [el.clientWidth, mirror.clientWidth, el.getBoundingClientRect().height, mirror.getBoundingClientRect().height];
+  });
+  expect(sizes[0]).toBe(sizes[1]);
+  expect(sizes[2]).toBe(sizes[3]);
+});
+
+test("PLANTILLAS PROPUESTAS > Crear: la vista previa muestra Gmail con datos de ejemplo mientras se escribe", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Crear" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  const preview = dialog.getByTestId("template-preview");
+  await expect(preview.getByTestId("preview-subject")).toHaveText("(sin asunto)");
+  await dialog.getByLabel("Asunto").fill("Una demo para {nombre_lead}");
+  await dialog.getByLabel("Mensaje").fill("Hola {nombre_lead} ({rubro_lead}, {ciudad_lead}), somos {mi_negocio}: {mi_web}");
+  await expect(preview.getByTestId("preview-subject")).toHaveText("Una demo para Café Armenia");
+  await expect(preview.getByTestId("preview-body")).toHaveText("Hola Café Armenia (cafetería, Palermo), somos Loruppa: https://loruppa.com");
+  await expect(preview.getByText("Datos de ejemplo")).toBeVisible();
+  await expect(dialog.getByLabel("Mensaje")).toHaveValue("Hola {nombre_lead} ({rubro_lead}, {ciudad_lead}), somos {mi_negocio}: {mi_web}");
+});
+
+test("PLANTILLAS PROPUESTAS > Crear: la vista previa de WhatsApp es una burbuja con formato", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Crear" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await dialog.getByRole("button", { name: "WhatsApp" }).click();
+  await dialog.getByLabel("Mensaje").fill("Hola *{nombre_lead}*, _¿viste el catálogo?_");
+  const body = dialog.getByTestId("template-preview").getByTestId("preview-body");
+  await expect(body).toHaveText("Hola Café Armenia, ¿viste el catálogo?");
+  await expect(body.locator("strong")).toHaveText("Café Armenia");
+  await expect(body.locator("em")).toHaveText("¿viste el catálogo?");
+  await expect(dialog.getByTestId("template-preview").getByTestId("preview-subject")).toHaveCount(0);
+});
+
+test("PLANTILLAS PROPUESTAS > Crear: el diálogo con vista previa no desborda en móvil", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Crear" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await dialog.getByLabel("Mensaje").fill("Hola {nombre_lead}");
+  await expect(dialog.getByTestId("template-preview")).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });
