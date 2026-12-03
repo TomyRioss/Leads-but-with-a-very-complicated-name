@@ -105,7 +105,7 @@ test("REPORTE SEMANAL: sin reporte previo mantiene el estado vacío con cuenta r
   const empty = page.getByTestId("ls-weekly-empty");
   await expect(empty).toContainText("Tu primer reporte llega el lunes");
   await expect(page.getByTestId("ls-weekly-countdown")).toContainText("Próximo reporte en 3 d 5 h");
-  await expect(page.getByTestId("ls-weekly-countdown").getByTestId("ls-weekly-prediction")).toHaveText("Sin actividad esta semana: no entrás en el ranking.");
+  await expect(page.getByTestId("ls-weekly-countdown").getByTestId("ls-weekly-prediction")).toHaveText("Sin actividad esta semana: no entrás en el ranking de ventas de Leadta.");
   await expect(page.getByTestId("ls-weekly-community")).toHaveCount(0);
 });
 

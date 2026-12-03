@@ -171,7 +171,7 @@
       "sameRank": "You and {count, plural, one {# other person} other {# other people}} got {rank}.",
       "onlyYou": "You are the only person who got {rank} that week.",
       "predictLine": "Prediction: {rank}",
-      "predictNone": "No activity this week: you are not ranked.",
+      "predictNone": "No activity this week: you are not in the Leadta sales ranking.",
       "ranks": {
         "terrible": "Terrible",
         "bad": "Poor",
