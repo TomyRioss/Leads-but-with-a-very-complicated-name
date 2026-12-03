@@ -2,26 +2,26 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { CalendarClock, CircleAlert, MessageSquareText, RefreshCw, Send, TrendingUp, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
-import type { LeadContact, LeadMatch, LeadSuiteMetrics } from "@/lib/lead-suite";
+import { useActiveBusinessId } from "@/app/active-business";
+import { invalidateLeadSuite, prefetch, useSwr } from "@/lib/client/use-swr";
+import type { LeadContact, LeadMatch } from "@/lib/lead-suite";
 import { CardPager, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
 import { AutoUpdateToggle } from "./auto-update-toggle";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
 import { ReplyThreadDialog } from "./reply-thread";
+import { dashboardQuery, insightsQuery, reportQuery } from "./lead-suite-queries";
 import { LeadSuiteWeeklyTab } from "./weekly-report-tab";
 
-type DashboardData = { metrics: LeadSuiteMetrics; recentContacts: LeadContact[] };
-type LoadState = { status: "loading" } | { status: "error"; message: string; unauthorized: boolean } | { status: "ready"; data: DashboardData };
-
 const rangeOptions = [7, 30, 90] as const;
-const dayMs = 86_400_000;
+// Tras la primera carga, las pestañas vecinas se precargan en segundo plano (Reporte semanal y Resumen).
+const PREFETCH_DELAY_MS = 400;
 
 // Pestañas: la activa vive en `?tab=` para refrescar o compartir sin perder la vista.
 // "metrics" se muestra como "Resumen" y va primero; "summary" se muestra como "Contactados".
@@ -97,10 +97,11 @@ function RecentRepliesCard({ replies, onEdit, onDeleted, onOpen }: { replies: Le
 export function LeadSuiteDashboard() {
   const t = useTranslations("leadSuite");
   const format = useFormatter();
+  const locale = useLocale();
   const [days, setDays] = useState<(typeof rangeOptions)[number]>(30);
-  const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
-  const load = useCallback(() => setReloadKey((key) => key + 1), []);
+  // Refrescar o cualquier mutación: todo lo cacheado queda viejo y lo que está a la vista se vuelve a pedir ya.
+  const load = useCallback(() => { invalidateLeadSuite(); setReloadKey((key) => key + 1); }, []);
   const tab = useSyncExternalStore(subscribeTab, readTab, serverTab);
   const [editingContact, setEditingContact] = useState<ContactFormTarget>(null);
   const [lastSaved, setLastSaved] = useState<LeadContact | null>(null);
@@ -110,7 +111,6 @@ export function LeadSuiteDashboard() {
   const [shownBusiness, setShownBusiness] = useState(businessId);
   if (shownBusiness !== businessId) {
     setShownBusiness(businessId);
-    setState({ status: "loading" });
     setEditingContact(null);
     setLastSaved(null);
     setOpenReply(null);
@@ -122,24 +122,19 @@ export function LeadSuiteDashboard() {
     tabRefs.current[tab]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab]);
 
-  // Una sola carga de dashboard compartida por todas las pestañas. Al refrescar se mantienen los datos visibles; respuestas viejas se descartan.
+  // Una sola carga de dashboard compartida por todas las pestañas, cacheada por negocio y rango (lib/client/use-swr.ts):
+  // al volver a un rango o pestaña se ve al instante y se revalida en segundo plano; nunca se muestra otro negocio.
+  const dashboard = useSwr(dashboardQuery(days, t("error")), { reloadKey });
+  const data = dashboard.data ?? null;
+  const hasData = data !== null;
   useEffect(() => {
-    let cancelled = false;
-    const to = new Date();
-    const from = new Date(to.getTime() - days * dayMs);
-    (async () => {
-      try {
-        const response = await fetch(`/api/lead-suite/dashboard?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`, { cache: "no-store" });
-        const body = await response.json().catch(() => null) as (DashboardData & { error?: string; businessId?: string }) | null;
-        if (cancelled || !isForActiveBusiness(businessId, body?.businessId)) return;
-        if (!response.ok || !body?.metrics) setState({ status: "error", message: body?.error || t("error"), unauthorized: response.status === 401 });
-        else setState({ status: "ready", data: body });
-      } catch {
-        if (!cancelled) setState({ status: "error", message: t("error"), unauthorized: false });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [days, reloadKey, businessId, t]);
+    if (!hasData) return;
+    const timer = window.setTimeout(() => {
+      prefetch(reportQuery(t("error")), businessId);
+      prefetch(insightsQuery(days, locale, t("error")), businessId);
+    }, PREFETCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [hasData, businessId, days, locale, t]);
 
   const formatDateTime = (value: string) => format.dateTime(new Date(value), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -158,20 +153,20 @@ export function LeadSuiteDashboard() {
     tabRefs.current[next]?.focus();
   }
 
-  const data = state.status === "ready" ? state.data : null;
   const hasActivity = Boolean(data && (data.metrics.totalContactedLeads > 0 || data.recentContacts.length > 0));
 
   // Carga, error y vacío compartidos por las pestañas que dependen del dashboard.
   let dataState: ReactNode = null;
-  if (state.status === "loading") {
+  if (dashboard.loading) {
     dataState = <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{t("loading")}</p>;
-  } else if (state.status === "error") {
+  } else if (dashboard.error) {
+    const unauthorized = dashboard.error.status === 401;
     dataState = (
       <div role="alert" className="ls-state ls-state-error">
         <CircleAlert size={18} aria-hidden />
-        <span>{state.unauthorized ? t("signIn") : state.message}</span>
-        {!state.unauthorized && <button type="button" className="auth-secondary-button ls-button" onClick={load}>{t("retry")}</button>}
-        {!state.unauthorized && <ErrorReportButton message={state.message} action="load_lead_suite_dashboard" />}
+        <span>{unauthorized ? t("signIn") : dashboard.error.message}</span>
+        {!unauthorized && <button type="button" className="auth-secondary-button ls-button" onClick={load}>{t("retry")}</button>}
+        {!unauthorized && <ErrorReportButton message={dashboard.error.message} action="load_lead_suite_dashboard" />}
       </div>
     );
   } else if (!hasActivity) {

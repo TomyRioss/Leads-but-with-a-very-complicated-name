@@ -5,11 +5,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { CalendarClock, CircleAlert, Sparkles, Trophy } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { useSwr } from "@/lib/client/use-swr";
 import { countdownParts, WEEKLY_RANKS } from "@/lib/lead-suite-weekly-rank";
 import type { WeeklyView } from "@/lib/server/lead-suite-weekly-view";
-
-type State = { status: "loading" } | { status: "error"; message: string; unauthorized: boolean } | { status: "ready"; data: WeeklyView };
+import { reportQuery } from "./lead-suite-queries";
 
 const TICK_MS = 30_000;
 const cardClass = "ls-card flex min-w-0 flex-col";
@@ -125,59 +124,37 @@ function LastReport({ report, weekLabel }: { report: NonNullable<WeeklyView["rep
 export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active: boolean; reloadKey: number; onGoToLeads: () => void }) {
   const t = useTranslations("leadSuite");
   const format = useFormatter();
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [retryKey, setRetryKey] = useState(0);
-  // 0 hasta que llega el reporte: Date.now() en el render rompe el prerender (cacheComponents). Countdown solo se monta en "ready", tras setNow(Date.now()).
+  // Cacheado por negocio (lib/client/use-swr.ts): al reabrir la pestaña se ve al instante y se revalida; otro negocio nunca se muestra.
+  const result = useSwr(reportQuery(t("error")), { enabled: active, reloadKey });
+  const data = result.data;
+  // 0 hasta el primer tick: Date.now() en el render rompe el prerender (cacheComponents). La cuenta regresiva se muestra recién con `now` real.
   const [now, setNow] = useState(0);
-  // El reporte es del negocio activo: al cambiar de negocio se descarta el anterior y se vuelve a cargar.
-  const businessId = useActiveBusinessId();
-  const [shownBusiness, setShownBusiness] = useState(businessId);
-  if (shownBusiness !== businessId) {
-    setShownBusiness(businessId);
-    setState({ status: "loading" });
-  }
-
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await fetch("/api/lead-suite/report", { cache: "no-store" });
-        const body = await response.json().catch(() => null) as (WeeklyView & { error?: string; businessId?: string }) | null;
-        if (cancelled || !isForActiveBusiness(businessId, body?.businessId)) return;
-        if (!response.ok || !body?.prediction) setState({ status: "error", message: body?.error || t("error"), unauthorized: response.status === 401 });
-        else {
-          setNow(Date.now());
-          setState({ status: "ready", data: body });
-        }
-      } catch {
-        if (!cancelled) setState({ status: "error", message: t("error"), unauthorized: false });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [active, reloadKey, retryKey, businessId, t]);
 
   // Cuenta regresiva en el cliente: solo se re-renderiza, no vuelve a pedir datos.
-  const ready = state.status === "ready";
+  const ready = Boolean(data);
   useEffect(() => {
     if (!active || !ready) return;
-    const id = window.setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => window.clearInterval(id);
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, TICK_MS);
+    return () => { window.clearTimeout(first); window.clearInterval(id); };
   }, [active, ready]);
 
-  if (state.status === "loading") return <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{t("loading")}</p>;
-  if (state.status === "error") {
+  if (!data) {
+    if (!result.error) return <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{t("loading")}</p>;
+    const unauthorized = result.error.status === 401;
     return (
       <div role="alert" className="ls-state ls-state-error">
         <CircleAlert size={18} aria-hidden />
-        <span>{state.unauthorized ? t("signIn") : state.message}</span>
-        {!state.unauthorized && <button type="button" className="auth-secondary-button ls-button" onClick={() => setRetryKey((key) => key + 1)}>{t("retry")}</button>}
-        {!state.unauthorized && <ErrorReportButton message={state.message} action="load_lead_suite_weekly_report" />}
+        <span>{unauthorized ? t("signIn") : result.error.message}</span>
+        {!unauthorized && <button type="button" className="auth-secondary-button ls-button" onClick={() => result.refresh()}>{t("retry")}</button>}
+        {!unauthorized && <ErrorReportButton message={result.error.message} action="load_lead_suite_weekly_report" />}
       </div>
     );
   }
+  if (now === 0) return <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{t("loading")}</p>;
 
-  const { report, distribution, prediction, nextReportAt } = state.data;
+  const { report, distribution, prediction, nextReportAt } = data;
   // La semana empieza el lunes 00:00 UTC: se muestra en UTC para que la fecha no corra un día en husos al oeste.
   const weekLabel = report ? format.dateTime(new Date(`${report.weekStart}T00:00:00.000Z`), { day: "numeric", month: "short", timeZone: "UTC" }) : "";
   return (

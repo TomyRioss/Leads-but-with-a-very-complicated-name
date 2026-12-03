@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { CalendarPlus, Ellipsis, ExternalLink, Handshake, LoaderCircle, Mail, Pencil, Phone, Sparkles, Trash2, UserRoundPen, UserRoundPlus, Video, X } from "lucide-react";
 import { FaInstagram, FaLinkedin, FaWhatsapp } from "react-icons/fa";
 import { CONTACT_STATUSES } from "@/lib/lead-suite";
+import { invalidateLeadSuite } from "@/lib/client/use-swr";
 import type { ContactChannel, ContactStatus, LeadContact, LeadMatch } from "@/lib/lead-suite";
 import "@/app/modal-dialog.css";
 
@@ -174,6 +175,7 @@ export function ContactForm({ target, onClose, onSaved }: Props) {
       });
       const body = await response.json().catch(() => null) as { contact?: LeadContact; lead?: LeadMatch; error?: string } | null;
       if (!response.ok || !body?.contact || !body.lead) throw new Error(body?.error || t("formError"));
+      invalidateLeadSuite(); // lo cacheado de Lead Suite ya quedó viejo: se revalida al mostrarse
       const calendarUrl = wantsMeeting ? meetingLinks(body.contact.notes ?? "").calendar : "";
       if (calendarUrl) {
         // Saved: keep the dialog open with the "Agregar a Google Calendar" link; closing reports the save.
@@ -326,6 +328,7 @@ async function deleteContacts(ids: string[], fallbackError: string): Promise<Del
   });
   const body = await response.json().catch(() => null) as { contact?: LeadContact; lead?: LeadMatch; deleted?: string[]; leads?: LeadMatch[]; error?: string } | null;
   if (!response.ok || !body) throw new Error(body?.error || fallbackError);
+  invalidateLeadSuite();
   if (single) return { deleted: ids, leads: body.lead ? [body.lead] : [] };
   return { deleted: body.deleted ?? ids, leads: body.leads ?? [] };
 }

@@ -5,15 +5,13 @@ import { useTranslations } from "next-intl";
 import { Archive, ArchiveRestore, Building2, ChevronDown, ChevronLeft, ChevronRight, Download, History, Search, UserRoundPlus } from "lucide-react";
 import type { LeadContact, LeadContactStatus, LeadMatch } from "@/lib/lead-suite";
 import { BrandMark } from "@/app/brand-logo";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { useActiveBusinessId } from "@/app/active-business";
+import { invalidateLeadSuite, useSwr } from "@/lib/client/use-swr";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteBatches, useLeadsView, writeLeadsView, type LeadsView } from "./batches-view";
+import { leadsQuery, type LeadsPage } from "./lead-suite-queries";
 
 type Filter = "" | LeadContactStatus;
-// registeredIn: nombre del otro negocio de la cuenta donde el lead ya estaba registrado (se agregó a este sin cobrar).
-type LeadRow = LeadMatch & { registeredIn?: string };
-type LeadsPage = { items: LeadRow[]; page: number; totalPages: number; businessId?: string };
-type State = { status: "loading" } | { status: "error" } | { status: "ready"; data: LeadsPage; archived: boolean };
 type Toast = { id: number; text: string; undo?: { ids: string[]; archived: boolean } };
 
 const filters: Filter[] = ["", "not_contacted", "contacted", "replied", "meeting", "won", "lost"];
@@ -70,7 +68,6 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [state, setState] = useState<State>({ status: "loading" });
   const [editing, setEditing] = useState<ContactFormTarget>(null);
   const [openLead, setOpenLead] = useState<string | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
@@ -92,7 +89,6 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
     setQuery("");
     setSearch("");
     setPage(1);
-    setState({ status: "loading" });
     setEditing(null);
     setOpenLead(null);
     setLastSaved(null);
@@ -106,26 +102,9 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
     return () => clearTimeout(timer);
   }, [query]);
 
-  useEffect(() => {
-    // En Lotes no se pide la lista; al volver a Todos o Archivados se recarga.
-    if (!isList) return;
-    const controller = new AbortController();
-    const params = new URLSearchParams({ page: String(page) });
-    if (filter) params.set("status", filter);
-    if (search) params.set("q", search);
-    if (archivedView) params.set("archived", "1");
-    (async () => {
-      try {
-        const response = await fetch(`/api/lead-suite/leads?${params}`, { cache: "no-store", signal: controller.signal });
-        const body = await response.json().catch(() => null) as LeadsPage | null;
-        if (controller.signal.aborted || !isForActiveBusiness(businessId, body?.businessId)) return;
-        setState(response.ok && body?.items ? { status: "ready", data: body, archived: archivedView } : { status: "error" });
-      } catch {
-        if (!controller.signal.aborted) setState({ status: "error" });
-      }
-    })();
-    return () => controller.abort();
-  }, [isList, archivedView, filter, search, page, refreshKey, reload, businessId]);
+  // Cacheado por negocio + vista + filtro + búsqueda + página (lib/client/use-swr.ts): volver a una página ya vista es instantáneo y se revalida.
+  // En Lotes no se pide la lista; al volver a Todos o Archivados se muestra lo cacheado y se recarga.
+  const list = useSwr(leadsQuery({ status: filter, search, archived: archivedView, page }), { enabled: isList, reloadKey: refreshKey + reload });
 
   useEffect(() => {
     if (!toast) return;
@@ -133,8 +112,8 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Mientras llega la lista de la otra vista (Todos <-> Archivados) no se muestra la anterior: tendria las acciones equivocadas.
-  const data = state.status === "ready" && state.archived === archivedView ? state.data : null;
+  // La clave incluye la vista (Todos / Archivados): nunca se muestra la lista de la otra, tendría las acciones equivocadas.
+  const data: LeadsPage | null = list.data ?? null;
   const selectedCount = data ? data.items.filter((lead) => selected.has(lead.id)).length : 0;
   const allSelected = Boolean(data?.items.length) && selectedCount === data?.items.length;
   useEffect(() => {
@@ -153,9 +132,7 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
 
   // Actualiza la fila al instante; el refresco del dashboard la reordena o filtra después.
   function updateRow(lead: LeadMatch) {
-    setState((current) => current.status === "ready"
-      ? { ...current, data: { ...current.data, items: current.data.items.map((item) => (item.id === lead.id ? lead : item)) } }
-      : current);
+    list.mutate((current) => ({ ...current, items: current.items.map((item) => (item.id === lead.id ? lead : item)) }));
   }
 
   function toggleLead(id: string) {
@@ -169,26 +146,27 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   /** Archiva o desarchiva con actualizacion optimista; si el servidor falla o no confirma todos los ids, vuelve a la lista previa. */
   async function setArchived(ids: string[], archived: boolean, undoable = true) {
     if (!ids.length || busy) return;
-    const before = state;
+    const before = data;
     const gone = new Set(ids);
     setBusy(true);
     setSelected(new Set());
     setOpenLead((current) => (current && gone.has(current) ? null : current));
-    setState((current) => current.status === "ready" ? { ...current, data: { ...current.data, items: current.data.items.filter((item) => !gone.has(item.id)) } } : current);
+    list.mutate((current) => ({ ...current, items: current.items.filter((item) => !gone.has(item.id)) }));
     try {
       const response = await fetch("/api/lead-suite/leads/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadIds: ids, archived }) });
       const body = await response.json().catch(() => null) as { ids?: string[] } | null;
       const confirmed = response.ok && Array.isArray(body?.ids) ? body.ids : [];
       const done = ids.filter((id) => confirmed.includes(id));
-      if (done.length < ids.length) setState(before);
+      if (done.length < ids.length && before) list.mutate(() => before);
       setToast(done.length
         ? { id: Date.now(), text: t(archived ? "archivedToast" : "unarchivedToast", { count: done.length }), undo: undoable ? { ids: done, archived: !archived } : undefined }
         : { id: Date.now(), text: t("archiveError") });
     } catch {
-      setState(before);
+      if (before) list.mutate(() => before);
       setToast({ id: Date.now(), text: t("archiveError") });
     } finally {
       setBusy(false);
+      invalidateLeadSuite();
       setReload((key) => key + 1);
     }
   }
@@ -232,8 +210,8 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
       </div>
 
       <p className="ls-sr" role="status">{saved}</p>
-      <div aria-live="polite" aria-busy={state.status === "loading"}>
-        {state.status === "error" ? (
+      <div aria-live="polite" aria-busy={list.loading}>
+        {list.error && !data ? (
           <p role="alert" className="ls-muted">{t("leadsError")}</p>
         ) : !data ? (
           <p role="status" className="ls-muted ls-leads-loading"><BrandMark className="brand-mark-loading ls-loading-mark" />{t("loading")}</p>

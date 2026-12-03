@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useState } from "react";
 import { syncHistoryOwner } from "@/lib/client/leadtita-history";
+import { clearAll, setOwner } from "@/lib/client/swr-cache";
 
 export type SessionUser = { id: string; email: string; credits: number; role?: string; [key: string]: unknown };
 export type SessionResult = { ok: boolean; user: SessionUser | null; error?: string };
@@ -15,7 +16,10 @@ async function fetchSession(): Promise<SessionResult> {
   const payload = await response.json().catch(() => ({}));
   const user: SessionUser | null = payload.user ?? null;
   // Only a definitive answer (signed in, or signed out) moves Leadtita's local history; server errors leave it alone.
-  if (response.ok || response.status === 401) syncHistoryOwner(user ? String(user.id) : null);
+  if (response.ok || response.status === 401) {
+    syncHistoryOwner(user ? String(user.id) : null);
+    setOwner(user ? String(user.id) : null); // caché SWR de Lead Suite: aislada por usuario
+  }
   return { ok: response.ok, user, error: payload.error };
 }
 
@@ -60,6 +64,7 @@ export function useCachedSidebarUser() {
 /** Call on login, logout, or any account change. */
 export function invalidateSession() {
   entry = null;
+  clearAll(); // logout/login/cambio de cuenta: nada cacheado en Lead Suite sobrevive
 }
 
 /** Keep the cached session in step after a server response reports new credits. */

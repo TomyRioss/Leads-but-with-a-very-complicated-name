@@ -1,21 +1,19 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { CalendarClock, CircleAlert, Clock, MessageSquareReply, RefreshCw, Send, Sparkles, Trophy } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { DailyAnalysis, InsightMetrics } from "@/lib/server/lead-suite-insights";
 import { BrandMark } from "@/app/brand-logo";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { fetchJson, useSwr } from "@/lib/client/use-swr";
+import type { InsightMetrics } from "@/lib/server/lead-suite-insights";
 import { BestChange, WeeklyDeltas } from "./kpi-compare";
+import { insightsQuery, insightsUrl, type InsightsData, type RangeDays } from "./lead-suite-queries";
 import "./metrics.css";
 
-type InsightsResponse = { metrics: InsightMetrics; analysis: DailyAnalysis; refreshesLeft: number };
-type Result = { key: string; business: string; data: InsightsResponse; error?: undefined } | { key: string; business: string; data?: undefined; error: string };
 
-const DAY_MS = 86_400_000;
 // Paleta AGENTS.md: lime para la serie principal, ash para las secundarias.
 const SERIES = { main: "var(--lime-dark)", soft: "var(--lime)", second: "var(--ash-700)", third: "var(--ash-400)", grid: "var(--ash-200)", axis: "var(--ash-600)" };
 const PIE_COLORS = ["var(--lime-dark)", "var(--ash-800)", "var(--lime)", "var(--ash-500)", "var(--ash-300)", "var(--ash-600)", "var(--ash-200)"];
@@ -154,58 +152,24 @@ function HeatCard({ heat: heatData }: { heat: HeatData }) {
 }
 
 /** Pestaña Métricas: gráficos, datos clave con variación y análisis diario de Leadtita. Carga solo cuando está visible. */
-export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number; reloadKey: number; active: boolean }) {
+export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: RangeDays; reloadKey: number; active: boolean }) {
   const t = useTranslations("leadSuite.metrics");
   const ts = useTranslations("leadSuite");
   const locale = useLocale();
   const format = useFormatter();
-  const [result, setResult] = useState<Result | null>(null);
-  const [retry, setRetry] = useState(0);
-  const [refresh, setRefresh] = useState(0);
-  const businessId = useActiveBusinessId();
-  const requested = useRef({ key: "", refresh: 0 });
+  // Carga perezosa (solo con la pestaña visible), cacheada por negocio + rango (lib/client/use-swr.ts): al volver se ve al instante y se revalida.
+  // "Actualizar análisis" pide un análisis nuevo (con límite diario en el servidor) y reemplaza lo cacheado.
+  const result = useSwr(insightsQuery(days, locale, ts("error")), { enabled: active, reloadKey });
 
-  // Carga perezosa: solo con la pestaña visible y una vez por rango/recarga. "Actualizar análisis" pide un análisis nuevo (con límite diario en el servidor).
-  useEffect(() => {
-    if (!active) return;
-    const key = `${businessId}:${days}:${reloadKey}:${retry}:${refresh}`;
-    if (requested.current.key === key) return;
-    const forceAnalysis = refresh > requested.current.refresh;
-    requested.current = { key, refresh };
-    const controller = new AbortController();
-    const to = new Date();
-    const params = new URLSearchParams({
-      from: new Date(to.getTime() - days * DAY_MS).toISOString(),
-      to: to.toISOString(),
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      locale,
-    });
-    if (forceAnalysis) params.set("refresh", "1");
-    (async () => {
-      try {
-        const response = await fetch(`/api/lead-suite/insights?${params}`, { cache: "no-store", signal: controller.signal });
-        const body = await response.json().catch(() => null) as (InsightsResponse & { error?: string; businessId?: string }) | null;
-        if (controller.signal.aborted || !isForActiveBusiness(businessId, body?.businessId)) return;
-        setResult(response.ok && body?.metrics ? { key, business: businessId, data: body } : { key, business: businessId, error: body?.error || ts("error") });
-      } catch {
-        if (!controller.signal.aborted) setResult({ key, business: businessId, error: ts("error") });
-      }
-    })();
-    return () => {
-      controller.abort();
-      requested.current = { key: "", refresh: requested.current.refresh };
-    };
-  }, [active, days, reloadKey, retry, refresh, businessId, locale, ts]);
-
-  // Lo del negocio anterior nunca se muestra: hasta que llegue el nuevo, estado de carga.
-  if (!result || result.business !== businessId) {
+  // Lo de otro negocio nunca se muestra (la clave lleva el negocio): hasta que llegue lo del activo, estado de carga.
+  if (result.loading || (!result.data && !result.error)) {
     return <p role="status" className="ls-state"><BrandMark className="brand-mark-loading" />{ts("loadingMetrics")}</p>;
   }
   if (!result.data) {
     return (
       <div role="alert" className="ls-state ls-state-error">
-        <CircleAlert size={18} aria-hidden /><span>{result.error}</span>
-        <button type="button" className="auth-secondary-button ls-button" onClick={() => setRetry((value) => value + 1)}>{ts("retry")}</button>
+        <CircleAlert size={18} aria-hidden /><span>{result.error?.message}</span>
+        <button type="button" className="auth-secondary-button ls-button" onClick={() => result.refresh()}>{ts("retry")}</button>
       </div>
     );
   }
@@ -259,7 +223,7 @@ export function LeadSuiteMetricsTab({ days, reloadKey, active }: { days: number;
           <button
             type="button"
             className="auth-secondary-button ls-button lsm-analysis-refresh"
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={() => result.refresh(() => fetchJson<InsightsData>(insightsUrl(days, locale, true), { validate: (body) => Boolean(body.metrics), fallback: ts("error") }))}
             disabled={refreshesLeft <= 0}
             title={refreshesLeft <= 0 ? t("refreshLimit") : t("refreshesLeft", { count: refreshesLeft })}
           >

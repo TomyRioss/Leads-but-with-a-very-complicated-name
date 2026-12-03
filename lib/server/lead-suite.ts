@@ -431,13 +431,19 @@ export async function listLeadContacts(
   return { items: result.items.map((row) => toContact(row)), page: result.page, totalPages: result.totalPages };
 }
 
+/** Páginas pedidas a la vez dentro de un mismo listado: acota la concurrencia contra PocketBase. */
+const PAGE_CONCURRENCY = 5;
+
 async function fetchAllPages<T>(collection: string, params: Record<string, string>, maxPages = 20): Promise<T[]> {
   // ponytail: capped at maxPages * 500 rows per user; move to SQL aggregation if users outgrow it.
-  const rows: T[] = [];
-  for (let page = 1; page <= maxPages; page++) {
-    const result = await pocketBaseFetch<List<T>>(listPath(collection, { ...params, page: String(page), perPage: "500" }));
-    rows.push(...result.items);
-    if (page >= result.totalPages) break;
+  const pageOf = (page: number) => pocketBaseFetch<List<T>>(listPath(collection, { ...params, page: String(page), perPage: "500" }));
+  // La primera página dice cuántas hay; el resto se pide en paralelo (antes: una por una, un viaje a PocketBase por página).
+  const first = await pageOf(1);
+  const rows: T[] = [...first.items];
+  const last = Math.min(first.totalPages, maxPages);
+  for (let from = 2; from <= last; from += PAGE_CONCURRENCY) {
+    const batch = await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, last - from + 1) }, (_, index) => pageOf(from + index)));
+    for (const result of batch) rows.push(...result.items);
   }
   return rows;
 }

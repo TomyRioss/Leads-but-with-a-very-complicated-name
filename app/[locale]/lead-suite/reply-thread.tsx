@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { CircleAlert, Clock, LoaderCircle, Send, X } from "lucide-react";
 import { Link } from "@/i18n/navigation";
+import { invalidateLeadSuite } from "@/lib/client/use-swr";
 import { buildThread, canReplyVia, suggestedSubject } from "@/lib/lead-thread";
 import type { ThreadEntry } from "@/lib/lead-thread";
 import type { LeadContact } from "@/lib/lead-suite";
@@ -140,6 +141,7 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
         return;
       }
       setSent((current) => [...current, { id: `${Date.now()}`, channel: replyChannel, subject: mail, text: body, atMs: Date.now(), status: result?.status ?? "queued" }]);
+      invalidateLeadSuite();
       setText("");
       setSend({ status: "done", channel: replyChannel });
       window.clearTimeout(refreshTimer.current);
