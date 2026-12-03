@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// Plantillas Propuestas (/plantillas): plantillas Gmail / WhatsApp del negocio activo. Listar, filtrar por canal, crear a mano o con Leadtita, editar y borrar.
+// Plantillas de propuestas (pestaña de /campanas, ?tab=plantillas; /plantillas redirige): plantillas Gmail / WhatsApp del negocio activo. Listar, filtrar por canal, crear a mano o con Leadtita, editar y borrar.
 // Todo /api/* se simula en el navegador: ningún request llega a PocketBase ni a la IA (e2e corre contra producción).
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
@@ -84,22 +84,32 @@ test("PLANTILLAS PROPUESTAS sin sesión vuelve al inicio", async ({ page }) => {
 });
 
 // 2. UI con API simulada.
-test("PLANTILLAS PROPUESTAS: aparece en el sidebar junto a Mis propuestas y lista las plantillas", async ({ page }) => {
+test("PLANTILLAS PROPUESTAS: es una pestaña de Mis campañas (sin ítem en el sidebar) y lista las plantillas", async ({ page }) => {
   await mockApi(page);
-  await page.goto("/plantillas");
-  const nav = page.getByRole("navigation").first();
+  await page.goto("/campanas?tab=plantillas");
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
   await expect(nav.getByRole("link", { name: "Mis propuestas" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Plantillas Propuestas" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Plantillas Propuestas", level: 1 })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Plantillas Propuestas" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Mis campañas" })).toHaveAttribute("aria-current", "page");
+  const tabs = page.getByRole("tablist", { name: "Pestañas de Mis campañas" });
+  await expect(tabs.getByRole("tab", { name: "Plantillas de propuestas" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Mis campañas", level: 1 })).toBeAttached();
   await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Seguimiento corto" })).toBeVisible();
   await expect(page.getByText("Asunto:")).toBeVisible();
   await expect(page.getByText("{nombre_lead}").first()).toBeVisible();
 });
 
-test("PLANTILLAS PROPUESTAS: filtra por canal", async ({ page }) => {
+test("PLANTILLAS PROPUESTAS: /plantillas redirige a /campanas?tab=plantillas", async ({ page }) => {
   await mockApi(page);
   await page.goto("/plantillas");
+  await expect(page).toHaveURL(/\/campanas\?tab=plantillas$/);
+  await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
+});
+
+test("PLANTILLAS PROPUESTAS: filtra por canal", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
   const filter = page.getByRole("group", { name: "Filtrar por canal" });
   await filter.getByRole("button", { name: /WhatsApp/ }).click();
   await expect(page.getByRole("heading", { name: "Seguimiento corto" })).toBeVisible();
@@ -113,7 +123,7 @@ test("PLANTILLAS PROPUESTAS: filtra por canal", async ({ page }) => {
 
 test("PLANTILLAS PROPUESTAS > Crear (a mano): guarda una plantilla de WhatsApp", async ({ page }) => {
   const calls = await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await dialog.getByRole("button", { name: "WhatsApp" }).click();
@@ -129,7 +139,7 @@ test("PLANTILLAS PROPUESTAS > Crear (a mano): guarda una plantilla de WhatsApp",
 
 test("PLANTILLAS PROPUESTAS > Crear: Gmail pide asunto", async ({ page }) => {
   await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await dialog.getByLabel("Nombre").fill("Sin asunto");
@@ -141,7 +151,7 @@ test("PLANTILLAS PROPUESTAS > Crear: Gmail pide asunto", async ({ page }) => {
 
 test("PLANTILLAS PROPUESTAS > Crear con Leadtita: genera un borrador editable y lo guarda", async ({ page }) => {
   const calls = await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await dialog.getByRole("button", { name: "Con Leadtita" }).click();
@@ -159,7 +169,7 @@ test("PLANTILLAS PROPUESTAS > Crear con Leadtita: genera un borrador editable y 
 
 test("PLANTILLAS PROPUESTAS > Crear con Leadtita: muestra el error si la IA falla", async ({ page }) => {
   await mockApi(page, { generateStatus: 502 });
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Crear" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await dialog.getByRole("button", { name: "Con Leadtita" }).click();
@@ -169,7 +179,7 @@ test("PLANTILLAS PROPUESTAS > Crear con Leadtita: muestra el error si la IA fall
 
 test("PLANTILLAS PROPUESTAS > Editar: actualiza la plantilla", async ({ page }) => {
   const calls = await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Editar Seguimiento corto" }).click();
   const dialog = page.getByRole("dialog", { name: "Editar plantilla" });
   await expect(dialog.getByLabel("Asunto")).toHaveCount(0);
@@ -182,7 +192,7 @@ test("PLANTILLAS PROPUESTAS > Editar: actualiza la plantilla", async ({ page }) 
 
 test("PLANTILLAS PROPUESTAS > Eliminar: pide confirmación y borra", async ({ page }) => {
   const calls = await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await page.getByRole("button", { name: "Eliminar Primer contacto" }).click();
   const dialog = page.getByRole("dialog", { name: /Eliminar plantilla/ });
   await dialog.getByRole("button", { name: "Cancelar" }).click();
@@ -195,28 +205,28 @@ test("PLANTILLAS PROPUESTAS > Eliminar: pide confirmación y borra", async ({ pa
 
 test("PLANTILLAS PROPUESTAS: estado vacío invita a crear", async ({ page }) => {
   await mockApi(page, { templates: [] });
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await expect(page.getByRole("heading", { name: "Todavía no tenés plantillas" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Crear" })).toHaveCount(2);
 });
 
 test("PLANTILLAS PROPUESTAS: sin negocio pide crear uno", async ({ page }) => {
   await mockApi(page, { businesses: [] });
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await expect(page.getByRole("heading", { name: "Primero necesitás un negocio" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Crear", exact: true })).toBeDisabled();
 });
 
 test("PLANTILLAS PROPUESTAS: sin migración muestra un aviso legible", async ({ page }) => {
   await mockApi(page, { listStatus: 503, listError: "templates_unavailable" });
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await expect(page.getByRole("heading", { name: "Plantillas no disponibles todavía" })).toBeVisible();
 });
 
 test("PLANTILLAS PROPUESTAS: en móvil no desborda horizontalmente", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await mockApi(page);
-  await page.goto("/plantillas");
+  await page.goto("/campanas?tab=plantillas");
   await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });

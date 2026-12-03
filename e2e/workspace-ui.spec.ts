@@ -115,7 +115,8 @@ test("VER CAMPAÑAS DE UN NEGOCIO: el botón del negocio activo lleva a /campana
   await page.goto("/negocios");
   await page.getByRole("link", { name: "Ver campañas" }).click();
   await expect(page).toHaveURL(/\/campanas$/);
-  await expect(page.getByText("Negocio: Loruppa")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mis campañas", level: 1 })).toBeAttached();
+  await expect(page.getByRole("region", { name: "Resumen de Loruppa" })).toBeVisible();
   expect(calls.some((call) => call.path.includes("business="))).toBe(false);
 });
 

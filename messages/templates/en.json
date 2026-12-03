@@ -1,9 +1,6 @@
 {
   "Templates": {
-    "pageTitle": "Proposal Templates",
-    "title": "Proposal Templates",
     "intro": "Your base messages for Gmail and WhatsApp. Leadtita starts from them when it writes a proposal for your active business.",
-    "filteredBy": "Business: {name}",
     "loading": "Loading templates...",
     "count": "{count, plural, one {# template} other {# templates}}",
     "create": "Create",

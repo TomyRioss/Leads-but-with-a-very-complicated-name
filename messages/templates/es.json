@@ -1,9 +1,6 @@
 {
   "Templates": {
-    "pageTitle": "Plantillas Propuestas",
-    "title": "Plantillas Propuestas",
     "intro": "Tus mensajes base para Gmail y WhatsApp. Leadtita parte de ellos cuando arma una propuesta para tu negocio activo.",
-    "filteredBy": "Negocio: {name}",
     "loading": "Cargando plantillas...",
     "count": "{count, plural, one {# plantilla} other {# plantillas}}",
     "create": "Crear",

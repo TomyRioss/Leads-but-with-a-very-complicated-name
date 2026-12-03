@@ -5,7 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { FilePlus2, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
 import { isForActiveBusiness, readBusinessCache, subscribeBusinesses, useActiveBusinessId } from "@/app/active-business";
-import { CARD, EmptyState, ErrorBanner, FOCUS, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
+import { CARD, EmptyState, ErrorBanner, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { TEMPLATE_CHANNELS, TEMPLATE_VARIABLES, type ProposalTemplate, type TemplateChannel } from "@/lib/proposal-templates";
 import { ChannelIcon, DeleteTemplateDialog, TemplateDialog } from "./template-dialog";
 import { useTemplateError } from "./use-template-error";
@@ -122,11 +122,14 @@ export function TemplatesView() {
   );
 
   return (
-    <section aria-labelledby="templates-title">
-      <PageHeader id="templates-title" title={t("title")} intro={t("intro")} count={ready && hasBusiness ? t("count", { count: counts.all }) : undefined}>
-        {businessName ? <span className="inline-flex max-w-56 items-center rounded-full bg-(--ash-950) px-3 py-1 text-xs font-semibold text-(color:--paper)"><span className="truncate">{t("filteredBy", { name: businessName })}</span></span> : null}
-        {createButton}
-      </PageHeader>
+    <div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <p className="min-w-0 max-w-2xl text-sm text-(color:--muted) sm:text-[15px]">{t("intro")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {ready && hasBusiness ? <span className="rounded-full border border-(color:--line) bg-(--paper) px-3 py-1 text-xs font-semibold text-(color:--ash-700)">{t("count", { count: counts.all })}</span> : null}
+          {createButton}
+        </div>
+      </div>
 
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {!templates && !error && !unavailable ? <LoadingState label={t("loading")} /> : null}
@@ -173,6 +176,6 @@ export function TemplatesView() {
       {dialog?.kind === "create" ? <TemplateDialog template={null} initialChannel={filter === "all" ? "gmail" : filter} businessName={businessName} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "edit" ? <TemplateDialog key={dialog.template.id} template={dialog.template} initialChannel={dialog.template.channel} businessName={businessName} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "delete" ? <DeleteTemplateDialog key={dialog.template.id} template={dialog.template} onClose={() => setDialog(null)} onDeleted={remove} /> : null}
-    </section>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// /campanas (negocio activo): resumen del negocio (competidores + rubros que mejor van) y estado vacío con "Generar campañas".
+// /campanas (negocio activo): sin encabezado de página (h1 solo para lectores), pestañas Campañas / Plantillas de propuestas, resumen del negocio
+// (arriba rubros que mejor van + análisis de Leadta, abajo competidores) y estado vacío con "Generar campañas".
 // Sesión y API simuladas en el navegador: ningún request toca PocketBase ni la IA (e2e corre contra producción).
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
@@ -180,7 +181,7 @@ test("CAMBIAR NEGOCIO ACTIVO: Mis campañas recarga con las campañas del negoci
   await page.goto("/campanas");
   await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Gimnasios/ })).toHaveCount(0);
-  await expect(page.getByText("Negocio: Loruppa")).toBeVisible();
+  await expect(page.getByText(/^Negocio: /)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Quitar filtro" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Quitar filtro" })).toHaveCount(0);
   // Nunca se pide con ?business=: el servidor usa el negocio activo.
@@ -191,7 +192,7 @@ test("CAMBIAR NEGOCIO ACTIVO: Mis campañas recarga con las campañas del negoci
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "PymeRocket" }).click();
   await expect(page.getByRole("button", { name: /Gimnasios/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Cafeterías/ })).toHaveCount(0);
-  await expect(page.getByText("Negocio: PymeRocket")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Resumen de PymeRocket" })).toBeVisible();
   expect(calls.filter((call) => call.method === "PATCH" && call.path === "/api/businesses/active")).toHaveLength(1);
 });
 
@@ -213,15 +214,10 @@ for (const width of [390, 1440]) {
   });
 }
 
-test("ANÁLISIS DEL NEGOCIO: sin análisis guardado ofrece Generar y luego muestra Diferenciales y Puntos fuertes", async ({ page }) => {
+test("ANÁLISIS DEL NEGOCIO: sin análisis guardado se genera solo (sin botón) y se muestra sin clickear", async ({ page }) => {
   const calls = await mockWorkspace(page);
   await page.goto("/campanas");
   const card = page.getByRole("region", { name: "Análisis de Loruppa" });
-  await expect(card.getByText("Todavía no analizamos este negocio.", { exact: false })).toBeVisible();
-  // Sin análisis guardado no se llama a la IA por sí solo: solo el GET.
-  expect(calls.filter((call) => call.path === "/api/businesses/b1/analysis").map((call) => call.method)).toEqual(["GET"]);
-
-  await card.getByRole("button", { name: "Generar análisis" }).click();
   const differentials = card.getByRole("region", { name: "Diferenciales para tu ICP" });
   const strengths = card.getByRole("region", { name: "Tus puntos fuertes" });
   await expect(differentials.getByRole("listitem")).toHaveCount(2);
@@ -230,7 +226,30 @@ test("ANÁLISIS DEL NEGOCIO: sin análisis guardado ofrece Generar y luego muest
   await expect(strengths.getByRole("listitem")).toHaveCount(1);
   await expect(strengths.getByText("Puesta en marcha rápida")).toBeVisible();
   await expect(card.getByRole("button", { name: "Regenerar" })).toBeVisible();
+  // Ya no hay estado vacío ni botón para generar.
+  await expect(card.getByRole("button", { name: "Generar análisis" })).toHaveCount(0);
+  await expect(card.getByText("Todavía no analizamos este negocio.", { exact: false })).toHaveCount(0);
+  // Un GET y UN solo POST (el doble montaje de React no duplica la generación).
+  expect(calls.filter((call) => call.path === "/api/businesses/b1/analysis").map((call) => call.method)).toEqual(["GET", "POST"]);
   expect(calls.find((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis")?.body).toEqual({ regenerate: false });
+});
+
+test("ANÁLISIS DEL NEGOCIO: mientras se genera muestra 'Analizando tu negocio…'", async ({ page }) => {
+  await mockWorkspace(page);
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/businesses/b1/analysis", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await gate;
+    return route.fulfill({ json: { analysis: generatedAnalysis, generated: true } });
+  });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await expect(card.getByRole("status")).toContainText("Analizando tu negocio…");
+  await expect(card.getByRole("button", { name: "Generar análisis" })).toHaveCount(0);
+  release();
+  await expect(card.getByText("Se arma sin programadores")).toBeVisible();
+  await expect(card.getByRole("status")).toHaveCount(0);
 });
 
 test("ANÁLISIS DEL NEGOCIO: con análisis guardado se muestra sin generar y Regenerar pide uno nuevo", async ({ page }) => {
@@ -248,14 +267,17 @@ test("ANÁLISIS DEL NEGOCIO: con análisis guardado se muestra sin generar y Reg
   await expect(card.getByText("Se arma sin programadores")).toBeVisible();
 });
 
-test("ANÁLISIS DEL NEGOCIO: si falla la generación muestra el error y deja reintentar; si falla la carga ofrece Reintentar", async ({ page }) => {
-  await mockWorkspace(page, { analysisGenerate: { status: 502, json: { error: "generate_failed" } } });
+test("ANÁLISIS DEL NEGOCIO: si falla la generación automática muestra el error con Reintentar; si falla la carga ofrece Reintentar", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysisGenerate: { status: 502, json: { error: "generate_failed" } } });
   await page.goto("/campanas");
   const card = page.getByRole("region", { name: "Análisis de Loruppa" });
-  const button = card.getByRole("button", { name: "Generar análisis" });
-  await button.click();
   await expect(card.getByText("No pudimos generar el análisis. Probá de nuevo.")).toBeVisible();
-  await expect(button).toBeEnabled();
+  // No reintenta solo: un único POST hasta que el usuario toque Reintentar.
+  await page.waitForTimeout(300);
+  expect(calls.filter((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis")).toHaveLength(1);
+  await expect(card.getByRole("button", { name: "Generar análisis" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Reintentar" }).click();
+  await expect.poll(() => calls.filter((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis").length).toBe(2);
 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await mockWorkspace(page, { analysisLoad: { status: 503, json: { error: "workspace_unavailable" } } });
@@ -296,4 +318,67 @@ test("ANÁLISIS DEL NEGOCIO: sin scroll horizontal a 390px", async ({ page }) =>
   await page.goto("/campanas");
   await expect(page.getByRole("region", { name: "Análisis de Loruppa" }).getByText("Se arma sin programadores")).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test("MIS CAMPAÑAS sin encabezado de página: sin título visible, subtítulo ni chips; h1 solo para lectores", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto("/campanas");
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeVisible();
+  const h1 = page.getByRole("heading", { level: 1, name: "Mis campañas" });
+  await expect(h1).toHaveCount(1);
+  const box = await h1.boundingBox();
+  expect((box?.width ?? 0) <= 1 && (box?.height ?? 0) <= 1).toBe(true); // sr-only
+  await expect(page.getByText("Los rubros a los que conviene venderle a cada negocio, con sus leads.")).toHaveCount(0);
+  await expect(page.getByText(/^\d+ campañas?$/)).toHaveCount(0);
+  await expect(page.getByText(/^Negocio: /)).toHaveCount(0);
+});
+
+test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: arriba rubros y análisis (columnas lado a lado), abajo competidores a ancho completo", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkspace(page, { analysis: generatedAnalysis });
+  await page.goto("/campanas");
+  const summary = page.getByRole("region", { name: "Resumen de Loruppa" });
+  const segments = await summary.getByRole("heading", { name: "Rubros que mejor van" }).boundingBox();
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  const analysis = await card.boundingBox();
+  const competitors = await summary.getByRole("heading", { name: "Competidores", exact: true }).boundingBox();
+  expect(segments && analysis && competitors).toBeTruthy();
+  // Rubros, luego Análisis, luego Competidores; los tres a ancho completo del resumen.
+  expect(segments!.y).toBeLessThan(analysis!.y);
+  expect(competitors!.y).toBeGreaterThan(analysis!.y + analysis!.height - 1);
+  const summaryBox = (await summary.boundingBox())!;
+  expect(analysis!.width).toBeGreaterThan(summaryBox.width - 2);
+  // Diferenciales | Puntos fuertes en dos columnas.
+  const left = (await card.getByRole("region", { name: "Diferenciales para tu ICP" }).boundingBox())!;
+  const right = (await card.getByRole("region", { name: "Tus puntos fuertes" }).boundingBox())!;
+  expect(Math.abs(left.y - right.y)).toBeLessThan(4);
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+  // La fecha y "Regenerar" viven en el encabezado de la card.
+  const date = (await card.getByText("Generado el", { exact: false }).boundingBox())!;
+  const regenerate = (await card.getByRole("button", { name: "Regenerar" }).boundingBox())!;
+  expect(regenerate.y).toBeLessThan(left.y);
+  expect(Math.abs(date.y - regenerate.y)).toBeLessThan(30);
+  // La grilla de competidores usa el ancho completo: las 2 tarjetas locales en una sola fila.
+  const tops = await summary.getByRole("region", { name: "Locales", exact: true }).getByRole("listitem").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+  expect(tops).toHaveLength(2);
+  expect(new Set(tops).size).toBe(1);
+});
+
+test("MIS CAMPAÑAS: pestañas Campañas / Plantillas de propuestas, estado en ?tab= y enlace directo", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.route(/\/api\/proposal-templates(\/|\?|$)/, (route) => route.fulfill({ json: { businessId: "b1", templates: [] } }));
+  await page.goto("/campanas");
+  const tabs = page.getByRole("tablist", { name: "Pestañas de Mis campañas" });
+  await expect(tabs.getByRole("tab", { name: "Campañas" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeVisible();
+  await tabs.getByRole("tab", { name: "Plantillas de propuestas" }).click();
+  await expect(page).toHaveURL(/\/campanas\?tab=plantillas$/);
+  await expect(page.getByRole("button", { name: "Crear" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeHidden();
+  await page.keyboard.press("ArrowLeft");
+  await expect(tabs.getByRole("tab", { name: "Campañas" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/campanas$/);
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toBeVisible();
+  await page.goto("/campanas?tab=plantillas");
+  await expect(tabs.getByRole("tab", { name: "Plantillas de propuestas" })).toHaveAttribute("aria-selected", "true");
 });

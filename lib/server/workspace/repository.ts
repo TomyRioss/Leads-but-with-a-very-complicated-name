@@ -61,9 +61,13 @@ export async function getBusinessAnalysis(userId: string, id: string): Promise<{
   return { found: true, analysis: toBusinessAnalysis(row.campaign_analysis) };
 }
 
-/** Guarda el análisis en el negocio (solo el campo campaign_analysis). Sin la migración 1796400000, PocketBase ignora el campo: no persiste y no falla. */
-export async function saveBusinessAnalysis(id: string, analysis: BusinessAnalysis): Promise<void> {
-  await pocketBaseFetch(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ campaign_analysis: analysis }) });
+/**
+ * Guarda el análisis en el negocio (solo el campo campaign_analysis). Devuelve false si no persistió: sin la migración 1796400000
+ * PocketBase ignora el campo (no falla) y la respuesta no lo trae.
+ */
+export async function saveBusinessAnalysis(id: string, analysis: BusinessAnalysis): Promise<boolean> {
+  const row = await pocketBaseFetch<BusinessRow>(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ campaign_analysis: analysis }) });
+  return toBusinessAnalysis(row?.campaign_analysis) !== null;
 }
 
 /** La colección businesses tiene la columna `active` (migración 1796300000). Sin ella PocketBase descarta `active` en el PATCH: el borrado lógico no persistiría. */
