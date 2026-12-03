@@ -615,11 +615,13 @@
       "busy": "Leadtita todavía está respondiendo tu mensaje anterior. Espera unos segundos y reintenta.",
       "result_too_large": "La respuesta generada superó el límite que se puede guardar. Divide los leads en grupos más chicos y reintenta.",
       "result_invalid": "La respuesta se generó, pero no se pudo guardar por un formato no compatible. Reintenta; si vuelve a pasar, reporta el error.",
+      "member_cap": "Alcanzaste tu tope mensual de créditos. Pedile más al administrador.",
       "invalid_request": "No se pudo procesar el historial de este chat. Inicia un chat nuevo para continuar."
     },
     "confirmErrors": {
       "generic": "No se pudo completar la acción. Prueba de nuevo.",
       "noCredits": "No tienes créditos suficientes: esta acción necesita {required, plural, one {# crédito} other {# créditos}} y tienes {available}.",
+      "memberCap": "Alcanzaste tu tope mensual de créditos. Pedile más al administrador.",
       "creditBusy": "Ya hay otra búsqueda en curso en tu cuenta. Espera a que termine y reintenta.",
       "gmailQuota": "Llegaste al límite de envíos de Gmail (diario o mensual de tu plan).",
       "whatsappUnavailable": "El servicio de WhatsApp no responde. Prueba en unos minutos.",

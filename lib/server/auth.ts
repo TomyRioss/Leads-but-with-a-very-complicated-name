@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { PocketBaseRequestError, pocketBasePublicFetch } from "@/lib/server/pocketbase";
+import { PocketBaseRequestError, pocketBaseFetch, pocketBasePublicFetch } from "@/lib/server/pocketbase";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { trialAccess, trialEndsAt, type TrialAccess } from "@/lib/trial";
 
@@ -9,13 +9,20 @@ const pendingPhoneCookieName = "leadta_google_phone";
 const pendingPhoneMaxAgeSeconds = 60 * 15;
 
 export type UserRole = "user" | "owner";
+/** "member" = cuenta creada por invitación a un equipo: sin créditos ni trial propios, opera dentro de los negocios donde es miembro. Vacío = "owner". */
+export type UserKind = "owner" | "member";
 /** access: "expired" = trial over without a paid plan; trialEndsAt "" = no trial end (older account or owner). */
-export type AppUser = { id: string; email: string; name: string; credits: number; role: UserRole; access: TrialAccess; trialEndsAt: string };
+export type AppUser = { id: string; email: string; name: string; credits: number; role: UserRole; kind: UserKind; access: TrialAccess; trialEndsAt: string };
 type PocketBaseAuthResponse = { token: string; record: PocketBaseUserRecord };
 
 /** Only the exact string "owner" grants the owner role; anything else (missing field included) is a regular user. */
 export function toUserRole(role: unknown): UserRole {
   return role === "owner" ? "owner" : "user";
+}
+
+/** Only the exact string "member" makes a member account; anything else (missing field included) is a regular account. */
+export function toUserKind(kind: unknown): UserKind {
+  return kind === "member" ? "member" : "owner";
 }
 
 function getCookie(request: Request, name: string) {
@@ -109,7 +116,7 @@ export async function getCurrentUser(request: Request, cookieName = sessionCooki
   }
 }
 
-type PocketBaseUserRecord = { id: string; email: string; name?: string; credits?: number; role?: unknown; created?: string };
+type PocketBaseUserRecord = { id: string; email: string; name?: string; credits?: number; role?: unknown; kind?: unknown; created?: string };
 type AuthTokenClaims = { id?: unknown; refreshable?: unknown };
 
 function readAuthTokenClaims(token: string): AuthTokenClaims | null {
@@ -123,7 +130,7 @@ function readAuthTokenClaims(token: string): AuthTokenClaims | null {
 }
 
 // API paths an account with an expired trial still reaches: session, sign-in/out and paying.
-const TRIAL_OPEN_API = ["/api/auth/", "/api/subscriptions", "/api/mercadopago"];
+const TRIAL_OPEN_API = ["/api/auth/", "/api/subscriptions", "/api/mercadopago", "/api/teams/join"];
 
 /** Expired trial: private APIs see no session (401); the open paths get the user with access "expired". */
 function withTrialGate<T extends { user: AppUser }>(request: Request, session: T): T | null {
@@ -132,8 +139,43 @@ function withTrialGate<T extends { user: AppUser }>(request: Request, session: T
   return TRIAL_OPEN_API.some((prefix) => path.startsWith(prefix)) ? session : null;
 }
 
+/**
+ * Acceso de una cuenta member: sigue al dueño del negocio activo (o del primero donde es miembro). Sin membresías o con el dueño
+ * vencido = "expired"; si no, "ok" (nunca tiene trial propio). Solo corre para cuentas member: las normales no pagan consultas extra.
+ */
+async function memberAccess(userId: string): Promise<TrialAccess> {
+  try {
+    const [{ resolveBusinessScope }, { listMemberships }] = await Promise.all([import("@/lib/server/workspace/active"), import("@/lib/server/teams/access")]);
+    const scope = await resolveBusinessScope(userId);
+    let ownerId = scope.businessId && scope.userId !== userId ? scope.userId : "";
+    if (!ownerId) ownerId = (await listMemberships(userId)).find((membership) => membership.role !== "owner")?.ownerUserId ?? "";
+    if (!ownerId) return "expired";
+    const owner = await pocketBaseFetch<{ role?: unknown; created?: string }>(`/api/collections/users/records/${encodeURIComponent(ownerId)}?fields=role,created`);
+    const ownerEndsAt = toUserRole(owner.role) === "owner" ? "" : trialEndsAt(owner.created);
+    const paid = ownerEndsAt && Date.now() >= Date.parse(ownerEndsAt) ? await hasActivePlan(ownerId) : false;
+    return trialAccess(ownerEndsAt, paid) === "expired" ? "expired" : "ok";
+  } catch (error) {
+    // Falla cerrado: sin poder verificar al dueño (ni su plan) no se da acceso; el miembro reintenta cuando PocketBase responda.
+    console.error("Leadta member access check failed:", error instanceof Error ? error.message : "unknown error");
+    return "expired";
+  }
+}
+
 async function mapUser(record: PocketBaseUserRecord): Promise<AppUser> {
   const role = toUserRole(record.role);
+  const kind = toUserKind(record.kind);
+  if (kind === "member" && role !== "owner") {
+    return {
+      id: record.id,
+      email: record.email,
+      name: record.name || "",
+      credits: typeof record.credits === "number" && record.credits >= 0 ? record.credits : 0,
+      role,
+      kind,
+      access: await memberAccess(record.id),
+      trialEndsAt: "",
+    };
+  }
   const endsAt = role === "owner" ? "" : trialEndsAt(record.created);
   // Subscription lookup only once the trial is over: in-trial and older accounts cost no extra query.
   const paid = endsAt && Date.now() >= Date.parse(endsAt) ? await hasActivePlan(record.id) : false;
@@ -143,6 +185,7 @@ async function mapUser(record: PocketBaseUserRecord): Promise<AppUser> {
     name: record.name || "",
     credits: typeof record.credits === "number" && record.credits >= 0 ? record.credits : 0,
     role,
+    kind,
     access: trialAccess(endsAt, paid),
     trialEndsAt: endsAt,
   };

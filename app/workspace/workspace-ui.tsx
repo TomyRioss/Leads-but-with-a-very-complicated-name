@@ -32,7 +32,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<A
 }
 
 const ERROR_CODES = new Set([
-  "network", "unauthorized", "not_found", "insufficient_credits", "credit_busy", "invalid_request", "rate_limited",
+  "network", "unauthorized", "not_found", "insufficient_credits", "member_cap_exceeded", "credit_busy", "invalid_request", "rate_limited",
   "needs_whatsapp", "needs_gmail", "recipient_missing", "limit_reached", "already_sent", "send_failed",
 ]);
 

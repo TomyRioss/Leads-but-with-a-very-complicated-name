@@ -1,5 +1,6 @@
 import { weekStartIso } from "@/lib/lead-suite";
 import type { BusinessScope } from "@/lib/business-scope";
+import { can } from "@/lib/teams";
 import {
   activityFromMetrics, nextWeeklyReportAt, projectWeeklyActivity, weeklyRankIndex,
   type WeeklyActivity,
@@ -44,7 +45,8 @@ export async function getWeeklyView(scope: BusinessScope, now: Date = new Date()
 
   let report: WeeklyReportView | null = null;
   let distribution: WeeklyView["distribution"] = null;
-  if (latest) {
+  // El reporte guardado y sus sugerencias se calculan con todos los leads del negocio: un vendedor (sin leads_all) no los ve.
+  if (latest && can(scope.role ?? "owner", "leads_all")) {
     const activity = activityFromMetrics(latest.metrics);
     // El rango sale de la misma función pura con que se guardó week_rank; si se cambian los umbrales, versionar el cálculo.
     const rank = weeklyRankIndex(activity);

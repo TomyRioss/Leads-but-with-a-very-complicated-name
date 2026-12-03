@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { renderFeedbackHtml, renderFeedbackThanksEmail, renderLeadSuiteWeeklyReportEmail, renderPasswordResetEmail, renderSubscriptionReceiptEmail, renderVerificationEmail, renderWelcomeEmail } from "@/lib/server/email-templates";
+import { renderFeedbackHtml, renderFeedbackThanksEmail, renderLeadSuiteWeeklyReportEmail, renderPasswordResetEmail, renderSubscriptionReceiptEmail, renderTeamInviteEmail, renderVerificationEmail, renderWelcomeEmail } from "@/lib/server/email-templates";
 import { renderReceiptPdf } from "@/lib/server/receipt-pdf";
 import type { WeeklyEmailSection } from "@/lib/server/email-templates";
 import type { Locale } from "@/lib/server/locale";
@@ -21,7 +21,7 @@ type UserEmailRecord = {
   welcome_email_sent_at?: string;
 };
 
-function appOrigin() {
+export function appOrigin() {
   const configured = process.env.APP_URL?.trim() || (process.env.VERCEL ? "https://leadta.app" : "http://localhost:3000");
   const url = new URL(configured);
   if (url.protocol !== "https:" && url.hostname !== "localhost") throw new Error("APP_URL must use HTTPS.");
@@ -224,4 +224,14 @@ const reportSender = "Leadta <noreply@leadta.app>";
 export async function sendLeadSuiteWeeklyReport(input: { userId: string; to: string; name?: string; locale: Locale; weekStart: string; sections: WeeklyEmailSection[] }) {
   const email = renderLeadSuiteWeeklyReportEmail({ locale: input.locale, origin: appOrigin(), name: input.name, weekStart: input.weekStart, sections: input.sections });
   await sendEmail({ from: reportSender, to: input.to, ...email, idempotencyKey: `leadta-lead-suite-weekly-${input.userId}-${input.weekStart.slice(0, 10)}` });
+}
+
+/** Invitación al equipo de un negocio. La Idempotency-Key lleva la invitación: un reintento del mismo invite no duplica el mail. */
+export async function sendTeamInviteEmail(input: { to: string; locale: Locale; businessName: string; inviterName?: string; role: "admin" | "seller"; url: string; inviteId: string }) {
+  await sendEmail({
+    from: verificationSender,
+    to: input.to,
+    ...renderTeamInviteEmail({ locale: input.locale, businessName: input.businessName, inviterName: input.inviterName, role: input.role, url: input.url }),
+    idempotencyKey: `leadta-team-invite-${input.inviteId}`,
+  });
 }

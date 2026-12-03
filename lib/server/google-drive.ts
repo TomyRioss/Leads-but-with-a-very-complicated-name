@@ -105,12 +105,13 @@ const DRIVE = "https://www.googleapis.com/drive/v3/files";
  * Google's drive.file scope already limits the token to files the user picked; the agent's tools pass `picked: false`
  * and keep the extra check against the account's legacy connected list.
  */
-export async function readDriveFile(userId: string, fileId: string, { picked = false } = {}): Promise<DriveFileContent> {
+export async function readDriveFile(userId: string, fileId: string, { picked = false, businessId }: { picked?: boolean; businessId?: string } = {}): Promise<DriveFileContent> {
   if (!/^[A-Za-z0-9_-]{1,200}$/.test(fileId)) throw new GoogleDriveError("not_found", "Invalid file id.");
   if (!picked && !(await listFiles(userId)).some((file) => file.id === fileId)) {
     throw new GoogleDriveError("not_found", "File is not connected.");
   }
-  const token = await getDriveAccessToken(userId);
+  // La conexión de Google es de cada negocio: el token es el del negocio del pedido, no el de otro del mismo dueño.
+  const token = await getDriveAccessToken(userId, businessId);
   const id = encodeURIComponent(fileId);
   const meta = (await (await googleFetch(`${DRIVE}/${id}?fields=id,name,mimeType,size&supportsAllDrives=true`, token)).json()) as { name?: string; mimeType?: string; size?: string };
   const name = (meta.name ?? fileId).slice(0, 300);

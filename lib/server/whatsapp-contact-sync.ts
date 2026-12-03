@@ -1,6 +1,7 @@
 import "server-only";
 import { LEAD_SUITE_TIMEZONE, summarizeReplies } from "@/lib/lead-suite";
 import { getUserLead, listLeadContacts, updateLeadContact } from "@/lib/server/lead-suite";
+import type { BusinessScope } from "@/lib/business-scope";
 import { getWhatsAppMessageStatuses } from "@/lib/server/whatsapp";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 
@@ -89,8 +90,11 @@ function updateNote(existing: string, details: string) {
   return note.length <= 2000 ? note : null;
 }
 
-/** `businessId`: negocio cuya sesión de WhatsApp envió los mensajes (se verifica del usuario); sin él, el negocio activo. */
-export async function syncWhatsAppContacts(userId: string, rawItems: unknown, businessId?: string) {
+/**
+ * `userId` = dueño del negocio (su sesión de WhatsApp envió los mensajes). `businessId`: negocio de esa sesión; sin él, el activo.
+ * `actor`: scope del miembro que pide la sincronización; un vendedor solo toca los leads de sus lotes.
+ */
+export async function syncWhatsAppContacts(userId: string, rawItems: unknown, businessId?: string, actor?: BusinessScope) {
   const items = validItems(rawItems);
   if (!items) return { status: 400 as const, body: { error: "invalid_items" } };
 
@@ -102,7 +106,7 @@ export async function syncWhatsAppContacts(userId: string, rawItems: unknown, bu
   }
 
   // Con negocio: se lee y se escribe solo en ese negocio; sin él, todos los del usuario (comportamiento previo).
-  const owner = businessId ? { userId, businessId } : userId;
+  const owner = actor ?? (businessId ? { userId, businessId } : userId);
   const results: Awaited<ReturnType<typeof prepareOne>>[] = [];
   async function prepareOne(item: SyncItem) {
     if (statuses[item.ref] !== "sent") return { leadId: item.leadId, outcome: "not_sent" as const };

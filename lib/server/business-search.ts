@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AppUser } from "@/lib/server/auth";
 import type { ApiResult } from "@/lib/server/api-result";
 import { createLeadRecords, isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { CREDITS_PER_LEAD, CreditOperationBusyError, InsufficientCreditsError, reserveLeadCredits } from "@/lib/server/credits";
+import { CREDITS_PER_LEAD, CreditOperationBusyError, InsufficientCreditsError, MemberCapExceededError, reserveLeadCredits, type CreditContext } from "@/lib/server/credits";
 import { featurePricing } from "@/lib/server/campaigns";
 import { uiError } from "@/lib/server/public-error";
 import { isDevOnlyEnabled } from "@/lib/env-features";
@@ -16,7 +16,11 @@ import { verifyPendingChange } from "@/lib/server/lead-suite-agent";
 import { checkWhatsAppNumbers, whatsAppDigits } from "@/lib/server/whatsapp";
 import { OWNED_LOOKUP_CHUNK, OWNED_LOOKUP_CONCURRENCY, OWNED_LOOKUP_FIELDS, chunk, classifyOwned, ownedLeadsFilter, ownedProbe, ownedSavedFromRow, placeIdentity, retryPlaceLimit, type OwnedMatch, type OwnedProbe, type OwnedRow } from "@/lib/server/lead-dedupe";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
-import { listBusinesses } from "@/lib/server/workspace/repository";
+import { listOwnedBusinesses } from "@/lib/server/workspace/repository";
+import { scopeForBusiness } from "@/lib/server/teams/access";
+import { logTeamActivity } from "@/lib/server/teams/activity";
+import { scopeFilters, type BusinessScope } from "@/lib/business-scope";
+import { can } from "@/lib/teams";
 
 const actorId = "tBH60CegtoC2QNtaR";
 const allowedCounts = new Set([5, 10, 25, 50, 75, 100, 125, 150]);
@@ -229,7 +233,7 @@ async function alreadyRegisteredIn(userId: string, businessIds: string[], count:
   if (count <= 0) return null;
   const wanted = new Set(businessIds);
   // Deleted (inactive) businesses are not listed: they still count as "another business", just without a name.
-  const names = await listBusinesses(userId).then((list) => list.filter((business) => wanted.has(business.id)).map((business) => business.name)).catch(() => [] as string[]);
+  const names = await listOwnedBusinesses(userId).then((list) => list.filter((business) => wanted.has(business.id)).map((business) => business.name)).catch(() => [] as string[]);
   return { count, businesses: [...new Set(names.filter(Boolean))] };
 }
 
@@ -400,10 +404,25 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
   // Fuera del modo aleatorio se descartan lugares de otro país (si el actor informa `countryCode`): no se guardan ni se cobran.
   const expectedCountryCode = (searchCountry: string) => random ? "" : countryCodeByName.get(searchCountry) ?? "";
 
+  // Scope del equipo: userId = dueño del negocio (paga y de quien cuelgan los datos); el actor es quien hace el request.
+  let scope: BusinessScope | null;
+  try {
+    scope = opts.businessId ? await scopeForBusiness(user.id, opts.businessId) : await resolveBusinessScope(user.id);
+  } catch (error) {
+    console.error("Search scope failed:", error instanceof Error ? error.message : "unknown");
+    return { status: 503, body: { error: uiError(t("searchFailedDetail"), t("searchFailed")) } };
+  }
+  if (!scope) return { status: 404, body: { error: "not_found" } };
+  const payerId = scope.userId;
+  const actorUserId = scope.actorId ?? user.id;
+  // Un vendedor (sin leads_all) no ve leads de otros: el dedupe solo mira los suyos y no se le informan otros negocios.
+  const sellerOnly = !can(scope.role ?? "owner", "leads_all");
+  const creditCtx: CreditContext | undefined = scope.businessId ? { businessId: scope.businessId, actorId: actorUserId, monthlyCap: scope.monthlyCap, reason: "lead_search" } : undefined;
+
   const location = [target.district, target.province, target.country].filter(Boolean).join(", ");
   const monitorFor = (place: string) => {
     const normalizedLocation = place.normalize("NFKD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
-    return `leadta-${createHash("sha256").update([user.id, normalizedLocation, "es"].join("|")).digest("hex").slice(0, 24)}`;
+    return `leadta-${createHash("sha256").update([payerId, normalizedLocation, "es"].join("|")).digest("hex").slice(0, 24)}`;
   };
   const monitorName = monitorFor(location);
   let currentBatchId: string | null = null;
@@ -419,7 +438,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
   try {
     // El lote de 1 lead es solo para la primera búsqueda guiada: cada corrida tiene costo fijo de Apify.
     if (!topUp && count === 1 && !allowSmallBatches) {
-      const own = encodeURIComponent(`user = "${user.id}"`);
+      const own = encodeURIComponent(`user = "${payerId}"`);
       const previous = await pocketBaseFetch<{ items: unknown[] }>(`/api/collections/lead_batches/records?page=1&perPage=1&skipTotal=1&filter=${own}`);
       if (previous.items.length > 0) {
         return { status: 400, body: { error: t("searchFirstOnly") } };
@@ -428,12 +447,13 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     // Campaign discount read once: the same rate reserves `count` and charges what gets persisted.
     const { cost } = await featurePricing("lead_search", CREDITS_PER_LEAD);
     // The reservation's per-user lock also serializes top-ups of the same batch (round check + claim below).
-    creditReservation = await reserveLeadCredits(user.id, count, topUp && topUpFree ? () => 0 : cost);
+    creditReservation = await reserveLeadCredits(payerId, count, topUp && topUpFree ? () => 0 : cost, creditCtx);
     let batchId: string;
     let businessId = opts.businessId ?? "";
     const knownUrls = new Set<string>();
     if (topUp) {
-      const own = encodeURIComponent(`id = "${topUpBatchId}" && user = "${user.id}"`);
+      // Miembro del equipo: solo lotes del negocio activo y, como vendedor, solo los que creó.
+      const own = encodeURIComponent(`id = "${topUpBatchId}" && user = "${payerId}"${scope.role && scope.role !== "owner" ? ` && ${scopeFilters(scope).batch}` : ""}`);
       const found = await pocketBaseFetch<{ items: { id: string; requested_count?: number; result_count?: number; topup_rounds?: number; business?: string }[] }>(
         `/api/collections/lead_batches/records?page=1&perPage=1&skipTotal=1&fields=id,requested_count,result_count,topup_rounds,business&filter=${own}`,
       );
@@ -456,9 +476,9 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       topUpBase = { requested, results };
       // A top-up refills the batch where it lives: its business, not the active one.
       if (typeof existing.business === "string") businessId = existing.business;
-      else businessId ||= (await resolveBusinessScope(user.id)).businessId;
+      else businessId ||= scope.businessId;
     } else {
-      businessId ||= (await resolveBusinessScope(user.id)).businessId;
+      businessId ||= scope.businessId;
       const batch = await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
         method: "POST",
         body: JSON.stringify({
@@ -466,7 +486,8 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
           country: target.country,
           province: target.province,
           district: target.district,
-          user: user.id,
+          user: payerId,
+          created_by: actorUserId,
           business: businessId,
           requested_count: count,
           result_count: 0,
@@ -497,7 +518,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
       }
       // Only this run's candidates are looked up (batched, bounded), never the user's whole history.
       await mapLimited(chunk([...probes.values()], OWNED_LOOKUP_CHUNK), OWNED_LOOKUP_CONCURRENCY, async (group) => {
-        const filter = encodeURIComponent(ownedLeadsFilter(user.id, group));
+        const filter = encodeURIComponent(ownedLeadsFilter(payerId, group, sellerOnly ? actorUserId : undefined));
         const found = await pocketBaseFetch<{ items: OwnedRow[] }>(
           `/api/collections/leads/records?page=1&perPage=200&skipTotal=1&expand=batch&fields=${encodeURIComponent(OWNED_LOOKUP_FIELDS)}&filter=${filter}`,
         );
@@ -671,13 +692,14 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     topUpCounted = true;
     // Reserved for `count` leads; only the paid ones are charged, the cross-business ones go back to the balance.
     const credits = await creditReservation.settle(paidCount(persistedCount));
-    const alreadyRegistered = await alreadyRegisteredIn(user.id, [...crossBy.values()], Math.min(crossCount, persistedCount));
+    const alreadyRegistered = sellerOnly ? null : await alreadyRegisteredIn(payerId, [...crossBy.values()], Math.min(crossCount, persistedCount));
 
     const filter = encodeURIComponent(topUp ? `batch = "${batchId}" && created_at >= "${runStart}"` : `batch = "${batchId}"`);
     const saved = await pocketBaseFetch<{ items: Record<string, unknown>[] }>(
       `/api/collections/leads/records?perPage=${Math.max(1, persistedCount)}&skipTotal=1&sort=created_at&filter=${filter}`,
     );
     const requested = topUpBase ? topUpBase.requested : count;
+    logTeamActivity({ ...scope, businessId: businessId || scope.businessId }, "lead_search", { targetType: "lead_batch", targetId: batchId, credits: leadCost === 0 ? 0 : cost(paidCount(persistedCount)), meta: { count: persistedCount, requested, topUp: Boolean(topUp) } });
     return {
       status: 200,
       body: {
@@ -727,6 +749,9 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     }
     if (error instanceof CreditOperationBusyError) {
       return { status: 409, body: { error: t("creditBusy") } };
+    }
+    if (error instanceof MemberCapExceededError) {
+      return { status: 409, body: { error: "member_cap_exceeded", code: "member_cap_exceeded", cap: error.cap, spent: error.spent } };
     }
     console.error("Search failed:", error instanceof Error ? error.message : "unknown");
     const message = uiError(error instanceof Error ? error.message : t("searchFailedDetail"), t("searchFailed"));

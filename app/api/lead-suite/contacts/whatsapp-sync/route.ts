@@ -14,7 +14,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_items" }, { status: 400 });
   }
   try {
-    const result = await syncWhatsAppContacts(auth.userId, body?.items, auth.scope.businessId || undefined);
+    // La sesión de WhatsApp es la del negocio (dueño); el scope del miembro limita los leads que puede tocar.
+    const result = await syncWhatsAppContacts(auth.scope.userId, body?.items, auth.scope.businessId || undefined, auth.scope);
     return NextResponse.json(result.body, { status: result.status, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return serverError(request, "WhatsApp contact sync", error);

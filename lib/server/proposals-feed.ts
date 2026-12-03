@@ -10,7 +10,8 @@ import type { ScheduledStatus } from "@/lib/server/scheduled-messages";
 export const FEED_PAGE_SIZE = 50;
 export const FEED_QUERY_MAX = 100;
 
-export type FeedOptions = { campaignId?: string; businessId?: string; q?: string };
+/** `createdBy`: vendedor del equipo; solo ve las propuestas que él creó y ningún mensaje programado del dueño. */
+export type FeedOptions = { campaignId?: string; businessId?: string; q?: string; createdBy?: string };
 export type FeedCursor = { date: string; key: string };
 export type SourcePageRequest = { cursor: FeedCursor | null; limit: number; withTotal: boolean };
 export type SourcePage = { items: ProposalFeedItem[]; total: number };
@@ -146,6 +147,7 @@ export function proposalsFilter(userId: string, opts: FeedOptions, cursor: FeedC
   const parts = [`user = ${quote(userId)}`];
   if (opts.campaignId) parts.push(`campaign = ${quote(opts.campaignId)}`);
   if (opts.businessId) parts.push(`business = ${quote(opts.businessId)}`);
+  if (opts.createdBy) parts.push(`created_by = ${quote(opts.createdBy)}`);
   if (opts.q && normalizeQuery(opts.q)) parts.push(searchFilter(opts.q, ["lead_name", "to", "subject", "body"], quote));
   if (cursor) parts.push(cursorFilter("proposal", cursor, quote, toPb));
   return parts.join(" && ");
@@ -217,7 +219,7 @@ type ScheduledRow = { id: string; channel: "email" | "whatsapp"; lead_name?: str
 export const scheduledSource: FeedSource = {
   kind: "scheduled",
   optional: true,
-  enabled: (opts) => !opts.campaignId,
+  enabled: (opts) => !opts.campaignId && !opts.createdBy,
   async load(userId, opts, page) {
     const [{ pocketBaseFetch, PocketBaseRequestError }, { quote, isoToPb, pbToIso }] = await Promise.all([import("@/lib/server/pocketbase"), import("@/lib/server/workspace/mapping")]);
     const fetchPage = (withBusiness: boolean) => pocketBaseFetch<List<ScheduledRow>>(`/api/collections/scheduled_messages/records?${listParams(scheduledFilter(userId, opts, page.cursor, quote, isoToPb, withBusiness), page)}`);

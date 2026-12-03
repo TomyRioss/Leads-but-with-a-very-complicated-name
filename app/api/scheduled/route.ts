@@ -10,7 +10,8 @@ export async function GET(request: Request) {
   if (typeof userId !== "string") return userId;
   try {
     const scope = await resolveBusinessScope(userId);
-    const [items, left] = await Promise.all([listScheduled(scope), schedulesLeft(userId)]);
+    // Los cupos son del dueño del negocio (plan compartido).
+    const [items, left] = await Promise.all([listScheduled(scope), schedulesLeft(scope.userId)]);
     return json({ businessId: scope.businessId, items, freeLeft: Number.isFinite(left) ? left : null });
   } catch (error) {
     console.error("Scheduled list failed", error instanceof Error ? error.name : "unknown");
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     return json({ error: "invalid" }, 400);
   }
   try {
-    return json({ item: await createScheduled(userId, input) }, 201);
+    return json({ item: await createScheduled(await resolveBusinessScope(userId), input) }, 201);
   } catch (error) {
     if (error instanceof ScheduleError) return json({ error: error.code }, error.code === "not_found" ? 404 : error.code.startsWith("needs_") ? 409 : 400);
     console.error("Scheduled create failed", error instanceof Error ? error.name : "unknown");

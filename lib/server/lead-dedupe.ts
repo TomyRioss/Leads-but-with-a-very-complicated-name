@@ -78,11 +78,12 @@ export function classifyOwned(probes: OwnedProbe[], saved: OwnedSaved[], current
 }
 
 /** PocketBase filter: the user's saved leads whose maps_url matches any probe. */
-export function ownedLeadsFilter(userId: string, probes: OwnedProbe[]): string {
+/** `onlyCreatedBy`: un vendedor solo se compara con los leads de sus propios lotes (nada de lo que el resto del equipo tiene). */
+export function ownedLeadsFilter(userId: string, probes: OwnedProbe[], onlyCreatedBy?: string): string {
   const terms = probes.flatMap((probe) => probe.tokens.length
     ? probe.tokens.map((token) => `maps_url ~ ${quote(token)}`)
     : [`maps_url = ${quote(probe.url)}`]);
-  return `batch.user = ${quote(userId)} && (${terms.join(" || ")})`;
+  return `batch.user = ${quote(userId)}${onlyCreatedBy ? ` && batch.created_by = ${quote(onlyCreatedBy)}` : ""} && (${terms.join(" || ")})`;
 }
 
 /** Keys of the probes that match one of the saved URLs (case-insensitive like PocketBase's `~`). */

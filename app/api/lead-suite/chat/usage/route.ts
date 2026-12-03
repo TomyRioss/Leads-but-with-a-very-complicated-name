@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/server/auth";
 import { checkAiDailyLimit } from "@/lib/server/ai-daily-limit";
 import { getGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 export async function GET(request: Request) {
   let session: Awaited<ReturnType<typeof getCurrentUser>>;
@@ -14,10 +15,12 @@ export async function GET(request: Request) {
   if (!session) return NextResponse.json({ error: "sign_in_required" }, { status: 401 });
 
   try {
+    // Cupos de Gmail / WhatsApp / IA: los del plan del dueño del negocio activo.
+    const { userId: payerId } = await resolveBusinessScope(session.user.id);
     const [gmail, whatsapp, ai] = await Promise.all([
-      getGmailDailyUsage(session.user.id),
-      whatsAppMonthlyUsage(session.user.id),
-      checkAiDailyLimit(session.user),
+      getGmailDailyUsage(payerId),
+      whatsAppMonthlyUsage(payerId),
+      checkAiDailyLimit(session.user, payerId),
     ]);
     return NextResponse.json({
       gmail,

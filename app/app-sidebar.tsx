@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { BadgeDollarSign, Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -13,12 +13,13 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { LEADTA_WHATSAPP } from "@/lib/plans";
+import { roleIn, useTeamAccess, withMemberBusinesses, type TeamRole } from "@/app/team-access";
 import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, readBusinessCache, subscribeBusinesses, writeBusinessCache } from "@/app/active-business";
 
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals";
+  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -60,9 +61,22 @@ const WORKSPACE_NAV = [
 // Ítems propios (no .side-nav-item): el menú vive dentro del nav y el modo colapsado ocultaría sus textos.
 const SWITCHER_ITEM = "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-[560] text-(color:--ink) hover:bg-(--ash-50) disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(color:--ink)";
 
+/** Ícono del rol en un negocio ajeno: ventas (vendedor) o escudo (admin). El dueño no lleva ícono. */
+function RoleBadge({ role }: { role: TeamRole }) {
+  const t = useTranslations("Teams.roles");
+  if (role === "owner") return null;
+  const Icon = role === "seller" ? BadgeDollarSign : ShieldCheck;
+  return (
+    <span role="img" aria-label={t(role)} title={t(role)} data-role={role} className="grid size-6 shrink-0 place-items-center rounded-md bg-(--ash-100) text-(color:--ash-700)">
+      <Icon size={15} strokeWidth={1.9} aria-hidden="true" />
+    </span>
+  );
+}
+
 /** Selector del negocio activo: lista de GET /api/businesses, cambia con PATCH /api/businesses/active. */
 function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string | undefined; onNavigate: () => void }) {
   const t = useTranslations("BusinessSwitcher");
+  const roles = useTranslations("Teams.roles");
   const router = useRouter();
   const menu = usePopover({ menu: true });
   const closeMenu = menu.close;
@@ -70,6 +84,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
   const [failed, setFailed] = useState(false);
   const [switching, setSwitching] = useState("");
   const [error, setError] = useState("");
+  const access = useTeamAccess();
 
   useEffect(() => {
     // Sin abortar: el pedido llena la caché compartida aunque este montaje ya no exista (modo estricto, navegación).
@@ -101,7 +116,9 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
 
   if (failed) return null;
   if (!list) return <span className="side-nav-item side-nav-skeleton" aria-hidden="true" />;
-  if (list.businesses.length === 0) {
+  const businesses = withMemberBusinesses(list.businesses, access.memberships);
+  if (businesses.length === 0) {
+    if (!access.canCreateBusiness) return null;
     return (
       <Link title={tip(t("createBusiness"))} className="side-nav-item border border-dashed border-(color:--ash-300)" href="/negocios?nuevo=1" onClick={onNavigate}>
         <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -109,24 +126,27 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
       </Link>
     );
   }
-  const active = list.businesses.find((item) => item.id === list.activeId) ?? list.businesses[0];
+  const active = businesses.find((item) => item.id === list.activeId) ?? businesses[0];
+  const activeRole = roleIn(access, active.id);
   return (
     <div className="side-nav-business grid grid-cols-1 gap-1.5">
       {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
       <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
-      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--line) bg-(--paper)">
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--line) bg-(--paper)">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
         <span className="min-w-0 flex-1 truncate">{active.name}</span>
+        <RoleBadge role={activeRole} />
         <ChevronDown className="side-nav-account-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
       </button>
       <Popover {...menu.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu max-h-[60dvh] min-w-64 overflow-y-auto" aria-label={t("menuLabel")}>
-        {list.businesses.map((item) => {
-          const isActive = item.id === list.activeId;
+        {businesses.map((item) => {
+          const isActive = item.id === active.id;
           return (
             <div key={item.id} className="flex min-w-0 items-center gap-1 pr-1">
               <button type="button" role="menuitem" className={`${SWITCHER_ITEM} flex-1`} aria-current={isActive ? "true" : undefined} disabled={Boolean(switching)} onClick={() => void select(item.id)}>
                 <Favicon domain={item.domain} size={20} plain />
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                <RoleBadge role={roleIn(access, item.id)} />
                 {switching === item.id ? <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-(color:--ash-300) border-t-(color:--ink) motion-reduce:animate-none" aria-hidden="true" />
                   : isActive ? <Check size={16} strokeWidth={2.2} className="shrink-0 text-(color:--lime-dark)" aria-label={t("active")} /> : null}
               </button>
@@ -134,11 +154,15 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
           );
         })}
         {error ? <p role="alert" className="px-3 py-1.5 text-xs text-[#8a1c12]">{error}</p> : null}
-        <div className="my-1 border-t border-(color:--line)" role="separator" />
-        <Link role="menuitem" className={SWITCHER_ITEM} href="/negocios?nuevo=1" onClick={() => { closeMenu(); onNavigate(); }}>
-          <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-          <span>{t("newBusiness")}</span>
-        </Link>
+        {access.canCreateBusiness ? (
+          <>
+            <div className="my-1 border-t border-(color:--line)" role="separator" />
+            <Link role="menuitem" className={SWITCHER_ITEM} href="/negocios?nuevo=1" onClick={() => { closeMenu(); onNavigate(); }}>
+              <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span>{t("newBusiness")}</span>
+            </Link>
+          </>
+        ) : null}
       </Popover>
     </div>
   );
@@ -161,6 +185,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
     void getSession().then((result) => { if (current) setIsOwner(result.user?.role === "owner"); }, () => undefined);
     return () => { current = false; };
   }, []);
+  const access = useTeamAccess();
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   // The chat's "+" menu opens the same modal through this event.
   useEffect(() => {
@@ -254,11 +279,19 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
           </button>
           {/* Mobile-only credits pill in the top bar; desktop shows it inside the sidebar list. */}
           {user ? (
-            <Link className="ml-auto mr-2 inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-(--lime) px-3 text-sm text-(--ash-950) no-underline hover:bg-(--lime-dark) min-[901px]:hidden" href="/pricing" aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
-              <Stars size={16} strokeWidth={1.8} aria-hidden="true" />
-              <span className="capitalize">{t("t_bcc0da40b3")}</span>
-              <strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong>
-            </Link>
+            access.canBilling ? (
+              <Link className="ml-auto mr-2 inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-(--lime) px-3 text-sm text-(--ash-950) no-underline hover:bg-(--lime-dark) min-[901px]:hidden" href="/pricing" aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
+                <Stars size={16} strokeWidth={1.8} aria-hidden="true" />
+                <span className="capitalize">{t("t_bcc0da40b3")}</span>
+                <strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong>
+              </Link>
+            ) : (
+              <span className="ml-auto mr-2 inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-(--lime) px-3 text-sm text-(--ash-950) min-[901px]:hidden" aria-label={s("creditsAria", { credits: user.credits })}>
+                <Stars size={16} strokeWidth={1.8} aria-hidden="true" />
+                <span className="capitalize">{t("t_bcc0da40b3")}</span>
+                <strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong>
+              </span>
+            )
           ) : null}
           <button
             type="button"
@@ -284,10 +317,12 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
             {user && (
               <Popover {...account.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu" aria-label={user.email}>
-                <Link role="menuitem" className="side-nav-item" href="/teams" onClick={close}>
-                  <Users className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{s("navTeams")}</span>
-                </Link>
+                {access.canManageTeam ? (
+                  <Link role="menuitem" className="side-nav-item" href="/teams" aria-current={active === "teams" ? "page" : undefined} onClick={close}>
+                    <Users className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{s("navTeams")}</span>
+                  </Link>
+                ) : null}
                 <a role="menuitem" className="side-nav-item" href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
                   <Headset className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s("salesSupport")}</span>
@@ -297,7 +332,12 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
           </div>
           <ul className="side-nav-list">
             <li>
-              {user ? (
+              {user && !access.canBilling ? (
+              <span className="side-nav-item side-nav-credits cursor-default" aria-label={s("creditsAria", { credits: user.credits })}>
+                <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>
+              </span>
+              ) : user ? (
               <Link className="side-nav-item side-nav-credits" href="/pricing" aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                 <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>

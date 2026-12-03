@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { resolveAccess } from "@/lib/server/teams/access";
 import { resolveListBusiness } from "@/lib/server/workspace/active";
 import { json, withUser } from "@/lib/server/workspace/http";
 import { isRecordId } from "@/lib/server/workspace/mapping";
@@ -19,6 +20,11 @@ export async function GET(request: Request) {
     if ("invalid" in resolved) return json({ error: "not_found" }, 404);
     if (!resolved.businessId) return json({ businessId: "", proposals: [], items: [], totalItems: cursor ? null : 0, nextCursor: null });
     const q = normalizeQuery(params.get("q")) || undefined;
-    return json({ businessId: resolved.businessId, ...(await listProposalFeed(user.id, { campaignId, businessId: resolved.businessId, q }, cursor)) });
+    // Las propuestas del negocio cuelgan del dueño (user = dueño): un miembro con acceso lee con el id del dueño.
+    const access = await resolveAccess(user.id, resolved.businessId);
+    if (!access) return json({ error: "not_found" }, 404);
+    // El vendedor solo ve las propuestas que él creó.
+    const createdBy = access.role === "seller" ? user.id : undefined;
+    return json({ businessId: resolved.businessId, ...(await listProposalFeed(access.ownerUserId, { campaignId, businessId: resolved.businessId, q, createdBy }, cursor)) });
   });
 }

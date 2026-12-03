@@ -109,8 +109,8 @@ export const getWhatsAppMessageStatuses = async (userId: string, refs: string[],
   const query = new URLSearchParams(refs.map((ref) => ["ref", ref]));
   return worker<{ statuses: Record<string, WhatsAppMessageStatus["status"]>; connection: WhatsAppStatus }>(await sessionPath(userId, "/messages", query, businessId));
 };
-export const startWhatsAppSession = async (userId: string) => worker<WhatsAppSession>(await sessionPath(userId, "/start"), { method: "POST" });
-export const stopWhatsAppSession = async (userId: string) => worker<{ status: WhatsAppStatus }>(await sessionPath(userId), { method: "DELETE" });
+export const startWhatsAppSession = async (userId: string, businessId?: string) => worker<WhatsAppSession>(await sessionPath(userId, "/start", undefined, businessId), { method: "POST" });
+export const stopWhatsAppSession = async (userId: string, businessId?: string) => worker<{ status: WhatsAppStatus }>(await sessionPath(userId, "", undefined, businessId), { method: "DELETE" });
 /** Cierra la sesión de un negocio puntual (p. ej. antes de borrarlo), sin pasar por el negocio activo. El caller verifica que sea de ownerId. */
 export const stopBusinessWhatsAppSession = (businessId: string, ownerId: string) =>
   worker<{ status: WhatsAppStatus }>(workerSessionPath(businessId, ownerId), { method: "DELETE" });

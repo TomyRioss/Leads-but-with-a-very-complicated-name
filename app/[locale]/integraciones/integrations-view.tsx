@@ -11,6 +11,7 @@ import { useIntegrationFlash } from "@/lib/client/integration-flash";
 import { getSession } from "@/lib/client/session";
 import "@/app/google-drive-connect.css";
 import "./integrations-view.css";
+import { useTeamAccess } from "@/app/team-access";
 
 const notices = { connected: "noticeConnected", denied: "noticeDenied", error: "noticeError", not_configured: "notConfigured" } as const;
 
@@ -79,6 +80,7 @@ const SCOPE_ORDER = ["read", "write", "credits", "send"] as const;
 /** Apps conectadas por OAuth (claude.ai, ChatGPT…): lista, desconectar con confirmación inline y cómo conectar. Solo con sesión. */
 function ConnectedAppsCard() {
   const t = useTranslations("integrations.apps");
+  const { canManageBusiness } = useTeamAccess();
   const format = useFormatter();
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -177,7 +179,7 @@ function ConnectedAppsCard() {
                   {connected && <span>{t("connectedAt", { date: connected })}</span>}
                   <span>{lastUsed ? t("lastUsed", { date: lastUsed }) : t("neverUsed")}</span>
                 </p>
-                {confirmId === grant.id ? (
+                {!canManageBusiness ? null : confirmId === grant.id ? (
                   <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle", { client: grant.clientName })}>
                     <p>{t("disconnectBody", { client: grant.clientName })}</p>
                     <div>

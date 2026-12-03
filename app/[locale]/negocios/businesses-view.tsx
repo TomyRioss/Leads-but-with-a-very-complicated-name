@@ -12,6 +12,8 @@ import { Popover, usePopover } from "@/app/ui/popover";
 import { splitCompetitors } from "@/lib/explore/types";
 import type { Business } from "@/lib/workspace/types";
 import { CARD, EmptyState, ErrorBanner, FOCUS, LABEL, LoadingState, PageHeader, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
+import { roleIn, useTeamAccess, withMemberBusinesses, type TeamRole } from "@/app/team-access";
+import { RoleChip } from "@/app/[locale]/teams/team-ui";
 import { BusinessEditDialog, DIALOG, DIALOG_ERROR, useModalDialog } from "./business-edit-dialog";
 
 const MENU_ITEM = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-(color:--ink) hover:bg-(--ash-50) disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(color:--ink)";
@@ -52,11 +54,15 @@ function CompetitorGroup({ title, items }: { title: string; items: readonly Comp
 type CardActions = { onManage: () => void; onActivate: () => void; onDelete: () => void };
 // El último negocio no se puede borrar (el servidor responde 409 last_business).
 
-function BusinessActions({ business, active, busy, canDelete, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; actions: CardActions }) {
+function BusinessActions({ business, active, busy, canDelete, role, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; role: TeamRole; actions: CardActions }) {
   const t = useTranslations("Workspace.businesses");
   const menu = usePopover({ menu: true });
   const label = t("actionsLabel", { name: business.name });
   const run = (action: () => void) => { menu.close(); action(); };
+  // Negocio de un equipo: el vendedor solo lo activa; el admin lo configura pero no lo borra (eso es del dueño).
+  const canManage = role !== "seller";
+  const showDelete = role === "owner";
+  if (!canManage && active) return null;
   return (
     <>
       <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={label} data-business-actions="" disabled={busy}
@@ -64,15 +70,17 @@ function BusinessActions({ business, active, busy, canDelete, actions }: { busin
         {busy ? <LoaderCircle size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <MoreHorizontal size={18} aria-hidden="true" />}
       </button>
       <Popover {...menu.popoverProps} role="menu" aria-label={label} placement="bottom-end" className="min-w-60 rounded-xl border border-(color:--line) bg-(--paper) p-1 shadow-[0_18px_40px_-20px_rgb(23_25_24/0.35)]">
-        <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => run(actions.onManage)}>
-          <Settings2 size={16} aria-hidden="true" />{t("manage")}
-        </button>
+        {canManage ? (
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => run(actions.onManage)}>
+            <Settings2 size={16} aria-hidden="true" />{t("manage")}
+          </button>
+        ) : null}
         {active ? null : (
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => run(actions.onActivate)}>
             <CircleCheck size={16} aria-hidden="true" />{t("makeActive")}
           </button>
         )}
-        {canDelete ? (
+        {!showDelete ? null : canDelete ? (
           <button type="button" role="menuitem" className={`${MENU_ITEM} text-[#8a1c12] hover:bg-[#fff6f5]`} onClick={() => run(actions.onDelete)}>
             <Trash2 size={16} aria-hidden="true" />{t("delete")}
           </button>
@@ -90,7 +98,7 @@ function BusinessActions({ business, active, busy, canDelete, actions }: { busin
   );
 }
 
-function BusinessCard({ business, active, busy, canDelete, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; actions: CardActions }) {
+function BusinessCard({ business, active, busy, canDelete, role, actions }: { business: Business; active: boolean; busy: boolean; canDelete: boolean; role: TeamRole; actions: CardActions }) {
   const t = useTranslations("Workspace.businesses");
   const titleId = `business-${business.id}`;
   const groups = splitCompetitors(business.competitors);
@@ -102,6 +110,7 @@ function BusinessCard({ business, active, busy, canDelete, actions }: { business
           <div className="flex min-w-0 items-center gap-2">
             <h2 id={titleId} className="truncate text-lg font-semibold tracking-tight">{business.name}</h2>
             {active ? <span className="shrink-0 rounded-full bg-(--lime) px-2.5 py-0.5 text-[11px] font-semibold text-(color:--ink)">{t("activeChip")}</span> : null}
+            {role === "owner" ? null : <RoleChip role={role} />}
           </div>
           {business.domain ? <p className="truncate text-sm text-(color:--muted)">{cleanDomain(business.domain)}</p> : null}
         </div>
@@ -112,7 +121,7 @@ function BusinessCard({ business, active, busy, canDelete, actions }: { business
               {t("viewCampaigns")}<ArrowRight size={16} aria-hidden="true" />
             </Link>
           ) : null}
-          <BusinessActions business={business} active={active} busy={busy} canDelete={canDelete} actions={actions} />
+          <BusinessActions business={business} active={active} busy={busy} canDelete={canDelete} role={role} actions={actions} />
         </div>
       </div>
       {business.summary ? <p className="mt-4 max-w-3xl text-[15px] leading-relaxed text-(color:--ash-800)">{business.summary}</p> : null}
@@ -214,7 +223,10 @@ function BusinessesContent() {
   const nuevo = useSearchParams().get("nuevo") === "1";
   const errorMessage = useErrorMessage();
   const router = useRouter();
-  const [businesses, setBusinesses] = useState<Business[] | null>(null);
+  const access = useTeamAccess();
+  const [ownBusinesses, setBusinesses] = useState<Business[] | null>(null);
+  // Propios + los de equipos a los que se unió (con su rol).
+  const businesses = ownBusinesses && withMemberBusinesses(ownBusinesses, access.memberships);
   const [activeId, setActiveId] = useState("");
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -283,13 +295,13 @@ function BusinessesContent() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length ? <button type="button" className={PRIMARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
+        {businesses?.length && access.canCreateBusiness ? <button type="button" className={PRIMARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
       </PageHeader>
-      {exploreOpen && businesses?.length ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
+      {exploreOpen && businesses?.length && access.canCreateBusiness ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {!businesses && !error ? <LoadingState label={t("loading")} /> : null}
-      {businesses && businesses.length === 0 ? (
+      {businesses && businesses.length === 0 && access.canCreateBusiness ? (
         <EmptyState Icon={Building2} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}
       {businesses?.length ? (
@@ -300,7 +312,8 @@ function BusinessesContent() {
                 business={business}
                 active={business.id === activeId}
                 busy={activating === business.id}
-                canDelete={businesses.length > 1}
+                canDelete={(ownBusinesses?.length ?? 0) > 1}
+                role={roleIn(access, business.id)}
                 actions={{
                   onManage: () => { setActionError(""); setEditing(business); },
                   onActivate: () => void activate(business),

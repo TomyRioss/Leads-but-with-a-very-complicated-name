@@ -6,6 +6,7 @@ import { LoaderCircle, QrCode, RefreshCw, ShieldAlert, Unplug } from "lucide-rea
 import { SiWhatsapp } from "react-icons/si";
 import "./google-drive-connect.css";
 import "./whatsapp-connect.css";
+import { useTeamAccess } from "@/app/team-access";
 
 type WaState = "disconnected" | "connecting" | "qr" | "connected";
 type Status = { configured: boolean; status: WaState; qrDataUrl: string | null; phone: string | null; sentThisMonth: number; monthlyLimit: number; queued: number };
@@ -31,6 +32,7 @@ const maskPhone = (phone: string) => {
 /** WhatsApp (Baileys) link card: QR scan, daily usage and queue. Used on /integraciones and inline in Leadtita (`compact`). */
 export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) {
   const t = useTranslations("integrations.whatsapp");
+  const { canManageBusiness } = useTeamAccess();
   const titleId = useId();
   const cardRef = useRef<HTMLElement>(null);
   const restoreFocusAfterConnect = useRef(false);
@@ -197,7 +199,8 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
 
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
-      {state === "disconnected" && (
+      {state === "disconnected" && !canManageBusiness && <p className="gdrive-state">{t("adminConnects")}</p>}
+      {state === "disconnected" && canManageBusiness && (
         <div className="gdrive-actions">
           <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void connect()}>
             {busy === "connect" ? <LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> : <QrCode size={16} aria-hidden="true" />} {t("connect")}
@@ -238,7 +241,7 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
             <div><dt>{t("sentMonthLabel")}</dt><dd>{t("sentMonth", { sent: status.sentThisMonth, limit: status.monthlyLimit })}</dd></div>
             <div><dt>{t("queuedLabel")}</dt><dd>{t("queued", { count: status.queued })}</dd></div>
           </dl>
-          {confirmDisconnect ? (
+          {!canManageBusiness ? null : confirmDisconnect ? (
             <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle")}>
               <p>{t("disconnectBody")}</p>
               <div>

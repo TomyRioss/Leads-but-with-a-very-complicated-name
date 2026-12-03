@@ -7,8 +7,10 @@ import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, isWhatsAppConnected, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { getPlanLimits } from "@/lib/server/usage-limits";
 import { getActiveBusinessId } from "@/lib/server/workspace/active";
+import { can } from "@/lib/teams";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 import { cleanBusinessId } from "@/lib/send-business";
-import { withScope, type Owner } from "@/lib/server/business-scope";
+import { withScope, type BusinessScope, type Owner } from "@/lib/server/business-scope";
 import type { PendingPayload } from "@/lib/server/lead-suite-agent";
 
 // "Programados": emails and WhatsApp messages scheduled from Leadtita cards. Rows live in PocketBase (server-only);
@@ -147,14 +149,17 @@ async function leadBusinesses(userId: string, leadIds: string[]): Promise<Map<st
   return found;
 }
 
-/** Schedules a confirmed send card. Idempotent per card and lead (unique card_ref), so a replayed confirm schedules nothing new. */
-export async function scheduleFromCard(userId: string, payload: PendingPayload, sendAt: string) {
+/**
+ * Schedules a confirmed send card. Idempotent per card and lead (unique card_ref), so a replayed confirm schedules nothing new.
+ * `userId` = DUEÑO del negocio (las filas y el cupo son suyos); `opts.businessId` = negocio del request, para leads sin negocio propio.
+ */
+export async function scheduleFromCard(userId: string, payload: PendingPayload, sendAt: string, opts: { businessId?: string } = {}) {
   let scheduled = 0;
   let replayed = 0;
   const rows = rowsOf(payload);
   // Each row goes out through its own lead's business; the active one only covers leads without business data yet.
   const ofLead = rows.length ? await leadBusinesses(userId, rows.map((row) => row.leadId)) : new Map<string, string>();
-  const active = rows.some((row) => !ofLead.has(row.leadId)) ? await getActiveBusinessId(userId) : "";
+  const active = rows.some((row) => !ofLead.has(row.leadId)) ? (opts.businessId ?? await getActiveBusinessId(userId)) : "";
   const businessOf = (leadId: string) => ofLead.get(leadId) || active;
   if (rows.length) await assertCanSchedule(userId, rows[0].channel, rows.length, businessOf(rows[0].leadId) || undefined);
   for (const row of rows) {
@@ -179,7 +184,9 @@ export async function scheduleFromCard(userId: string, payload: PendingPayload, 
  * Manual "Nuevo programado" from the Programados modal. The recipient comes from the user's own lead (email, or its
  * WhatsApp number), never from the client, so a schedule can only target the user's leads.
  */
-export async function createScheduled(userId: string, input: { channel?: unknown; leadId?: unknown; sendAt?: unknown; subject?: unknown; body?: unknown }): Promise<ScheduledMessage> {
+export async function createScheduled(scope: BusinessScope, input: { channel?: unknown; leadId?: unknown; sendAt?: unknown; subject?: unknown; body?: unknown }): Promise<ScheduledMessage> {
+  // Las filas, las conexiones y los cupos son del dueño del negocio; el lead se busca con el scope (un vendedor solo ve los suyos).
+  const userId = scope.userId;
   const channel = input.channel === "email" || input.channel === "whatsapp" ? input.channel : null;
   const leadId = typeof input.leadId === "string" && ID.test(input.leadId) ? input.leadId : "";
   if (!channel || !leadId) throw new ScheduleError("invalid");
@@ -188,57 +195,89 @@ export async function createScheduled(userId: string, input: { channel?: unknown
   const body = cleanText(input.body, channel === "email" ? EMAIL_BODY_MAX : WHATSAPP_TEXT_MAX);
   const subject = channel === "email" ? cleanText(input.subject, SUBJECT_MAX) : "";
   if (!body || (channel === "email" && !subject)) throw new ScheduleError("invalid");
-  const lead = await getUserLead(userId, leadId);
+  const lead = await getUserLead(scope, leadId);
   if (!lead) throw new ScheduleError("not_found");
-  const recipient = channel === "email" ? (await getLeadPainBrief(userId, leadId))?.email ?? "" : await getLeadWhatsApp(userId, leadId);
+  const recipient = channel === "email" ? (await getLeadPainBrief(scope, leadId))?.email ?? "" : await getLeadWhatsApp(userId, leadId);
   if (!recipient || (channel === "email" && !isValidEmail(recipient))) throw new ScheduleError("recipient_missing");
   // The lead's own business (its batch); the active one only for leads without business data yet. Resolved here, never from the client.
-  const business = (await leadBusinesses(userId, [lead.id])).get(lead.id) || await getActiveBusinessId(userId);
+  const business = lead.businessId || scope.businessId;
   if (!(channel === "email" ? await hasGmail(userId, business || undefined) : await isWhatsAppConnected(userId, business || undefined))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
   await assertCanSchedule(userId, channel, 1, business || undefined);
   const row = await pocketBaseFetch<Row>(RECORDS, {
     method: "POST",
     body: JSON.stringify({ user: userId, ...(business ? { business } : {}), channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
   });
+  logTeamActivity(scope, "message_scheduled", { targetType: "lead", targetId: lead.id, meta: { channel, scheduledId: row.id, sendAt } });
   return toMessage(row);
 }
 
 /** Pending, failed and recent (14 days) scheduled messages of the user (of one business with a scope), soonest first. */
 export async function listScheduled(owner: Owner): Promise<ScheduledMessage[]> {
   const since = pbDate(new Date(Date.now() - 14 * 24 * 60 * 60_000).toISOString());
+  // Las filas cuelgan del dueño y del negocio (sin relación a lead): el filtro es de nivel negocio para todos los roles
+  // y a quien no ve todos los leads (vendedor) se le dejan solo los mensajes de sus leads, abajo.
+  const level: Owner = typeof owner === "string" ? owner : { userId: owner.userId, businessId: owner.businessId };
   // f.contact = user + business (user only when `owner` is a plain userId); falls back to the user filter until the migration is applied.
-  const items = await withScope(owner, (f) => pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${new URLSearchParams({
+  const items = await withScope(level, (f) => pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${new URLSearchParams({
     filter: `${f.contact} && (status = "scheduled" || status = "sending" || status = "queued" || status = "delivered" || status = "failed" || send_at >= ${quote(since)})`,
     sort: "send_at",
     perPage: "200",
     skipTotal: "1",
   })}`));
-  return items.items.map(toMessage);
+  const messages = items.items.map(toMessage);
+  if (typeof owner === "string" || !seesOnlyOwnLeads(owner)) return messages;
+  const visible = await visibleLeadIds(owner, messages.map((message) => message.leadId));
+  return messages.filter((message) => visible.has(message.leadId));
 }
 
-async function getOwnRow(userId: string, id: string) {
+/** Vendedor: sin leads_all solo ve lo que cuelga de los lotes que creó. */
+const seesOnlyOwnLeads = (scope: BusinessScope) => Boolean(scope.role) && !can(scope.role, "leads_all");
+
+/** Ids (de los pedidos) de leads que el scope puede ver; una consulta por cada 80 ids. */
+async function visibleLeadIds(scope: BusinessScope, leadIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(leadIds.filter((id) => ID.test(id)))];
+  const visible = new Set<string>();
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    const found = await withScope(scope, (f) => pocketBaseFetch<{ items: { id: string }[] }>(`/api/collections/leads/records?${new URLSearchParams({
+      filter: `${f.lead} && (${part.map((id) => `id = ${quote(id)}`).join(" || ")})`, fields: "id", perPage: String(part.length), skipTotal: "1",
+    })}`));
+    for (const item of found.items) visible.add(item.id);
+  }
+  return visible;
+}
+
+/** `userId` = dueño (las filas son suyas). Con `actor`, un vendedor solo toca mensajes de sus propios leads. */
+async function getOwnRow(userId: string, id: string, actor?: BusinessScope) {
   if (!ID.test(id)) throw new ScheduleError("not_found");
   const row = await pocketBaseFetch<Row>(`${RECORDS}/${encodeURIComponent(id)}`).catch(() => null);
   if (!row || row.user !== userId) throw new ScheduleError("not_found");
+  // Con actor, solo los mensajes del negocio activo (no los de otro negocio del mismo dueño).
+  if (actor && cleanBusinessId(row.business) !== (actor.businessId || "")) throw new ScheduleError("not_found");
+  if (actor && seesOnlyOwnLeads(actor) && !(await visibleLeadIds(actor, [row.lead_id])).has(row.lead_id)) throw new ScheduleError("not_found");
   return row;
 }
 
 /** Cancel, or reschedule / edit (also retries a failed one). Only rows not sent yet. */
-export async function updateScheduled(userId: string, id: string, input: { action?: unknown; sendAt?: unknown; subject?: unknown; body?: unknown }): Promise<ScheduledMessage> {
-  const row = await getOwnRow(userId, id);
+export async function updateScheduled(userId: string, id: string, input: { action?: unknown; sendAt?: unknown; subject?: unknown; body?: unknown }, actor?: BusinessScope): Promise<ScheduledMessage> {
+  const row = await getOwnRow(userId, id, actor);
   if (row.status !== "scheduled" && row.status !== "failed") throw new ScheduleError("not_editable");
   if (input.action === "cancel") {
-    return toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }));
+    const cancelled = toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }));
+    if (actor) logTeamActivity(actor, "message_scheduled", { targetType: "lead", targetId: row.lead_id, meta: { channel: row.channel, scheduledId: row.id, cancelled: true } });
+    return cancelled;
   }
   const sendAt = parseSendAt(input.sendAt);
   if (!sendAt) throw new ScheduleError("invalid_send_at");
   const body = cleanText(input.body, row.channel === "email" ? EMAIL_BODY_MAX : WHATSAPP_TEXT_MAX);
   const subject = row.channel === "email" ? cleanText(input.subject, SUBJECT_MAX) : "";
   if (!body || (row.channel === "email" && !subject)) throw new ScheduleError("invalid");
-  return toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, {
+  const updated = toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, {
     method: "PATCH",
     body: JSON.stringify({ send_at: pbDate(sendAt), subject, body, status: "scheduled", error: "" }),
   }));
+  if (actor) logTeamActivity(actor, "message_scheduled", { targetType: "lead", targetId: row.lead_id, meta: { channel: row.channel, scheduledId: row.id, rescheduled: true } });
+  return updated;
 }
 
 const patchRow = (id: string, data: Record<string, unknown>) => pocketBaseFetch(`${RECORDS}/${id}`, { method: "PATCH", body: JSON.stringify(data) });

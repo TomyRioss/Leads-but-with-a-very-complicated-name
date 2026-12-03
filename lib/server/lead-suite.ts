@@ -21,7 +21,9 @@ import {
 import { chunk, parseArchiveIds } from "@/lib/lead-archive";
 import { activityFromMetrics, storedRank, weeklyRankIndex } from "@/lib/lead-suite-weekly-rank";
 import { PocketBaseRequestError, createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { withScope, ownerUserId, type BusinessScope, type Owner } from "@/lib/server/business-scope";
+import { withScope, ownerUserId, scopeActorId, type BusinessScope, type Owner } from "@/lib/server/business-scope";
+import { logTeamActivity } from "@/lib/server/teams/activity";
+import type { TeamAction } from "@/lib/teams";
 import type { AnalysisDetail } from "@/lib/types";
 
 type List<T> = { items: T[]; page: number; totalPages: number };
@@ -38,6 +40,16 @@ type ContactRow = {
 type ReportRow = { id: string; week_start: string; summary?: string; suggestions?: unknown; metrics?: LeadSuiteMetrics; sent_at?: string };
 
 const quote = (value: string) => JSON.stringify(value);
+
+/** Registra en team_activity lo que hizo el actor del scope. Solo con un scope resuelto (los userId sueltos de workers/cron no son actores). Fire-and-forget. */
+function logLead(owner: Owner, action: TeamAction, targetId: string, meta: Record<string, string | number | boolean> = {}, targetType = "lead") {
+  if (typeof owner !== "string") logTeamActivity(owner, action, { targetType, targetId, meta });
+}
+const logStatusChange = (owner: Owner, leadId: string, from: string, to: string) => {
+  if (from !== to) logLead(owner, "lead_status_change", leadId, { from, to });
+};
+/** Datos del negocio (reportes semanales): del dueño y el negocio, para cualquier rol; no se filtran por lotes del actor. */
+const businessLevel = (scope: BusinessScope): BusinessScope => ({ userId: scope.userId, businessId: scope.businessId });
 /** Respuestas que viajan a la tarjeta "Respuestas recientes" (se paginan en el cliente). */
 const RECENT_REPLIES_LIMIT = 50;
 const listPath = (collection: string, params: Record<string, string>) => `/api/collections/${collection}/records?${new URLSearchParams(params).toString()}`;
@@ -137,6 +149,7 @@ export async function listSidebarLeads(scope: BusinessScope, view: SidebarView, 
 export async function setLeadSaved(owner: Owner, leadId: string, saved: boolean): Promise<boolean> {
   if (!(await getUserLead(owner, leadId))) return false;
   await pocketBaseFetch(recordPath("leads", leadId), { method: "PATCH", body: JSON.stringify({ saved_at: saved ? toPbDate(new Date().toISOString()) : "" }) });
+  logLead(owner, "lead_update", leadId, { saved });
   return true;
 }
 
@@ -161,6 +174,7 @@ export async function setLeadsSaved(owner: Owner, leadIds: string[], saved: bool
     }));
     savedIds.push(...results.filter((id): id is string => Boolean(id)));
   }
+  if (savedIds.length) logLead(owner, "lead_update", savedIds.length === 1 ? savedIds[0] : "", { saved, count: savedIds.length });
   return savedIds;
 }
 
@@ -271,6 +285,7 @@ export async function setLeadsArchived(owner: Owner, leadIds: string[], archived
     }));
     done.push(...results.filter((id): id is string => Boolean(id)));
   }
+  logLead(owner, "lead_update", done.length === 1 ? done[0] : "", { archived, count: done.length });
   return done;
 }
 
@@ -324,6 +339,7 @@ export async function recordLeadContact(owner: Owner, input: RecordContactInput,
     method: "PATCH",
     body: JSON.stringify({ contact_status: nextStatus, last_contacted_at: toPbDate(lastContactedAt) }),
   });
+  logStatusChange(owner, lead.id, lead.contactStatus, nextStatus);
   return toContact(created, lead.name);
 }
 
@@ -344,6 +360,7 @@ export async function updateLeadContactStatus(owner: Owner, leadId: string, stat
   if (!isContactStatus(status)) throw new Error("Invalid status.");
   const lead = await requireLead(owner, leadId);
   await pocketBaseFetch(recordPath("leads", lead.id), { method: "PATCH", body: JSON.stringify({ contact_status: status }) });
+  logStatusChange(owner, lead.id, lead.contactStatus, status);
   return { ...lead, contactStatus: status };
 }
 
@@ -381,7 +398,7 @@ export type LeadContactPatch = Partial<Pick<RecordContactInput, "channel" | "mes
 export async function updateLeadContact(owner: Owner, contactId: string, patch: LeadContactPatch): Promise<LeadContact> {
   const contact = await getLeadContact(owner, contactId);
   if (!contact) throw new Error("Contact not found.");
-  await requireLead(owner, contact.leadId);
+  const lead = await requireLead(owner, contact.leadId);
   const body: Record<string, string> = {};
   if (patch.channel !== undefined) body.channel = normalizeChannel(patch.channel);
   if (patch.message !== undefined) body.message = patch.message.slice(0, 4000);
@@ -397,6 +414,7 @@ export async function updateLeadContact(owner: Owner, contactId: string, patch: 
   }
   const saved = await pocketBaseFetch<ContactRow>(recordPath("lead_contacts", contact.id), { method: "PATCH", body: JSON.stringify(body) });
   if (body.contacted_at || body.status) await refreshLeadSummary(owner, contact.leadId, patch.status);
+  if (patch.status) logStatusChange(owner, lead.id, lead.contactStatus, patch.status);
   return toContact(saved, contact.leadName);
 }
 
@@ -406,6 +424,7 @@ export async function deleteLeadContact(owner: Owner, contactId: string): Promis
   await requireLead(owner, contact.leadId);
   await pocketBaseFetch(recordPath("lead_contacts", contact.id), { method: "DELETE" });
   await refreshLeadSummary(owner, contact.leadId);
+  logLead(owner, "lead_contact_note", contact.leadId, { deleted: true, contactId: contact.id }, "lead");
   return contact;
 }
 
@@ -540,7 +559,7 @@ export async function saveWeeklyReport(scope: BusinessScope, report: WeeklyRepor
     sent_at: report.sentAt ? toPbDate(report.sentAt) : "",
   });
   // f.contact = usuario + negocio: sirve igual para cualquier colección con ambas columnas (reportes incluidos).
-  const existing = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string }>>(listPath("lead_suite_reports", {
+  const existing = await withScope(businessLevel(scope), (f) => pocketBaseFetch<List<{ id: string }>>(listPath("lead_suite_reports", {
     filter: `${f.contact} && week_start = ${quote(weekStart)}`,
     perPage: "1",
     skipTotal: "1",
@@ -553,7 +572,7 @@ export async function saveWeeklyReport(scope: BusinessScope, report: WeeklyRepor
 export async function getLatestWeeklyReport(scope: BusinessScope): Promise<WeeklyReport | null> {
   let result: List<ReportRow>;
   try {
-    result = await withScope(scope, (f) => pocketBaseFetch<List<ReportRow>>(listPath("lead_suite_reports", {
+    result = await withScope(businessLevel(scope), (f) => pocketBaseFetch<List<ReportRow>>(listPath("lead_suite_reports", {
       filter: f.contact,
       sort: "-week_start",
       perPage: "1",
@@ -667,6 +686,8 @@ export async function addManualLead(scope: BusinessScope, input: ManualLeadInput
     body: JSON.stringify({
       user: userId,
       business: scope.businessId,
+      // Quien lo creó: el vendedor solo ve los lotes propios (el "Manual" de cada vendedor es suyo).
+      created_by: scopeActorId(scope),
       keywords: [MANUAL_BATCH_COUNTRY],
       country: MANUAL_BATCH_COUNTRY,
       province: "",
@@ -702,6 +723,7 @@ export async function addManualLead(scope: BusinessScope, input: ManualLeadInput
   }]);
   if (!created) throw new Error("Couldn't save the lead.");
   await pocketBaseFetch(recordPath("lead_batches", batchId), { method: "PATCH", body: JSON.stringify(isNewBatch ? { "result_count+": 1 } : { "result_count+": 1, "requested_count+": 1 }) });
+  logLead(scope, "lead_update", batchId, { manual: true }, "batch");
   const saved = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
     filter: `batch = ${quote(batchId)} && name = ${quote(name)}`,
     sort: "-created_at",
@@ -826,6 +848,7 @@ export async function updateUserLead(owner: Owner, leadId: string, patch: LeadEd
   }
   if (!Object.keys(body).length) return lead;
   await pocketBaseFetch(recordPath("leads", lead.id), { method: "PATCH", body: JSON.stringify(body) });
+  logLead(owner, "lead_update", lead.id, { fields: Object.keys(body).join(",") });
   return {
     ...lead,
     ...(body.name !== undefined ? { name: body.name } : {}),

@@ -84,10 +84,11 @@ export async function collectPeople(plan: PeopleSearchPlan, req: PeopleSearchReq
  * planAndRoute → batch → collectPeople → persist.
  * `signal` is the client's: if it aborts, nothing is delivered (the caller refunds everything).
  */
-export async function runPeopleSearch(userId: string, req: PeopleSearchRequest, signal?: AbortSignal, businessId?: string): Promise<PeopleSearchResult> {
+/** `userId` = dueño del negocio (paga y es dueño de los datos); `createdBy` = actor del request. */
+export async function runPeopleSearch(userId: string, req: PeopleSearchRequest, signal?: AbortSignal, businessId?: string, createdBy?: string): Promise<PeopleSearchResult> {
   const plan = await planAndRoute(req, signal, userId);
   if (signal?.aborted) throw new PeopleSearchAbortedError();
-  const batch = await createPeopleBatch(userId, req, plan, businessId);
+  const batch = await createPeopleBatch(userId, req, plan, businessId, createdBy);
   try {
     const { people, failedSources } = await collectPeople(plan, req, signal, userId);
     if (signal?.aborted) throw new PeopleSearchAbortedError();

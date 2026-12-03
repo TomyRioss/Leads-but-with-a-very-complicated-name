@@ -41,9 +41,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
   // Already signed in: straight to the app (or the requested return path).
   useEffect(() => {
-    next.current = safeNextPath(new URLSearchParams(window.location.search).get("next"));
+    const params = new URLSearchParams(window.location.search);
+    const invite = params.get("invite");
+    // Con invitación y sesión previa: a la pantalla de la invitación, que la acepta.
+    next.current = safeNextPath(params.get("next")) ?? (invite ? `${getPathname({ href: "/teams/join", locale })}?token=${encodeURIComponent(invite)}` : null);
     void getSession().then(async (session) => { if (session.user) window.location.replace(await home()); });
-  }, [home]);
+  }, [home, locale]);
 
   // Full navigation (like /buscar's reload) so the app starts from the new session cookie.
   return <AuthForm initialMode={mode} paths={paths} onAuthenticated={() => void home().then((path) => window.location.assign(path))} />;

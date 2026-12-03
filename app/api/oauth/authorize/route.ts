@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { rateLimited } from "@/lib/server/rate-limit";
 import { hasActivePlan } from "@/lib/server/usage-limits";
+import { resolvePayerId } from "@/lib/server/workspace/active";
 import {
   authorizationRedirect,
   issueAuthorizationCode,
@@ -23,7 +24,8 @@ async function gate(request: Request) {
     const session = await getCurrentUser(request);
     if (!session) return json({ error: "login_required" }, 401);
     if (rateLimited(`oauth-authorize:${session.user.id}`, 30, 60_000)) return json({ error: "rate_limited" }, 429);
-    if (session.user.role !== "owner" && !(await hasActivePlan(session.user.id))) {
+    // El plan es el del dueño del negocio activo (un miembro del equipo usa el de su equipo).
+    if (session.user.role !== "owner" && !(await hasActivePlan(await resolvePayerId(session.user.id)))) {
       return withRefreshedSession(json({ error: "plan_required" }, 402), session.token);
     }
     return session;

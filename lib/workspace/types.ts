@@ -22,6 +22,7 @@ export type Business = {
   marketsConfirmed?: boolean; // paso 3
   channels?: ProposalChannel[]; // paso 5
   onboardingStep?: OnboardingStep; // paso donde quedó; "done" al terminar
+  role?: "owner" | "admin" | "seller"; // rol del usuario en este negocio (equipos); ausente = dueño
 };
 
 export type BusinessMarket = { country: string; region: string }; // region "" = todo el país

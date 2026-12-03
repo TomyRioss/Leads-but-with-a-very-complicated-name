@@ -1,4 +1,5 @@
-import { isWhatsAppConfigured, stopWhatsAppSession, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
+import { isWhatsAppConfigured, stopBusinessWhatsAppSession, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
+import { guardActive } from "@/lib/server/teams/guard";
 import { json, requireUser, sameOrigin } from "../../google/_shared";
 
 export async function POST(request: Request) {
@@ -7,7 +8,9 @@ export async function POST(request: Request) {
   if (!user) return json({ error: "unauthorized" }, 401);
   if (!isWhatsAppConfigured()) return json({ status: "disconnected" });
   try {
-    return json(await stopWhatsAppSession(user.id));
+    const grant = await guardActive(user.id, "integrations_manage");
+    if (!grant.ok) return grant.code === "no_active_business" ? json({ status: "disconnected" }) : json({ error: grant.code }, grant.status);
+    return json(await stopBusinessWhatsAppSession(grant.scope.businessId, grant.scope.userId));
   } catch (error) {
     // No active business: nothing is linked.
     if (error instanceof WhatsAppNotConnectedError) return json({ status: "disconnected" });

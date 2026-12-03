@@ -11,7 +11,7 @@ import es from "react-phone-number-input/locale/es.json";
 import en from "react-phone-number-input/locale/en.json";
 import { BrandMark } from "./brand-logo";
 import { TurnstileField, type TurnstileFieldHandle } from "./turnstile-field";
-import { Link } from "@/i18n/navigation";
+import { getPathname, Link } from "@/i18n/navigation";
 import "./auth-steps.css";
 import "./auth-layout.css";
 import { getSession, invalidateSession } from "@/lib/client/session";
@@ -486,7 +486,10 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
   const [busy, setBusy] = useState(false);
   // Google's callback lands here with ?authStep=phone or ?authError=google. Read as an external store: null while prerendering.
   const phoneStep = useQueryParam("authStep") === "phone";
-  const googleFailed = useQueryParam("authError") === "google";
+  // authError=invite&inviteError=<code>: Google no pudo sumar la invitación (invalid_token, expired, email_mismatch, forbidden…).
+  const authError = useQueryParam("authError");
+  const inviteErrorCode = useQueryParam("inviteError") ?? "";
+  const googleFailed = authError === "google" || authError === "invite";
   const [googleErrorCleared, setGoogleErrorCleared] = useState(false);
   // A duplicate Google callback (e.g. account clicked again while the first one was still loading) fails with
   // authError=google after the first run already set the session cookie. Show the error only once /api/auth/me confirms there is no session;
@@ -499,7 +502,9 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
     getSession().then((session) => { if (!session.user) signedOut(); }, signedOut);
     return () => { live = false; };
   }, [googleFailed]);
-  const shownError = error || (googleFailed && googleSignedOut && !googleErrorCleared ? t("googleLoginFailed") : "");
+  const teamErrors = useTranslations("Teams.errors");
+  const authFailedMessage = authError === "invite" ? teamErrors((["invalid_token", "expired", "email_mismatch", "forbidden", "removed", "team_full"] as const).find((code) => code === inviteErrorCode) ?? "generic") : t("googleLoginFailed");
+  const shownError = error || (googleFailed && googleSignedOut && !googleErrorCleared ? authFailedMessage : "");
   const clearError = () => {
     setError("");
     setGoogleErrorCleared(true);
@@ -508,7 +513,28 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
   // `?next=` return path (e.g. the MCP consent page), read on mount: switching login/register drops the query.
   // The Google route validates it server-side.
   const nextPath = useRef<string | null>(null);
-  useEffect(() => { nextPath.current = new URLSearchParams(window.location.search).get("next"); }, []);
+  // `?invite=` (invitación a un equipo): se conserva al cambiar login/register, viaja con el registro o se acepta tras el login.
+  const inviteToken = useRef("");
+  const teams = useTranslations("Teams");
+  const [invite, setInvite] = useState<{ business: string; role: "admin" | "seller" } | null>(null);
+  const joinPath = (token: string) => `${getPathname({ href: "/teams/join", locale })}?token=${encodeURIComponent(token)}`;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    inviteToken.current = params.get("invite") ?? "";
+    // Con Google la invitación viaja al callback (cookie) y se acepta allá: no se vuelve a la pantalla de la invitación (un mail ya usado ahí figuraría como inválido).
+    nextPath.current = params.get("next");
+    if (!inviteToken.current) return;
+    let live = true;
+    void fetch(`/api/teams/join?token=${encodeURIComponent(inviteToken.current)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { business?: { name?: string }; role?: "admin" | "seller"; email?: string; valid?: boolean } | null) => {
+        if (!live || !payload?.valid || !payload.business?.name || !payload.role) return;
+        setInvite({ business: payload.business.name, role: payload.role });
+        if (payload.email) setEmail((current) => current || payload.email!);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -546,7 +572,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
       const response = await fetch(`/api/auth/${mode === "register" ? "register" : "login"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(mode === "register" ? { email, phone, password, passwordConfirm, locale, captcha } : { email, password, captcha }),
+        body: JSON.stringify(mode === "register" ? { email, phone, password, passwordConfirm, locale, captcha, ...(inviteToken.current ? { invite: inviteToken.current } : {}) } : { email, password, captcha }),
       });
       invalidateSession(); // new cookie: never reuse the previous session
       const payload = await response.json();
@@ -557,6 +583,18 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
       if (!response.ok) throw new Error(payload.error || t("loginFailed"));
       if (payload.verificationRequired) {
         setVerifyStep({ email: email.trim().toLowerCase(), sent: Boolean(payload.verificationSent), fromLogin: false });
+        return;
+      }
+      if (inviteToken.current) {
+        // Invitación a un equipo: se acepta acá mismo y se entra a la app; si falla, la pantalla de la invitación explica por qué.
+        if (mode === "login") {
+          const joined = await fetch("/api/teams/join", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: inviteToken.current }) })
+            .then(async (joinResponse) => (joinResponse.ok ? ((await joinResponse.json().catch(() => ({}))) as { businessId?: string }) : null))
+            .catch(() => null);
+          if (!joined) { window.location.assign(joinPath(inviteToken.current)); return; }
+          if (joined.businessId) await fetch("/api/businesses/active", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ businessId: joined.businessId }) }).catch(() => undefined);
+        }
+        window.location.assign(getPathname({ href: "/lead-suite", locale }));
         return;
       }
       // A return path (validated by AuthPage) wins over the owner panel, so owners can finish e.g. the MCP consent.
@@ -576,7 +614,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
   function changeMode(nextMode: "login" | "register") {
     setMode(nextMode);
     if (!paths) return;
-    window.history.replaceState(null, "", paths[nextMode]);
+    window.history.replaceState(null, "", inviteToken.current ? `${paths[nextMode]}?invite=${encodeURIComponent(inviteToken.current)}` : paths[nextMode]);
     document.title = t(nextMode === "register" ? "registerTitle" : "loginTitle");
   }
 
@@ -610,9 +648,11 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
           <>
           {!embedded && <h1 id="auth-title" tabIndex={-1}>{mode === "register" ? t("registerTitle") : t("loginTitle")}<span className="brand-dot" aria-hidden="true">.</span></h1>}
           {!embedded && <p className="auth-intro">{mode === "register" && t("registerIntro")}{t("privateIntro")}</p>}
+          {invite ? <p className="mt-3 rounded-lg border border-(color:--lime-dark) bg-(--ash-50) px-3 py-2.5 text-sm font-medium text-(color:--ink)" role="status">{teams("join.context", { business: invite.business, role: teams(`roles.${invite.role}`) })}</p> : null}
           <a className="google-auth-button" href={`/api/auth/google?locale=${locale}`} onClick={(event) => {
             // The default navigation then follows the updated href.
-            if (nextPath.current) event.currentTarget.href = `/api/auth/google?locale=${locale}&next=${encodeURIComponent(nextPath.current)}`;
+            const extra = `${nextPath.current ? `&next=${encodeURIComponent(nextPath.current)}` : ""}${inviteToken.current ? `&invite=${encodeURIComponent(inviteToken.current)}` : ""}`;
+            if (extra) event.currentTarget.href = `/api/auth/google?locale=${locale}${extra}`;
           }}><FcGoogle size={18} aria-hidden="true" /><span>{t("continueWithGoogle")}</span></a>
           <div className="auth-divider" aria-hidden="true"><span>{t("orContinueWithEmail")}</span></div>
           <form className="auth-fields" onSubmit={submit}>

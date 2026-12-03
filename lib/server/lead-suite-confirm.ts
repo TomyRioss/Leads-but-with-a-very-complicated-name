@@ -2,12 +2,16 @@ import { applyPendingChange, StaleChangeError, verifyPendingChange } from "@/lib
 import { sendBusinessId, withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
 import { GmailNotConnectedError, GmailQuotaError, GmailValidationError } from "@/lib/server/google-gmail";
 import { isWhatsAppConnected, WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
-import { CreditOperationBusyError, InsufficientCreditsError } from "@/lib/server/credits";
+import { CreditOperationBusyError, InsufficientCreditsError, MemberCapExceededError } from "@/lib/server/credits";
 import { parseSendAt, SCHEDULABLE_KINDS, ScheduleError, scheduleFromCard, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { hasGmail } from "@/lib/server/google-connections";
 import { getTranslator } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
 import { markLeadtitaDraftsSent } from "@/lib/server/leadtita-drafts";
+import { scopeForBusiness } from "@/lib/server/teams/access";
+import { logTeamActivity } from "@/lib/server/teams/activity";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import type { BusinessScope } from "@/lib/business-scope";
 
 const SKIP_NEEDS_CONFIRMATION = new Set<string>(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 const SKIP_CREDIT_SHARE = 0.3;
@@ -19,6 +23,31 @@ export type ConfirmInput = { token: unknown; keywords?: unknown; edits?: unknown
 export type ConfirmOutcome =
   | { ok: true; result: unknown }
   | { ok: false; status: number; code?: string; error?: string; extra?: Record<string, number> };
+
+/**
+ * Scope del envío: negocio por el que sale (el del lead de la tarjeta) con su dueño, que es quien tiene las conexiones de
+ * WhatsApp / Gmail, los cupos y las filas de "Programados". Cae al scope activo del usuario si no hay negocio.
+ */
+async function sendScope(userId: string, businessId: string | undefined): Promise<BusinessScope> {
+  return (businessId ? await scopeForBusiness(userId, businessId).catch(() => null) : null) ?? await resolveBusinessScope(userId);
+}
+
+type CardPayload = { kind: string; leadId: string; rows?: Record<string, string>[] };
+/** Negocio y scope del envío de una tarjeta (el del lead de su primer mensaje), resueltos una sola vez por confirmación. */
+async function cardSend(userId: string, payload: CardPayload): Promise<{ businessId: string | undefined; scope: BusinessScope }> {
+  const businessId = await sendBusinessId(userId, payload.kind === "send_email" ? payload.leadId : payload.rows?.[0]?.leadId);
+  return { businessId, scope: await sendScope(userId, businessId) };
+}
+
+/** Actividad de un envío ya confirmado: una fila por tarjeta con cuántos mensajes salieron (nunca el texto). */
+function logSend(scope: BusinessScope, payload: CardPayload, result: unknown) {
+  const summary = ((result ?? {}) as { summary?: { queued?: number; delivered?: number; scheduled?: number } }).summary ?? {};
+  const whatsapp = payload.kind === "send_whatsapp_batch";
+  const count = Number(whatsapp ? summary.queued : summary.delivered) || 0;
+  if (!count) return;
+  const leadId = payload.kind === "send_email" ? payload.leadId : payload.rows?.length === 1 ? payload.rows[0].leadId ?? "" : "";
+  logTeamActivity(scope, whatsapp ? "message_sent_whatsapp" : "message_sent_email", { targetType: leadId ? "lead" : "card", targetId: leadId, meta: { count } });
+}
 
 const fail = (status: number, code?: string, extra?: Record<string, number>): ConfirmOutcome => ({ ok: false, status, ...(code ? { code } : {}), ...(extra ? { extra } : {}) });
 
@@ -48,9 +77,11 @@ export async function confirmPendingChange(user: { id: string; credits: number }
     try {
       const whatsapp = payload.kind === "send_whatsapp_batch";
       // Mismo negocio que el envío (el del lead de la tarjeta), no el activo de ahora.
-      const businessId = await sendBusinessId(user.id, payload.kind === "send_email" ? payload.leadId : payload.rows?.[0]?.leadId);
-      if (!(whatsapp ? await isWhatsAppConnected(user.id, businessId) : await hasGmail(user.id, businessId))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
-      const { scheduled, replayed } = await scheduleFromCard(user.id, payload, when);
+      const { businessId, scope } = await cardSend(user.id, payload);
+      // Conexiones, cupo y filas programadas son del dueño del negocio.
+      if (!(whatsapp ? await isWhatsAppConnected(scope.userId, businessId) : await hasGmail(scope.userId, businessId))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
+      const { scheduled, replayed } = await scheduleFromCard(scope.userId, payload, when, { businessId: scope.businessId || undefined });
+      if (scheduled > 0) logTeamActivity(scope, "message_scheduled", { targetType: payload.kind === "send_email" ? "lead" : "card", targetId: payload.kind === "send_email" ? payload.leadId : "", meta: { channel: whatsapp ? "whatsapp" : "email", count: scheduled, sendAt: when } });
       // The card's Leadtita drafts are now owned by "Programados" (the dispatcher sends them): mark them sent so they
       // aren't sent a second time from /propuestas.
       if (scheduled > 0 || replayed > 0) {
@@ -60,7 +91,8 @@ export async function confirmPendingChange(user: { id: string; credits: number }
           ...(typeof extra.proposalId === "string" ? [{ id: extra.proposalId, subject: String(extra.subject ?? ""), body: String(extra.body ?? "") }] : []),
           ...(payload.rows ?? []).flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : [])),
         ];
-        await markLeadtitaDraftsSent(user.id, sent);
+        // Los borradores cuelgan del dueño del negocio (así los guardó Leadtita), no de quien confirma.
+        await markLeadtitaDraftsSent(scope.userId, sent);
       }
       return { ok: true, result: { kind: payload.kind, leadName: payload.leadName, summary: { scheduled, sendAt: when, ...(replayed && !scheduled ? { replayed: true } : {}) } } };
     } catch (error) {
@@ -71,13 +103,17 @@ export async function confirmPendingChange(user: { id: string; credits: number }
   }
 
   // WhatsApp quota is monthly and already counts queued + scheduled messages: refuse a batch that doesn't fit.
-  if (payload.kind === "send_whatsapp_batch") {
-    const quota = await whatsAppMonthlyUsage(user.id, await sendBusinessId(user.id, payload.rows?.[0]?.leadId)).catch(() => null);
+  const sending = SCHEDULABLE_KINDS.has(payload.kind) ? await cardSend(user.id, payload).catch(() => null) : null;
+  if (payload.kind === "send_whatsapp_batch" && sending) {
+    // El cupo mensual de WhatsApp es del plan del dueño del negocio.
+    const quota = await whatsAppMonthlyUsage(sending.scope.userId, sending.businessId).catch(() => null);
     if (quota && (payload.rows?.length ?? 0) > quota.remaining) return fail(429, "whatsapp_monthly_limit", { remaining: quota.remaining });
   }
 
   try {
-    return { ok: true, result: await applyPendingChange(user.id, payload, { locale: opts.locale }) };
+    const result = await applyPendingChange(user.id, payload, { locale: opts.locale });
+    if (sending) logSend(sending.scope, payload, result);
+    return { ok: true, result };
   } catch (error) {
     if (error instanceof StaleChangeError) return { ok: false, status: 409, code: "stale", error: error.message };
     if (error instanceof GmailNotConnectedError) return fail(409, "needs_gmail");
@@ -88,6 +124,7 @@ export async function confirmPendingChange(user: { id: string; credits: number }
     }
     if (error instanceof InsufficientCreditsError) return fail(402, "no_credits", { available: error.available, required: error.required });
     if (error instanceof CreditOperationBusyError) return fail(409, "credit_busy");
+    if (error instanceof MemberCapExceededError) return fail(409, "member_cap_exceeded");
     if (error instanceof GmailQuotaError) return fail(429, "gmail_quota");
     if (error instanceof GmailValidationError) return fail(400, "invalid");
     console.error("Lead Suite confirm failed", error);

@@ -10,6 +10,7 @@
       "unauthorized": "Tu sesión terminó. Iniciá sesión de nuevo.",
       "not_found": "No encontramos ese elemento en tu cuenta.",
       "insufficient_credits": "No tenés créditos suficientes para buscar más leads.",
+      "member_cap_exceeded": "Alcanzaste tu tope mensual de créditos. Pedile más al administrador.",
       "credit_busy": "Ya hay otra operación usando tus créditos. Esperá unos segundos.",
       "invalid_request": "Los datos enviados no son válidos.",
       "rate_limited": "Demasiados intentos. Esperá un momento.",

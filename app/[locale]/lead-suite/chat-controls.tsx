@@ -8,6 +8,7 @@ import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { Popover } from "@/app/ui/popover";
 import { PermissionControl } from "./chat-permissions";
+import { useTeamAccess } from "@/app/team-access";
 
 export type LeadtitaMode = "seller" | "generator" | "planner";
 export type LeadtitaSalesChannel = "whatsapp" | "gmail" | null;
@@ -27,6 +28,7 @@ export const OPEN_CHANNEL_CONNECT_EVENT = "leadta:open-channel-connect";
 
 export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTyping, onChannelsChange }: Props) {
   const t = useTranslations("leadSuiteChat");
+  const { canManageBusiness } = useTeamAccess();
   const [open, setOpen] = useState<"mode" | "sales" | null>(null);
   const [connectView, setConnectView] = useState<"whatsapp" | "gmail" | null>(null);
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
@@ -152,8 +154,8 @@ export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTypin
                     <span><strong>WhatsApp</strong><small>{statusErrors.whatsapp ? t("salesStatusError") : waConnected ? t("salesConnected") : waStatus ? t(!waStatus.configured ? "salesUnavailable" : waStatus.status === "connecting" || waStatus.status === "qr" ? "salesConnecting" : "salesDisconnected") : t("salesChecking")}</small></span>
                     {salesChannel === "whatsapp" ? <Check className="is-selected" size={15} aria-hidden="true" /> : null}
                   </button>
-                  {!waConnected && waStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("whatsapp")}>{t("salesConnect")}</button> : null}
-                  {waConnected && disconnecting !== "whatsapp" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("whatsapp"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
+                  {canManageBusiness && !waConnected && waStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("whatsapp")}>{t("salesConnect")}</button> : null}
+                  {canManageBusiness && waConnected && disconnecting !== "whatsapp" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("whatsapp"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
                 </div>
                 {disconnectRow("whatsapp")}
                 <div className="ls-chat__sales-row">
@@ -162,8 +164,8 @@ export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTypin
                     <span><strong>Gmail</strong><small>{statusErrors.gmail ? t("salesStatusError") : gmailConnected ? `${t("salesConnected")}${googleStatus?.email ? ` · ${googleStatus.email}` : ""}` : googleStatus ? t(googleStatus.configured ? "salesDisconnected" : "salesUnavailable") : t("salesChecking")}</small></span>
                     {salesChannel === "gmail" ? <Check className="is-selected" size={15} aria-hidden="true" /> : null}
                   </button>
-                  {!gmailConnected && googleStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("gmail")}>{t("salesConnect")}</button> : null}
-                  {gmailConnected && disconnecting !== "gmail" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("gmail"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
+                  {canManageBusiness && !gmailConnected && googleStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("gmail")}>{t("salesConnect")}</button> : null}
+                  {canManageBusiness && gmailConnected && disconnecting !== "gmail" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("gmail"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
                 </div>
                 {disconnectRow("gmail")}
             </div>

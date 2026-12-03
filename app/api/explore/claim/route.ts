@@ -17,6 +17,8 @@ const STATUS: Record<ClaimResult, [number, string]> = {
  */
 export async function POST(request: NextRequest) {
   return withUser(request, "explore claim", async (user) => {
+    // Las cuentas member (invitadas a un equipo) no tienen negocios propios.
+    if (user.kind === "member") return json({ error: "forbidden" }, 403);
     const token = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value ?? "";
     if (!token || token.length > 200) return json({ error: "not_found" }, 404);
     const body = (await request.json().catch(() => null)) as { edits?: unknown } | null;

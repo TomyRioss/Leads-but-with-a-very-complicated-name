@@ -36,11 +36,11 @@ export async function POST(request: Request) {
     const scope = await resolveBusinessScope(session.user.id);
     if (!(await getUserBatch(scope, body.batchId))) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
     if (body.action === "check") {
-      const result = await analyzeBatchWhatsApp(session.user.id, body.batchId);
+      const result = await analyzeBatchWhatsApp(scope, body.batchId);
       if (!result) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
       return withRefreshedSession(NextResponse.json({ businessId: scope.businessId, ...result }), session.token);
     }
-    const result = await replaceNoWhatsApp(session.user.id, body.batchId, (topUp) =>
+    const result = await replaceNoWhatsApp(scope, body.batchId, (topUp) =>
       runBusinessSearch(session.user, { topUp }, { locale: resolveLocale(request), startedAt }));
     if ("error" in result) {
       if (result.error === "batch_not_found") return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });

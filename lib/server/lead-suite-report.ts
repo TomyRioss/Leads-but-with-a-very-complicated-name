@@ -2,7 +2,7 @@ import { CONTACT_CHANNELS, LEAD_SUITE_TIMEZONE, type LeadSuiteMetrics, type Week
 import { sendLeadSuiteWeeklyReport } from "@/lib/server/email";
 import { accountOutcome, alreadySent, hasWeeklyActivity, pendingSections, reportTargets, type ReportTarget } from "@/lib/lead-suite-report-plan";
 import { getLatestWeeklyReport, getLeadSuiteMetrics, listWeeklyReportUsers, saveWeeklyReport } from "@/lib/server/lead-suite";
-import { listBusinesses } from "@/lib/server/workspace/repository";
+import { listOwnedBusinesses } from "@/lib/server/workspace/repository";
 import type { Locale } from "@/lib/server/locale";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 import { saveWeekDistribution } from "@/lib/server/lead-suite-week-ranks";
@@ -149,7 +149,7 @@ async function buildBusinessSection(user: ReportUser, target: ReportTarget, week
  */
 async function processUser(user: ReportUser, weeks: ReturnType<typeof previousWeeks>): Promise<"sent" | "skipped"> {
   const locale = toLocale(user.locale);
-  const targets = reportTargets(await listBusinesses(user.id));
+  const targets = reportTargets(await listOwnedBusinesses(user.id));
   const built = await mapLimited(targets, businessConcurrency, (target) => buildBusinessSection(user, target, weeks, locale));
   const sections = pendingSections(built.filter((section): section is BusinessSection => Boolean(section)).map((section) => ({ ...section, sent: false })));
   if (!sections.length) return accountOutcome(0);

@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { isTemplateChannel, parseTemplateInput } from "@/lib/proposal-templates";
 import { createTemplate, listTemplates } from "@/lib/server/proposal-templates";
 import { withTemplates, writeLimited } from "@/lib/server/proposal-templates-http";
-import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { guardActive } from "@/lib/server/teams/guard";
 import { json, readJson } from "@/lib/server/workspace/http";
 
 // Plantillas de propuestas del negocio ACTIVO (el id nunca viene del cliente).
@@ -13,9 +13,11 @@ export async function GET(request: Request) {
   return withTemplates(request, "templates list", async (user) => {
     const channel = new URL(request.url).searchParams.get("channel");
     if (channel !== null && !isTemplateChannel(channel)) return json({ error: "invalid_request" }, 400);
-    const { businessId } = await resolveBusinessScope(user.id);
-    if (!businessId) return json({ businessId: "", templates: [] });
-    return json({ businessId, templates: await listTemplates(user.id, businessId, channel ?? undefined) });
+    // Lectura para todo el equipo: las plantillas son del negocio (user = dueño).
+    const grant = await guardActive(user.id);
+    if (!grant.ok) return json({ businessId: "", templates: [] });
+    const { businessId, userId: ownerId } = grant.scope;
+    return json({ businessId, templates: await listTemplates(ownerId, businessId, channel ?? undefined) });
   });
 }
 
@@ -24,9 +26,10 @@ export async function POST(request: Request) {
     if (writeLimited(user.id)) return json({ error: "rate_limited" }, 429);
     const input = parseTemplateInput(await readJson(request));
     if (!input) return json({ error: "invalid_request" }, 400);
-    const { businessId } = await resolveBusinessScope(user.id);
-    if (!businessId) return json({ error: "no_business" }, 409);
-    const outcome = await createTemplate(user.id, businessId, input);
+    // Crear plantillas es configurar el negocio: owner y admin (business_config).
+    const grant = await guardActive(user.id, "business_config");
+    if (!grant.ok) return json({ error: grant.code === "no_active_business" ? "no_business" : grant.code }, grant.status);
+    const outcome = await createTemplate(grant.scope.userId, grant.scope.businessId, input);
     return outcome.ok ? json({ template: outcome.value }, 201) : json({ error: outcome.code }, outcome.status);
   });
 }

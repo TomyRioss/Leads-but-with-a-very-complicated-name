@@ -7,6 +7,7 @@ import { errorTranslator } from "@/lib/server/locale";
 import { deleteBatchLeads, MAX_DELETE_LEADS, RECORD_ID } from "@/lib/server/leads";
 import { withScope } from "@/lib/server/business-scope";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 
 export async function DELETE(request: Request) {
   const t = errorTranslator(request);
@@ -37,6 +38,7 @@ export async function DELETE(request: Request) {
     const scope = await resolveBusinessScope(session.user.id);
     const result = await deleteBatchLeads(scope, batchId, leadIds);
     if ("error" in result) return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
+    if (result.deleted > 0) logTeamActivity(scope, "lead_update", { targetType: "batch", targetId: batchId, meta: { deleted: result.deleted } });
     return withRefreshedSession(NextResponse.json({ ...result, businessId: scope.businessId }), session.token);
   } catch (error) {
     console.error("PocketBase lead delete failed:", error);

@@ -7,6 +7,7 @@
     "connectedAs": "Conectado como {email}",
     "connected": "Conectado",
     "loading": "Revisando tu conexión…",
+    "adminConnects": "Solo el dueño o un administrador conecta este canal.",
     "retry": "Reintentar",
     "loadError": "No pudimos revisar tu conexión con Google.",
     "notConfigured": "Integración no configurada. Avísanos y la activamos.",

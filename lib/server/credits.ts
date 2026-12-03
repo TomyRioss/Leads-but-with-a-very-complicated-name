@@ -1,4 +1,6 @@
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { recordSpend, setSpendAmount, spentThisMonth, type SpendContext } from "@/lib/server/teams/spend";
+import { capAllows } from "@/lib/teams";
 
 export const CREDITS_PER_LEAD = 2;
 // El análisis de dolores es gratis: no se reservan ni cobran créditos.
@@ -21,6 +23,26 @@ export class InsufficientCreditsError extends Error {
     this.name = "InsufficientCreditsError";
   }
 }
+
+/** El miembro del equipo llegó a su tope mensual de créditos (409 member_cap_exceeded). */
+export class MemberCapExceededError extends Error {
+  readonly cap: number;
+  readonly spent: number;
+  readonly required: number;
+  constructor(cap: number, spent: number, required: number) {
+    super("Monthly credit cap reached for this member.");
+    this.cap = cap;
+    this.spent = spent;
+    this.required = required;
+    this.name = "MemberCapExceededError";
+  }
+}
+
+/**
+ * Quién gasta y dónde: `userId` de las funciones de abajo es SIEMPRE el pagador (dueño del negocio); el contexto agrega
+ * el negocio y el actor (miembro que usa los créditos) para el tope mensual y el registro credit_spend. Sin contexto = sin registro ni tope.
+ */
+export type CreditContext = SpendContext & { reason?: string };
 
 export class CreditOperationBusyError extends Error {
   constructor() {
@@ -63,8 +85,10 @@ async function acquireLock(userId: string) {
 }
 
 /** Atomic relative PATCH; returns the stored balance (falls back to `expected` if the response omits it). */
-export async function adjustCredits(userId: string, delta: number, expected: number) {
+export async function adjustCredits(userId: string, delta: number, expected: number, ctx?: CreditContext) {
   if (delta === 0) return expected;
+  // Un reembolso fuera de una reserva (p. ej. leads descartados por un filtro) resta del gasto del actor.
+  if (ctx) await recordSpend(ctx, userId, -delta, ctx.reason ?? (delta > 0 ? "refund" : "charge"));
   const record = await pocketBaseFetch<CreditUserRecord>(`/api/collections/users/records/${userId}`, {
     method: "PATCH",
     body: JSON.stringify(delta > 0 ? { "credits+": delta } : { "credits-": -delta }),
@@ -82,11 +106,12 @@ export async function adjustCredits(userId: string, delta: number, expected: num
   return balance;
 }
 
-export async function reserveCreditAmount(userId: string, requestedCredits: number) {
+export async function reserveCreditAmount(userId: string, requestedCredits: number, ctx?: CreditContext) {
   if (!Number.isFinite(requestedCredits) || requestedCredits < 0) throw new Error("Invalid credit amount.");
   const lock = await acquireLock(userId);
   let credits = 0;
   let settled = false;
+  let spendId = "";
 
   try {
     const user = await pocketBaseFetch<CreditUserRecord>(`/api/collections/users/records/${userId}`);
@@ -94,9 +119,23 @@ export async function reserveCreditAmount(userId: string, requestedCredits: numb
       ? user.credits
       : 0;
     if (credits < requestedCredits) throw new InsufficientCreditsError(credits, requestedCredits);
+    // Tope mensual del miembro, dentro del lock del pagador: dos búsquedas simultáneas del mismo equipo no lo superan.
+    if (ctx && requestedCredits > 0 && ctx.monthlyCap && ctx.monthlyCap > 0) {
+      // strict: sin la colección credit_spend no se puede verificar el tope, así que no se cobra (falla cerrado).
+      const spent = await spentThisMonth(ctx.businessId, ctx.actorId, new Date(), true);
+      if (!capAllows(ctx.monthlyCap, spent, requestedCredits)) throw new MemberCapExceededError(ctx.monthlyCap, spent, requestedCredits);
+    }
 
     // Relative writes ("credits-"/"credits+"): lock-free increments landing mid-operation are not overwritten.
     credits = await adjustCredits(userId, -requestedCredits, credits - requestedCredits);
+    if (ctx && requestedCredits > 0) {
+      spendId = await recordSpend(ctx, userId, requestedCredits, ctx.reason ?? "reserve");
+      if (!spendId && ctx.monthlyCap && ctx.monthlyCap > 0) {
+        // Sin registro del gasto el tope no puede contarlo: se devuelve la reserva y se rechaza.
+        await adjustCredits(userId, requestedCredits, credits + requestedCredits);
+        throw new Error("Spend ledger unavailable for a capped member.");
+      }
+    }
   } catch (error) {
     await pocketBaseFetch(`/api/collections/credit_locks/records/${lock.id}`, { method: "DELETE" }).catch(() => undefined);
     throw error;
@@ -111,6 +150,8 @@ export async function reserveCreditAmount(userId: string, requestedCredits: numb
       const { refund } = settleCredits(requestedCredits, chargedAmount);
       if (refund > 0) {
         credits = await adjustCredits(userId, refund, credits + refund);
+        // Lo que cuenta para el tope es lo cobrado de verdad.
+        if (spendId) await setSpendAmount(spendId, requestedCredits - refund);
       }
       settled = true;
       return credits;
@@ -134,8 +175,8 @@ export function settleCredits(reservedCredits: number, deliveredCredits: number)
 }
 
 /** `cost` prices N leads (e.g. featurePricing("lead_search", CREDITS_PER_LEAD).cost); the same one is used to reserve and settle. */
-export async function reserveLeadCredits(userId: string, leadCount: number, cost: (leads: number) => number = (leads) => leads * CREDITS_PER_LEAD) {
-  const reservation = await reserveCreditAmount(userId, cost(leadCount));
+export async function reserveLeadCredits(userId: string, leadCount: number, cost: (leads: number) => number = (leads) => leads * CREDITS_PER_LEAD, ctx?: CreditContext) {
+  const reservation = await reserveCreditAmount(userId, cost(leadCount), ctx);
   return {
     get balance() {
       return reservation.balance;

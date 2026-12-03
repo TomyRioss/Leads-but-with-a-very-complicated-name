@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, ChartLine, CreditCard, LayoutDashboard, Newspaper, LoaderCircle, LogOut, Megaphone, Menu, MessageSquare, Receipt, RefreshCw, Route, ScrollText, Search, Sparkles, Users, X } from "lucide-react";
+import { ArrowLeftRight, ChartLine, CreditCard, LayoutDashboard, Newspaper, LoaderCircle, LogOut, Megaphone, Menu, MessageSquare, Receipt, RefreshCw, Route, ScrollText, Search, Sparkles, Users, UsersRound, X } from "lucide-react";
 import { BrandLogo } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { Link } from "@/i18n/navigation";
@@ -13,13 +13,14 @@ import { ghostButton, iconButton, isUnauthorized, ownerFetch, stateBox, useFocus
 import { getSession, invalidateSession } from "@/lib/client/session";
 import StaffChat from "./staff/staff-chat";
 
-export type OwnerSectionKey = "staff" | "resumen" | "analiticas" | "usuarios" | "suscripciones" | "pagos" | "campanas" | "busquedas" | "comentarios" | "blog" | "trazabilidad" | "auditoria";
+export type OwnerSectionKey = "staff" | "resumen" | "analiticas" | "usuarios" | "equipos" | "suscripciones" | "pagos" | "campanas" | "busquedas" | "comentarios" | "blog" | "trazabilidad" | "auditoria";
 
 const navItems: { key: OwnerSectionKey; label: string; icon: ComponentType<{ size?: number; className?: string; "aria-hidden"?: boolean }> }[] = [
   { key: "staff", label: "navStaff", icon: Sparkles },
   { key: "resumen", label: "navSummary", icon: LayoutDashboard },
   { key: "analiticas", label: "navAnalytics", icon: ChartLine },
   { key: "usuarios", label: "navUsers", icon: Users },
+  { key: "equipos", label: "navTeams", icon: UsersRound },
   { key: "suscripciones", label: "navSubscriptions", icon: CreditCard },
   { key: "pagos", label: "navPayments", icon: Receipt },
   { key: "campanas", label: "navCampaigns", icon: Megaphone },
@@ -38,6 +39,7 @@ const Loading = () => {
 const Overview = dynamic(() => import("./sections/overview-section"), { loading: Loading });
 const AnalyticsSection = dynamic(() => import("./sections/analytics-section"), { loading: Loading });
 const UsersSection = dynamic(() => import("./sections/users-section"), { loading: Loading });
+const TeamsSection = dynamic(() => import("./sections/teams-section"), { loading: Loading });
 const SubscriptionsSection = dynamic(() => import("./sections/subscriptions-section"), { loading: Loading });
 const PaymentsSection = dynamic(() => import("./sections/payments-section"), { loading: Loading });
 const CampaignsSection = dynamic(() => import("./sections/campaigns-section"), { loading: Loading });
@@ -204,6 +206,7 @@ export default function OwnerPanel() {
           {section === "resumen" && <Overview onUnauthorized={leavePanel} onOpenAudit={() => go("auditoria")} />}
           {section === "analiticas" && <AnalyticsSection onUnauthorized={leavePanel} />}
           {section === "usuarios" && <UsersSection onUnauthorized={leavePanel} onAction={onAction} />}
+          {section === "equipos" && <TeamsSection onUnauthorized={leavePanel} />}
           {section === "suscripciones" && <SubscriptionsSection onUnauthorized={leavePanel} onAction={onAction} />}
           {section === "pagos" && <PaymentsSection onUnauthorized={leavePanel} />}
           {section === "campanas" && <CampaignsSection onUnauthorized={leavePanel} onAction={onAction} />}

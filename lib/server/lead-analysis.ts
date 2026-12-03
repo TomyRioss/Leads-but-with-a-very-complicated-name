@@ -3,7 +3,8 @@ import { apiResultFrom, type ApiResult } from "@/lib/server/api-result";
 import { activeServiceOffering, resolveBusinessScope } from "@/lib/server/workspace/active";
 import { withScope } from "@/lib/server/business-scope";
 import type { BusinessScope } from "@/lib/business-scope";
-import { CreditOperationBusyError, CREDITS_PER_PAIN_ANALYSIS, InsufficientCreditsError, reserveCreditAmount } from "@/lib/server/credits";
+import { CreditOperationBusyError, CREDITS_PER_PAIN_ANALYSIS, InsufficientCreditsError, MemberCapExceededError, reserveCreditAmount, type CreditContext } from "@/lib/server/credits";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 import { featurePricing } from "@/lib/server/campaigns";
 import { freeLimit, reserveFreeUsage, type FreeUsageReservation } from "@/lib/server/usage-limits";
 import { isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -647,8 +648,17 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
 
   if (!isPocketBaseConfigured()) return { status: 503, body: { error: uiError(t("pocketbaseNotConfigured"), t("generic")) } };
   if (!process.env.OPENROUTER_API_KEY) return { status: 503, body: { error: uiError(t("openRouterKeyMissing"), t("generic")) } };
+  // Equipos: scope.userId = dueño del negocio (paga, plan y cupos gratis); el actor es quien pide.
+  let scope: BusinessScope;
+  try {
+    scope = opts.scope ?? await resolveBusinessScope(user.id);
+  } catch (error) {
+    console.error("Analysis scope failed:", error instanceof Error ? error.message : "unknown");
+    return { status: 503, body: { error: uiError(t("analysisBatchFailedDetail"), t("analysisFailed")) } };
+  }
+  const payerId = scope.userId;
   // Per-minute cap only: free accounts already have lifetime analysis caps, and Leadtita runs analyses inside a chat turn.
-  const limited = await aiRequestLimit(user, t, { daily: false });
+  const limited = await aiRequestLimit(user, t, { daily: false, payerId });
   if (limited) return apiResultFrom(limited);
 
   const body = rawBody as { batchId?: unknown; action?: unknown; leadId?: unknown; socialNetworks?: unknown; focus?: unknown; reuseExistingPain?: unknown; force?: unknown };
@@ -679,7 +689,6 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
   const completedEnrichments = new Set<string>();
   const completedCount = () => action === "pain_points" ? completedPainAnalyses.size : completedEnrichments.size;
   try {
-    const scope = opts.scope ?? await resolveBusinessScope(user.id);
     const ownedBatch = await withScope(scope, (filters) => pocketBaseFetch<{ items: { id: string }[] }>(
       `/api/collections/lead_batches/records?perPage=1&skipTotal=1&fields=id&filter=${encodeURIComponent(`id = "${batchId}" && ${filters.batch}`)}`,
     ));
@@ -706,7 +715,7 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     if (action === "enrichment") {
       // Tope por cuenta: cuenta leads con enriquecimiento completado (los fallidos no tienen social_networks).
       // ponytail: dos pedidos simultáneos pueden pasarse unos leads del tope; lock por usuario si hace falta exactitud.
-      const enrichedFilter = encodeURIComponent(`batch.user = "${user.id}" && enrichment_detail.social_networks != null`);
+      const enrichedFilter = encodeURIComponent(`batch.user = "${payerId}" && enrichment_detail.social_networks != null`);
       const enriched = await pocketBaseFetch<{ totalItems: number }>(`/api/collections/leads/records?perPage=1&fields=id&filter=${enrichedFilter}`);
       const remaining = Math.max(0, ENRICHMENT_LEADS_PER_ACCOUNT - enriched.totalItems);
       const counted = (lead: Lead) => Boolean(lead.enrichment_detail?.social_networks);
@@ -720,7 +729,7 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     }
     // Free-account lifetime cap: only leads that reach the model consume quota.
     const quotaTargets = analysisTargets.filter((lead) => (sourcesByLead.get(lead.id)?.length ?? 0) > 0);
-    usageReservation = await reserveFreeUsage(user, action, quotaTargets.length);
+    usageReservation = await reserveFreeUsage({ id: payerId, role: user.role }, action, quotaTargets.length);
     if (!usageReservation.unlimited && quotaTargets.length > 0) {
       if (usageReservation.granted === 0) {
         return { status: 403, body: { error: t(action === "pain_points" ? "freePainLimit" : "freeEnrichmentLimit", { limit: freeLimit(action) }) }, refreshSession: true };
@@ -735,7 +744,8 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     if (painTargets.length > 0 && CREDITS_PER_PAIN_ANALYSIS > 0) {
       // Campaign discount read once: the same rate reserves and charges.
       painCost = (await featurePricing("pain_analysis", CREDITS_PER_PAIN_ANALYSIS)).cost;
-      creditReservation = await reserveCreditAmount(user.id, painCost(painTargets.length));
+      const ctx: CreditContext | undefined = scope.businessId ? { businessId: scope.businessId, actorId: scope.actorId ?? user.id, monthlyCap: scope.monthlyCap, reason: "lead_analysis" } : undefined;
+      creditReservation = await reserveCreditAmount(payerId, painCost(painTargets.length), ctx);
     }
     const updated = new Map<string, Lead>();
     const failures: { id: string; message: string }[] = [];
@@ -772,7 +782,7 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
       }
       if (action === "enrichment") {
         try {
-          const outcome = await enrichLead(t, lead, sources, socialNetworks, locale, user.id);
+          const outcome = await enrichLead(t, lead, sources, socialNetworks, locale, payerId);
           diagnostics.push({
             leadId: lead.id,
             leadName: lead.name,
@@ -832,7 +842,7 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
         const cached = sharedKey ? await readAiCache<PainCacheValue>("pain", sharedKey) : null;
         const result: ModelCallResult = cached && typeof cached.summary === "string" && Array.isArray(cached.findings)
           ? { ...cached, debugResponse: "(shared cache hit: no model call)", webSearchRequests: 0, toolCallsExecuted: 0, socialProfiles: [], contactData: [] }
-          : await callModel(action, lead, sources, socialNetworks, painFocus, locale, [], user.id);
+          : await callModel(action, lead, sources, socialNetworks, painFocus, locale, [], payerId);
         if (sharedKey && !cached && hasPainResult(result)) {
           const { summary, tags, report, findings, proposals, limitations } = result;
           await writeAiCache("pain", sharedKey, { summary, tags, report, findings, proposals, limitations } satisfies PainCacheValue, AI_CACHE_TTL_DAYS);
@@ -904,11 +914,14 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     }).length;
     await usageReservation?.settle(completedCount()).catch(() => undefined);
     let credits: number | undefined;
+    let charged = 0;
     if (creditReservation) {
-      credits = await creditReservation.settle(painCost(completedPainAnalyses.size));
+      charged = painCost(completedPainAnalyses.size);
+      credits = await creditReservation.settle(charged);
       await creditReservation.release().catch(() => undefined);
       creditReservation = null;
     }
+    if (updated.size > 0) logTeamActivity(scope, "lead_analysis", { targetType: "lead_batch", targetId: batchId, credits: charged, meta: { action, analyzed: updated.size, ...(leadId ? { leadId } : {}) } });
     return {
       status: 200,
       refreshSession: true,
@@ -942,6 +955,9 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     }
     if (error instanceof CreditOperationBusyError) {
       return { status: 409, body: { error: t("creditBusy"), credits }, refreshSession: true };
+    }
+    if (error instanceof MemberCapExceededError) {
+      return { status: 409, body: { error: "member_cap_exceeded", code: "member_cap_exceeded", cap: error.cap, spent: error.spent }, refreshSession: true };
     }
     console.error("Batch analysis failed:", error instanceof Error ? error.message : "unknown");
     const message = uiError(error instanceof Error ? error.message : t("analysisBatchFailedDetail"), t("analysisFailed"));

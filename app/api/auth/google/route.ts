@@ -5,6 +5,7 @@ const stateCookie = "leadta_google_state";
 const verifierCookie = "leadta_google_verifier";
 const localeCookie = "leadta_google_locale";
 const nextCookie = "leadta_google_next";
+const inviteCookie = "leadta_google_invite";
 const oauthCookieMaxAge = 600;
 
 /** Same-origin relative return path ("/…", never "//…", backslashes or control chars); "" otherwise. */
@@ -58,6 +59,9 @@ export async function GET(request: NextRequest) {
   setOauthCookie(response, localeCookie, locale, secure);
   const next = safeNextPath(request.nextUrl.searchParams.get("next"));
   if (next) setOauthCookie(response, nextCookie, next, secure);
+  // Invitación a un equipo: viaja en una cookie httpOnly (no en el state) hasta el callback.
+  const invite = request.nextUrl.searchParams.get("invite")?.trim() ?? "";
+  if (/^[A-Za-z0-9_-]{8,200}$/.test(invite)) setOauthCookie(response, inviteCookie, invite, secure);
   response.headers.set("Cache-Control", "no-store");
   return response;
 }

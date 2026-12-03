@@ -4,6 +4,7 @@ import type { Business } from "@/lib/workspace/types";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { createBusiness, getBusiness, listBusinesses } from "@/lib/server/workspace/repository";
 import { isRecordId } from "@/lib/server/workspace/mapping";
+import { memberAccess } from "@/lib/server/teams/access";
 import { getCommercialProfile } from "@/lib/server/user-profile";
 import { profileFromBusiness } from "@/lib/workspace/business-prompt";
 
@@ -22,8 +23,10 @@ export async function getActiveBusiness(userId: string): Promise<Business | null
 }
 
 /**
- * Alcance de Lead Suite del request: usuario + negocio activo, verificado en UNA lectura (users con expand de active_business).
- * businessId = "" si no hay activo, si se borró (inactivo) o si no es del usuario: nunca se confía en el id guardado ni en uno del cliente.
+ * Alcance de Lead Suite del request: negocio activo del usuario, verificado en UNA lectura (users con expand de active_business)
+ * y, solo si el negocio no es suyo, una consulta de membresía. userId = dueño del negocio (de quien cuelgan los datos y quien paga);
+ * actorId = el usuario del request; role = su rol en el negocio. businessId = "" si no hay activo, si se borró (inactivo) o si el usuario
+ * ya no tiene acceso: nunca se confía en el id guardado ni en uno del cliente.
  */
 export async function resolveBusinessScope(userId: string): Promise<BusinessScope> {
   const params = new URLSearchParams({ fields: "active_business,expand.active_business.id,expand.active_business.user,expand.active_business.active", expand: "active_business" });
@@ -31,8 +34,19 @@ export async function resolveBusinessScope(userId: string): Promise<BusinessScop
     `/api/collections/users/records/${encodeURIComponent(userId)}?${params}`,
   );
   const business = record.expand?.active_business;
-  const valid = isRecordId(record.active_business) && business?.id === record.active_business && business.user === userId && business.active !== false;
-  return { userId, businessId: valid ? (record.active_business as string) : "" };
+  const live = isRecordId(record.active_business) && business?.id === record.active_business && business.active !== false;
+  const none: BusinessScope = { userId, ownerUserId: userId, actorId: userId, businessId: "", role: "owner" };
+  if (!live || !business) return none;
+  const businessId = record.active_business as string;
+  if (business.user === userId) return { ...none, businessId };
+  const access = await memberAccess(userId, { id: businessId, user: business.user });
+  if (!access) return none;
+  return { userId: access.ownerUserId, ownerUserId: access.ownerUserId, actorId: userId, businessId, role: access.role, monthlyCap: access.monthlyCap };
+}
+
+/** Quien paga los recursos del usuario en su negocio activo: el dueño del negocio (él mismo si el negocio es suyo o no hay activo). */
+export async function resolvePayerId(userId: string): Promise<string> {
+  return (await resolveBusinessScope(userId)).userId;
 }
 
 /**

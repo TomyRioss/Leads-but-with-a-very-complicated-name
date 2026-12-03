@@ -4,6 +4,7 @@ import { errorTranslator } from "@/lib/server/locale";
 import { GoogleNotConnectedError } from "@/lib/server/google-connections";
 import { GoogleDriveError, readDriveFile } from "@/lib/server/google-drive";
 import { driveToContext } from "@/lib/server/leadtita-attachments";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
 export const maxDuration = 60;
 
@@ -30,7 +31,9 @@ export async function POST(request: Request) {
 
   try {
     // Picked in Picker for this message only: drive.file scope limits the user's own token to files they chose.
-    const attachment = driveToContext(await readDriveFile(session.user.id, fileId, { picked: true }));
+    // La conexión de Google es del negocio: la del dueño cuando el usuario es miembro del equipo.
+    const { userId: ownerId, businessId } = await resolveBusinessScope(session.user.id);
+    const attachment = driveToContext(await readDriveFile(ownerId, fileId, { picked: true, businessId: businessId || undefined }));
     return withRefreshedSession(NextResponse.json({ attachment }), session.token);
   } catch (error) {
     if (error instanceof GoogleNotConnectedError) return NextResponse.json({ error: t("generic"), code: "not_connected" }, { status: 409 });

@@ -22,6 +22,7 @@ import { deactivateConversations, fetchConversationList, loadConversation, loadH
 import { GoogleDriveConnect, GoogleFeatureConnectButton, type ConnectedDriveFile } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { Popover } from "@/app/ui/popover";
+import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 
 import { ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
@@ -344,9 +345,9 @@ type AttachmentContext = { name: string; kind: AttachmentKind; size: number; tex
 type AttachmentChip = { id: number; name: string; size: number; status: "uploading" | "ready" | "error"; error?: string; context?: AttachmentContext };
 type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number };
 type DraftReplacement = { messageId: number; actionIndex: number; draftIndex: number; leadId: string; channel: "whatsapp" | "email" };
-type SendFailure = "error" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
+type SendFailure = "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
 type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure };
-const CONFIRM_ERRORS = ["session", "rate", "service", "creditBusy", "gmailQuota", "whatsappUnavailable", "invalid", "invalidSendAt", "scheduleLimit", "whatsappMonthlyLimit"] as const;
+const CONFIRM_ERRORS = ["memberCap", "session", "rate", "service", "creditBusy", "gmailQuota", "whatsappUnavailable", "invalid", "invalidSendAt", "scheduleLimit", "whatsappMonthlyLimit"] as const;
 /** Send cards that can go to "Programados" instead of out now. */
 const SCHEDULABLE_KINDS: PendingKind[] = ["send_email", "send_email_batch", "send_whatsapp_batch"];
 const DRAFT_SEND_ERRORS = ["needs_gmail", "needs_whatsapp", "recipient_missing", "lead_not_found", "unauthorized"] as const;
@@ -478,6 +479,7 @@ const titleOf = (messages: ChatMessage[]) => (messages.find((message) => message
 /** Leadtita chat. "panel" = side panel in Lead Suite; "page" = full-screen /leadtita with every capability suggested. */
 export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: () => void; variant?: "panel" | "page" }) {
   const t = useTranslations("leadSuiteChat");
+  const { canBilling } = useTeamAccess();
   const locale = useLocale();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState({ value: "", revision: 0 });
@@ -1362,6 +1364,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           ...(sendAt ? { sendAt } : {}),
         }),
       });
+      const confirmCode: { code?: string; error?: string } = response.ok ? {} : await response.clone().json().catch(() => ({}));
+      if (confirmCode.code === "member_cap_exceeded" || confirmCode.error === "member_cap_exceeded") throw new Error("memberCap");
       if (response.status === 402) {
         const { available = 0, required = 0 } = (await response.json().catch(() => ({}))) as { available?: number; required?: number };
         setBalance(available);
@@ -1668,7 +1672,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         }),
       });
       if (!response.ok) {
-        const payload = (await response.json().catch(() => ({}))) as { code?: string };
+        const payload = (await response.json().catch(() => ({}))) as { code?: string; error?: string };
+        if (payload.code === "member_cap_exceeded" || payload.error === "member_cap_exceeded") throw new Error("member_cap");
         if (payload.code === "context_full") setContextFull(true);
         if (payload.code === "invalid_request") throw new Error("invalid_request");
         if (payload.code === "ai_daily_limit" || payload.code === "ai_rate_limit") setAiLimit(payload.code);
@@ -1710,7 +1715,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         } else if (event === "complete" && data && typeof data === "object") {
           completed = data as { reply?: string; actions?: ChatAction[] };
         } else if (event === "failure" && data && typeof data === "object" && "code" in data && typeof data.code === "string") {
-          streamFailure = data.code;
+          streamFailure = data.code === "member_cap_exceeded" ? "member_cap" : data.code;
         }
       };
       while (true) {
@@ -1790,7 +1795,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       if (code === "context_full") setContextFull(true);
       progressRef.current = progressRef.current.map((item) => item.status === "running" ? { ...item, status: "failed" } : item);
       setProgress(progressRef.current);
-      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "rate" || code === "service" || code === "result_too_large" || code === "result_invalid" || code === "invalid_request" ? code : "error";
+      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "member_cap" || code === "rate" || code === "service" || code === "result_too_large" || code === "result_invalid" || code === "invalid_request" ? code : "error";
       setFailed({ history, turnId, reason });
       focusComposer();
     } finally {
@@ -2495,7 +2500,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       {spend && credits > 0 && balance !== null && balance < credits && !settled && state !== "busy" && state !== "no_credits" ? (
                         <p className="ls-chat__credit-warning" role="status">
                           <CircleAlert aria-hidden="true" size={16} />
-                          <span>{balance === 0 ? t("creditWarning.none") : t("creditWarning.low", { available: balance, required: credits })} <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link></span>
+                          <span>{balance === 0 ? t("creditWarning.none") : t("creditWarning.low", { available: balance, required: credits })} {canBilling ? <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link> : null}</span>
                         </p>
                       ) : null}
 
@@ -2605,7 +2610,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                             {state === "error" || state === "no_credits" ? (
                               <p className="ls-chat__action-error" role="alert">
                                 <CircleAlert aria-hidden="true" size={16} />
-                                <span>{cardErrors[action.token] ?? t("confirmErrors.generic")}{state === "no_credits" ? <> <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link></> : null}</span>
+                                <span>{cardErrors[action.token] ?? t("confirmErrors.generic")}{state === "no_credits" && canBilling ? <> <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link></> : null}</span>
                               </p>
                             ) : null}
                             <div className="ls-chat__action-buttons">
@@ -3111,9 +3116,11 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         <div className="ls-chat__error ls-chat__error--context" role="alert">
           <CircleAlert aria-hidden="true" size={16} />
           <span><strong>{t("aiLimit.title", { limit: messageQuota?.ai?.limit ?? 100 })}</strong> {t("aiLimit.body")}</span>
-          <Link className="ls-chat__error-primary" href="/pricing">
-            <Sparkles aria-hidden="true" size={14} />{t("aiLimit.cta")}
-          </Link>
+          {canBilling ? (
+            <Link className="ls-chat__error-primary" href="/pricing">
+              <Sparkles aria-hidden="true" size={14} />{t("aiLimit.cta")}
+            </Link>
+          ) : null}
         </div>
       ) : failed ? (
         <div className="ls-chat__error" role="alert">

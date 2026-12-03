@@ -615,11 +615,13 @@
       "busy": "Leadtita is still answering your previous message. Wait a few seconds and retry.",
       "result_too_large": "The generated response exceeded the storage limit. Split the leads into smaller groups and retry.",
       "result_invalid": "The response was generated but couldn't be saved because its format isn't supported. Retry; report the error if it happens again.",
+      "member_cap": "You reached your monthly credit cap. Ask the administrator for more.",
       "invalid_request": "This chat history couldn't be processed. Start a new chat to continue."
     },
     "confirmErrors": {
       "generic": "The action couldn't be completed. Try again.",
       "noCredits": "Not enough credits: this action needs {required, plural, one {# credit} other {# credits}} and you have {available}.",
+      "memberCap": "You reached your monthly credit cap. Ask the administrator for more.",
       "creditBusy": "Another search is already running on your account. Wait for it to finish and retry.",
       "gmailQuota": "You reached your Gmail sending limit (daily or your plan's monthly quota).",
       "whatsappUnavailable": "The WhatsApp service isn't responding. Try again in a few minutes.",

@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { LoaderCircle, Plus, RefreshCw, Unplug } from "lucide-react";
 import { SiGmail, SiGoogledrive } from "react-icons/si";
 import "./google-drive-connect.css";
+import { useTeamAccess } from "@/app/team-access";
 
 export type ConnectedDriveFile = { id: string; name: string; mimeType: string; url: string; addedAt?: string };
 export type GoogleFeatureName = "drive" | "gmail";
@@ -80,6 +81,7 @@ function loadPicker(): Promise<GooglePicker> {
  */
 export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, compact = false }: { returnTo?: "/integraciones" | "/leadtita"; onPicked?: (files: ConnectedDriveFile[]) => void; compact?: boolean }) {
   const t = useTranslations("integrations");
+  const { canManageBusiness } = useTeamAccess();
   const locale = useLocale();
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
@@ -184,7 +186,8 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
 
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
-      {status?.configured && !driveConnected && (
+      {status?.configured && !driveConnected && !canManageBusiness && <p className="gdrive-state">{t("adminConnects")}</p>}
+      {status?.configured && !driveConnected && canManageBusiness && (
         <div className="gdrive-actions">
           <a className="gdrive-primary" href={connectHref}><SiGoogledrive size={16} aria-hidden="true" /> {t("connect")}</a>
           <p className="gdrive-hint">{t("hintFiles")}</p>
@@ -202,7 +205,7 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
             </div>
           ) : <p className="gdrive-state">{t("attachFromChat")}</p>}
 
-          {confirmDisconnect ? (
+          {!canManageBusiness ? null : confirmDisconnect ? (
             <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle")}>
               <p>{t("disconnectBody")}</p>
               <div>
@@ -226,7 +229,9 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
 export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", className = "gdrive-primary" }: { feature: GoogleFeatureName; returnTo?: ReturnPath; className?: string }) {
   const t = useTranslations("integrations");
   const locale = useLocale();
+  const { canManageBusiness } = useTeamAccess();
   const Icon = featureIcons[feature];
+  if (!canManageBusiness) return null;
   return (
     <a className={className} href={connectHrefFor(feature, returnTo, locale)}>
       <Icon size={16} aria-hidden="true" /> {t(`features.${feature}.connect`)}
@@ -237,6 +242,7 @@ export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", cl
 /** Tarjeta de Gmail en /integraciones: qué permite, estado, conectar y desconectar (desconecta toda la cuenta de Google). */
 export function GoogleFeatureCard({ feature, returnTo = "/integraciones" }: { feature: Exclude<GoogleFeatureName, "drive">; returnTo?: ReturnPath }) {
   const t = useTranslations("integrations");
+  const { canManageBusiness } = useTeamAccess();
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -297,14 +303,15 @@ export function GoogleFeatureCard({ feature, returnTo = "/integraciones" }: { fe
       )}
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
-      {status?.configured && !granted && (
+      {status?.configured && !granted && !canManageBusiness && <p className="gdrive-state">{t("adminConnects")}</p>}
+      {status?.configured && !granted && canManageBusiness && (
         <div className="gdrive-actions">
           <GoogleFeatureConnectButton feature={feature} returnTo={returnTo} />
           <p className="gdrive-hint">{t(`features.${feature}.hint`)}</p>
         </div>
       )}
 
-      {status?.configured && granted && (confirm ? (
+      {status?.configured && granted && (!canManageBusiness ? null : confirm ? (
         <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle")}>
           <p>{t("disconnectBody")}</p>
           <div>

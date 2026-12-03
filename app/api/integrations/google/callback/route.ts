@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { saveConnection } from "@/lib/server/google-connections";
-import { getBusiness } from "@/lib/server/workspace/repository";
+import { requirePermission } from "@/lib/server/teams/access";
 import { NONCE_COOKIE, redirectUri, redirectWithFlash, requireUser, safeReturnTo, verifyState } from "../_shared";
 
 type TokenResponse = { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; id_token?: string };
@@ -32,8 +32,9 @@ export async function GET(request: NextRequest) {
   if (!code) return finish(returnTo, "error");
 
   try {
-    // El negocio del state tiene que seguir siendo del usuario antes de canjear el código.
-    if (!(await getBusiness(user.id, state.b))) return finish(returnTo, "error");
+    // El usuario tiene que seguir pudiendo conectar integraciones en el negocio del state antes de canjear el código; la conexión queda a nombre del dueño.
+    const access = await requirePermission(user.id, state.b, "integrations_manage");
+    if (!access) return finish(returnTo, "error");
     const exchange = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
     const tokens = await exchange.json() as TokenResponse;
     if (!tokens.access_token) return finish(returnTo, "error");
     const claims = idTokenClaims(tokens.id_token);
-    await saveConnection(user.id, {
+    await saveConnection(access.ownerUserId, {
       googleEmail: claims.email ?? "",
       googleSub: claims.sub ?? "",
       scopes: tokens.scope ?? "",

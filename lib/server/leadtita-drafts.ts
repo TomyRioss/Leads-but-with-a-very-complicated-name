@@ -46,9 +46,9 @@ async function findByRefs(userId: string, refs: string[]): Promise<Map<string, s
 }
 
 /** Crea la fila; si choca con el índice único (otra corrida la creó) reusa la existente. null si no se pudo. */
-async function createDraft(userId: string, businessId: string, draft: Draft): Promise<string | null> {
+async function createDraft(userId: string, businessId: string, draft: Draft, actorId?: string): Promise<string | null> {
   try {
-    const row = await pocketBaseFetch<{ id: string }>(COLLECTION, { method: "POST", body: JSON.stringify({ ...draft.record, user: userId, business: businessId }) });
+    const row = await pocketBaseFetch<{ id: string }>(COLLECTION, { method: "POST", body: JSON.stringify({ ...draft.record, user: userId, business: businessId, ...(actorId ? { created_by: actorId } : {}) }) });
     return row.id;
   } catch (error) {
     if (error instanceof PocketBaseRequestError && error.status === 400) {
@@ -62,7 +62,8 @@ async function createDraft(userId: string, businessId: string, draft: Draft): Pr
 }
 
 /** One proposal per item (source "leadtita", status "draft", active business, no campaign). Returns ids aligned with items (null where not saved). Never throws. */
-export async function saveLeadtitaDrafts(userId: string, items: LeadtitaDraftItem[]): Promise<(string | null)[]> {
+/** `userId` = dueño del negocio (las propuestas cuelgan de él); `businessId` = negocio del turno (sin él, el activo del dueño). `actorId` = quien lo preparó (proposals.created_by: el vendedor solo ve las suyas). `onCreated` recibe cuántas propuestas se crearon de verdad (no las reutilizadas). */
+export async function saveLeadtitaDrafts(userId: string, items: LeadtitaDraftItem[], businessId?: string, onCreated?: (created: { count: number; firstId: string }) => void, actorId?: string): Promise<(string | null)[]> {
   const list = Array.isArray(items) ? items : [];
   const drafts = list.map((item, index) => (index < LEADTITA_DRAFTS_MAX ? toDraft(userId, item) : null));
   const result: (string | null)[] = drafts.map(() => null);
@@ -70,12 +71,14 @@ export async function saveLeadtitaDrafts(userId: string, items: LeadtitaDraftIte
   for (const draft of drafts) if (draft && !unique.has(draft.ref)) unique.set(draft.ref, draft);
   if (!isRecordId(userId) || unique.size === 0) return result;
   try {
-    const businessId = await getActiveBusinessId(userId);
-    if (!businessId) return result;
+    const business = businessId || await getActiveBusinessId(userId);
+    if (!business) return result;
     const ids = await findByRefs(userId, [...unique.keys()]);
     const missing = [...unique.values()].filter((draft) => !ids.has(draft.ref));
-    const created = await Promise.all(missing.map((draft) => createDraft(userId, businessId, draft)));
+    const created = await Promise.all(missing.map((draft) => createDraft(userId, business, draft, actorId)));
     missing.forEach((draft, index) => { if (created[index]) ids.set(draft.ref, created[index]); });
+    const madeIds = created.filter((id): id is string => Boolean(id));
+    if (madeIds.length) onCreated?.({ count: madeIds.length, firstId: madeIds[0] });
     return drafts.map((draft) => (draft ? ids.get(draft.ref) ?? null : null));
   } catch (error) {
     logError("Leadtita drafts save failed", error);

@@ -1,5 +1,6 @@
 import { fromJsonSchema, type AuthInfo, type CallToolResult, type JsonSchemaType, type McpServer, type ServerContext, type StandardSchemaWithJSON, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { getPublicOrigin } from "mcp-handler";
+import { can } from "@/lib/teams";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, type ContactStatus, type LeadContact, type LeadContactStatus } from "@/lib/lead-suite";
 import { DEFAULT_TIME_ZONE, leadSuiteTools, messageModelStateHash, runMcpAgentTool, signPendingChange, StaleChangeError, verifyPendingChange, type ConfirmedChange, type LeadSuiteAction } from "@/lib/server/lead-suite-agent";
 import { confirmPendingChange, type ConfirmOutcome } from "@/lib/server/lead-suite-confirm";
@@ -13,7 +14,7 @@ import type { BusinessScope, Owner } from "@/lib/business-scope";
 import { computeInsightMetrics, isValidTimeZone } from "@/lib/server/lead-suite-insights";
 import { listScheduled, schedulesLeft, ScheduleError, updateScheduled, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { loadExportTable } from "@/lib/server/export-rows";
-import { CREDITS_PER_PAIN_ANALYSIS, CreditOperationBusyError, InsufficientCreditsError } from "@/lib/server/credits";
+import { CREDITS_PER_PAIN_ANALYSIS, CreditOperationBusyError, InsufficientCreditsError, MemberCapExceededError } from "@/lib/server/credits";
 import { getPlanLimits, hasActivePlan } from "@/lib/server/usage-limits";
 import { getCommercialProfile } from "@/lib/server/user-profile";
 import { GmailNotConnectedError, GmailQuotaError } from "@/lib/server/google-gmail";
@@ -247,7 +248,7 @@ async function rescheduleMessage(args: Args, call: Call) {
   const row = (await listScheduled(call.scope)).find((item) => item.id === args.id);
   if (!row) throw new ScheduleError("not_found");
   // Unchanged text keeps the scheduled one (updateScheduled requires the full message).
-  return { item: await updateScheduled(call.userId, row.id, { sendAt: args.sendAt, subject: args.subject ?? row.subject, body: args.body ?? row.body }) };
+  return { item: await updateScheduled(call.scope.userId, row.id, { sendAt: args.sendAt, subject: args.subject ?? row.subject, body: args.body ?? row.body }, call.scope) };
 }
 
 async function getInsights(args: Args, call: Call) {
@@ -336,7 +337,7 @@ function buildTools(): Tool[] {
   const add = (name: string, scope: Scope, annotations: ToolAnnotations, description: string, json: unknown, run: Tool["run"]) => tools.push({ name, scope, annotations, description, schema: schema(json), run });
 
   add("get_account", "read", READ, "The user's credits, plan limits, commercial profile and the permissions granted to this connection.", object({}), async (_args, call) => {
-    const [plan, commercialProfile] = await Promise.all([getPlanLimits(call.userId), getCommercialProfile(call.userId)]);
+    const [plan, commercialProfile] = await Promise.all([getPlanLimits(call.scope.userId), getCommercialProfile(call.userId)]);
     return { credits: call.credits, plan, commercialProfile, grantedScopes: call.scopes };
   });
   add("list_leads", "read", READ, `The user's leads by name (20 per page), optionally filtered by contact status or a name substring.`, object({
@@ -355,14 +356,14 @@ function buildTools(): Tool[] {
   }), async (args, call) => {
     const range = resolveMetricsRange(args.from as string | undefined, args.to as string | undefined);
     if (!range) throw new ToolError("Invalid range: from <= to, at most one year.");
-    const [metrics, recent, latestReport] = await Promise.all([getLeadSuiteMetrics(call.scope, range), listLeadContacts(call.scope, { page: 1, perPage: 10 }), getLatestWeeklyReport(call.scope)]);
+    const [metrics, recent, latestReport] = await Promise.all([getLeadSuiteMetrics(call.scope, range), listLeadContacts(call.scope, { page: 1, perPage: 10 }), can(call.scope.role ?? "owner", "leads_all") ? getLatestWeeklyReport(call.scope) : Promise.resolve(null)]);
     return { metrics: { ...metrics, pendingFollowUps: metrics.pendingFollowUps.slice(0, 10) }, recentContacts: recent.items.map(compactContact), latestReport: latestReport && { weekStart: latestReport.weekStart, summary: latestReport.summary, suggestions: latestReport.suggestions } };
   });
   add("get_insights", "read", READ, `Contacts in a date range (default last 30 days, at most ${MAX_GET_INSIGHTS_DAYS}), ${PAGE} per page; page 1 also returns the insight metrics (KPIs vs the previous period, funnel, channels, categories, cities, overdue leads).`, object({
     from: { type: "string", maxLength: 40 }, to: { type: "string", maxLength: 40 }, timeZone: { type: "string", maxLength: 64, description: `IANA zone for local hours (default ${DEFAULT_TIME_ZONE}).` }, page,
   }), getInsights);
   add("list_scheduled", "read", READ, "Scheduled emails/WhatsApp messages (pending, failed and last 14 days), soonest first, plus the schedules and WhatsApp quota left this month.", object({}), async (_args, call) => {
-    const [items, left, whatsapp] = await Promise.all([listScheduled(call.scope), schedulesLeft(call.userId), whatsAppMonthlyUsage(call.userId).catch(() => null)]);
+    const [items, left, whatsapp] = await Promise.all([listScheduled(call.scope), schedulesLeft(call.scope.userId), whatsAppMonthlyUsage(call.scope.userId).catch(() => null)]);
     return { items: items.slice(0, PAGE).map((item) => ({ ...item, body: clip(item.body, 300) })), total: items.length, schedulesLeft: Number.isFinite(left) ? left : null, whatsappMonthly: whatsapp };
   });
   add("export_leads", "read", READ, `Rows of a batch as in the Excel/CSV export (first 100 leads of the batch), ${PAGE} per call by default.`, object({
@@ -383,7 +384,7 @@ function buildTools(): Tool[] {
     return { saved: args.saved === true };
   });
   const scheduledId = id("Scheduled message id from list_scheduled.");
-  add("cancel_scheduled", "write", WRITE, "Cancel a scheduled message that wasn't sent yet.", object({ id: scheduledId }, ["id"]), async (args, call) => ({ item: await updateScheduled(call.userId, String(args.id), { action: "cancel" }) }));
+  add("cancel_scheduled", "write", WRITE, "Cancel a scheduled message that wasn't sent yet.", object({ id: scheduledId }, ["id"]), async (args, call) => ({ item: await updateScheduled(call.scope.userId, String(args.id), { action: "cancel" }, call.scope) }));
   add("reschedule_message", "write", WRITE, "Move a scheduled (or failed) message to a new time, optionally editing its text. The recipient can't change.", object({
     id: scheduledId, sendAt: { type: "string", maxLength: 40, description: "ISO 8601 with offset, 30 s to 90 days ahead." }, subject: { type: "string", minLength: 1, maxLength: 200, description: "Email only." }, body: { type: "string", minLength: 1, maxLength: 5000 },
   }, ["id", "sendAt"]), rescheduleMessage);
@@ -415,6 +416,7 @@ function errorText(error: unknown, call: Call) {
   if (error instanceof ToolError || error instanceof StaleChangeError) return error.message;
   if (error instanceof InsufficientCreditsError) return `Not enough credits: ${error.required} required, ${error.available} available. Credits: ${links(call).pricing}`;
   if (error instanceof CreditOperationBusyError) return CONFIRM_TEXT.credit_busy;
+  if (error instanceof MemberCapExceededError) return `Monthly credit cap for this team member reached (${error.spent} of ${error.cap} used). Ask the account owner to raise it.`;
   if (error instanceof GmailNotConnectedError) return connectText("Gmail", call);
   if (error instanceof WhatsAppNotConnectedError) return connectText("WhatsApp", call);
   if (error instanceof WhatsAppUnavailableError) return CONFIRM_TEXT.whatsapp_unavailable;
@@ -437,10 +439,18 @@ async function invoke(tool: Tool, args: Args, ctx: ServerContext): Promise<CallT
   try {
     if (!call.scopes.includes(tool.scope)) return text(scopeText(tool.scope), true);
     if (rateLimited(`mcp:${grantId}`, RATE.max, RATE.windowMs)) return text("Too many requests; wait a minute and retry.", true);
-    const [user, plan, scope] = await Promise.all([pocketBaseFetch<{ credits?: number; role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=credits,role`), hasActivePlan(userId), resolveBusinessScope(userId)]);
+    // Equipos: el plan y los créditos son del dueño del negocio activo; el rol "owner" (staff) y el token son del usuario.
+    const scope = await resolveBusinessScope(userId);
+    const payerId = scope.userId;
+    const [user, payer, plan] = await Promise.all([
+      pocketBaseFetch<{ credits?: number; role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=credits,role`),
+      payerId === userId ? null : pocketBaseFetch<{ credits?: number }>(`/api/collections/users/records/${encodeURIComponent(payerId)}?fields=credits`),
+      hasActivePlan(payerId),
+    ]);
     call.scope = scope;
     if (user.role !== "owner" && !plan) return text(`Leadta MCP requires a paid plan: ${links(call).pricing}`, true);
-    call.credits = typeof user.credits === "number" && user.credits > 0 ? user.credits : 0;
+    const balance = (payer ?? user).credits;
+    call.credits = typeof balance === "number" && balance > 0 ? balance : 0;
     const result = text(await tool.run(args, call));
     outcome = "ok";
     return result;

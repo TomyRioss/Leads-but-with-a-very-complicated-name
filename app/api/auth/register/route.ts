@@ -10,6 +10,7 @@ import { sendStaffAlert, sendVerificationEmail, updateEmailUser } from "@/lib/se
 import { PocketBaseAuthError, PocketBaseRequestError, isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimOnSignIn } from "@/lib/server/explore/store";
+import { acceptInvite, peekInvite } from "@/lib/server/teams/invites";
 
 const signupCredits = 50;
 const REGISTER_RATE = { max: 5, windowMs: 10 * 60_000 } as const;
@@ -35,6 +36,11 @@ async function isBotRequest() {
 
 type UserRecord = { id: string; email: string; name?: string; credits?: number; role?: unknown };
 
+// invite_token: máximo razonable de un token aleatorio en base64url (el real mide ~43).
+const INVITE_TOKEN_MAX = 200;
+/** HTTP de cada código de invitación (ver GET /api/teams/join). */
+const INVITE_STATUS: Record<string, number> = { invalid_token: 400, expired: 410, email_mismatch: 403, forbidden: 403, removed: 403, team_full: 409 };
+
 /** Campo -> código de validación de PocketBase (p. ej. phone -> validation_not_unique). */
 function pocketBaseFieldErrors(detail: string): Record<string, string | undefined> {
   try {
@@ -53,7 +59,7 @@ export async function POST(request: Request) {
   if (await isBotRequest()) {
     return NextResponse.json({ error: t("botDetected") }, { status: 403 });
   }
-  let body: { email?: unknown; password?: unknown; passwordConfirm?: unknown; phone?: unknown; name?: unknown; locale?: unknown; captcha?: unknown };
+  let body: { email?: unknown; password?: unknown; passwordConfirm?: unknown; phone?: unknown; name?: unknown; locale?: unknown; captcha?: unknown; invite?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -89,16 +95,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: t("passwordMismatch") }, { status: 400 });
   }
 
+  // Invitación a un equipo: se valida ANTES de crear la cuenta (y el mail de una invitación por mail tiene que coincidir).
+  const inviteToken = typeof body.invite === "string" ? body.invite.trim().slice(0, INVITE_TOKEN_MAX) : "";
+  if (body.invite !== undefined && body.invite !== null && body.invite !== "" && !inviteToken) {
+    return NextResponse.json({ error: "invalid_token" }, { status: 400 });
+  }
+
   if (!isPocketBaseConfigured()) {
     console.error("Leadta register failed: PocketBase no está configurado (POCKETBASE_URL, POCKETBASE_SUPERUSER_EMAIL/PASSWORD o POCKETBASE_BRIDGE_SECRET).");
     return NextResponse.json({ error: t("accountService") }, { status: 503 });
   }
 
   try {
+    if (inviteToken) {
+      const peek = await peekInvite(inviteToken);
+      if (!peek.ok) return NextResponse.json({ error: peek.code }, { status: INVITE_STATUS[peek.code] ?? 400 });
+      if (peek.invite.kind === "email" && peek.invite.email && peek.invite.email.trim().toLowerCase() !== email) {
+        return NextResponse.json({ error: "email_mismatch" }, { status: 403 });
+      }
+    }
+    // Cuenta por invitación = member: sin los créditos de registro y sin trial; usa los recursos del negocio que la invitó.
     const user = await pocketBaseFetch<UserRecord>("/api/collections/users/records", {
       method: "POST",
-      body: JSON.stringify({ email, phone, password, passwordConfirm, name, credits: signupCredits, emailVisibility: false, verified: false }),
+      body: JSON.stringify({ email, phone, password, passwordConfirm, name, credits: inviteToken ? 0 : signupCredits, ...(inviteToken ? { kind: "member" } : {}), emailVisibility: false, verified: false }),
     });
+    let inviteError = "";
+    if (inviteToken) {
+      const accepted = await acceptInvite(inviteToken, { id: user.id, email }).catch((acceptError) => {
+        console.error("Leadta register invite failed:", acceptError instanceof Error ? acceptError.message : "unknown error");
+        return { ok: false as const, code: "invite_failed" };
+      });
+      if (!accepted.ok) inviteError = accepted.code;
+    }
     await sendStaffAlert({ kind: "signup", user: { id: user.id, email, name, phone } }).catch((alertError) => {
       console.error("Leadta signup alert failed:", alertError instanceof Error ? alertError.message : "unknown error");
     });
@@ -113,8 +141,8 @@ export async function POST(request: Request) {
     // Corrida anónima de /explorar: sus leads pasan al usuario nuevo. Nunca rompe el registro.
     // Sin terminar, queda ligada a la cuenta y la cookie se conserva para completarla al terminar.
     const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
-    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id) : false;
-    const response = NextResponse.json({ verificationRequired: true, verificationSent }, { status: 201 });
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id, inviteToken ? "member" : "owner") : false;
+    const response = NextResponse.json({ verificationRequired: true, verificationSent, ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}) }, { status: 201 });
     if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {

@@ -5,6 +5,7 @@ import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { exportErrorResponse, resolveExport, toCsv } from "@/lib/server/export-rows";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 
 /** Same columns, auth, filters and ownership check as /api/export/xlsx, as CSV. */
 export async function GET(request: Request) {
@@ -22,8 +23,11 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await resolveExport(request, await resolveBusinessScope(session.user.id));
+    // El scope del miembro filtra las filas (un vendedor exporta solo los lotes que creó).
+    const scope = await resolveBusinessScope(session.user.id);
+    const result = await resolveExport(request, scope);
     if ("error" in result) return exportErrorResponse(t, result.error);
+    logTeamActivity(scope, "export_csv", { targetType: "export", targetId: new URL(request.url).searchParams.get("batchId") ?? "", meta: { rows: result.table.rows.length } });
     return withRefreshedSession(new NextResponse(toCsv(result.table), {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

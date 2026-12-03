@@ -1,4 +1,5 @@
 import { LEADTA_WHATSAPP } from "@/lib/plans";
+import { cleanMailLabel } from "@/lib/teams";
 import { getTranslator, localizedPath, type Locale } from "./locale";
 
 function escapeHtml(value: string) {
@@ -111,5 +112,24 @@ export function renderLeadSuiteWeeklyReportEmail(input: { locale: Locale; origin
     subject: c.subject,
     text: [`${greeting},`, "", intro, "", blocks.map((block) => block.text).join("\n\n"), "", `${c.cta}: ${url}`].join("\n"),
     html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#202320;line-height:1.6"><p>${escapeHtml(greeting)},</p><p>${escapeHtml(intro)}</p>${blocks.map((block) => block.html).join("")}<p>${button(url, escapeHtml(c.cta))}</p></div>`,
+  };
+}
+
+const teamInviteCopy = {
+  es: { subject: "Te invitaron al equipo de {business} en Leadta", intro: "{inviter} te invitó a unirte al equipo de {business} en Leadta como {role}.", introAnon: "Te invitaron a unirte al equipo de {business} en Leadta como {role}.", admin: "administrador", seller: "vendedor", cta: "Unirme al equipo", expiry: "La invitación vence en 7 días y se puede usar una sola vez.", ignore: "Si no esperabas este correo, podés ignorarlo." },
+  en: { subject: "You were invited to {business}'s team on Leadta", intro: "{inviter} invited you to join {business}'s team on Leadta as {role}.", introAnon: "You were invited to join {business}'s team on Leadta as {role}.", admin: "admin", seller: "seller", cta: "Join the team", expiry: "The invitation expires in 7 days and can be used once.", ignore: "If you were not expecting this email, you can ignore it." },
+} as const;
+
+/** Mail de invitación a un equipo: `url` ya trae el token (/teams/join?token=...). */
+export function renderTeamInviteEmail(input: { locale: Locale; businessName: string; inviterName?: string; role: "admin" | "seller"; url: string }) {
+  const c = teamInviteCopy[input.locale === "en" ? "en" : "es"];
+  const values = { business: cleanMailLabel(input.businessName), inviter: cleanMailLabel(input.inviterName), role: c[input.role] };
+  // Una sola pasada con función: los valores no se reinterpretan ("$&", "{inviter}" dentro de un nombre) ni se expanden entre sí.
+  const fill = (template: string) => template.replace(/\{(business|inviter|role)\}/g, (_match, key: keyof typeof values) => values[key]);
+  const intro = fill(values.inviter ? c.intro : c.introAnon);
+  return {
+    subject: fill(c.subject),
+    text: [intro, "", `${c.cta}: ${input.url}`, "", c.expiry, c.ignore].join("\n"),
+    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:32px auto;color:#202320;line-height:1.6"><p>${escapeHtml(intro)}</p><p>${button(input.url, escapeHtml(c.cta))}</p><p style="color:#676e67;font-size:14px">${escapeHtml(c.expiry)} ${escapeHtml(c.ignore)}</p></div>`,
   };
 }

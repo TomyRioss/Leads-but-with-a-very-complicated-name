@@ -3,7 +3,9 @@ import type { SalesCampaign } from "@/lib/workspace/types";
 import type { ExploreLocale } from "@/lib/server/explore/ai";
 import type { Outcome } from "@/lib/server/workspace/service";
 import { runCampaigns } from "@/lib/server/explore/campaigns";
+import type { BusinessScope } from "@/lib/business-scope";
 import { rateLimited } from "@/lib/server/rate-limit";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 import { campaignRecord } from "@/lib/server/workspace/mapping";
 import { createCampaign, getBusiness, listCampaigns } from "@/lib/server/workspace/repository";
 
@@ -18,13 +20,16 @@ const inFlight = new Map<string, Promise<Outcome<Generated>>>();
 
 const fail = (status: number, code: string): { ok: false; status: number; code: string } => ({ ok: false, status, code });
 
-/** POST /api/sales-campaigns/generate: genera con IA las campañas de un negocio que no tiene ninguna (idempotente). */
-export async function generateCampaigns(userId: string, businessId: string, locale: ExploreLocale): Promise<Outcome<Generated>> {
+/**
+ * POST /api/sales-campaigns/generate: genera con IA las campañas de un negocio que no tiene ninguna (idempotente).
+ * `userId` = dueño del negocio (las filas cuelgan de él); `actor` = scope de quien lo pidió, para la actividad del equipo.
+ */
+export async function generateCampaigns(userId: string, businessId: string, locale: ExploreLocale, actor?: BusinessScope): Promise<Outcome<Generated>> {
   // Registrado antes de cualquier lectura: un segundo pedido de esta instancia se suma al primero.
   const key = `${userId}:${businessId}`;
   const pending = inFlight.get(key);
   if (pending) return pending;
-  const run = generateOnce(userId, businessId, locale);
+  const run = generateOnce(userId, businessId, locale, actor);
   inFlight.set(key, run);
   try {
     return await run;
@@ -33,7 +38,7 @@ export async function generateCampaigns(userId: string, businessId: string, loca
   }
 }
 
-async function generateOnce(userId: string, businessId: string, locale: ExploreLocale): Promise<Outcome<Generated>> {
+async function generateOnce(userId: string, businessId: string, locale: ExploreLocale, actor?: BusinessScope): Promise<Outcome<Generated>> {
   const business = await getBusiness(userId, businessId);
   if (!business) return fail(404, "not_found");
 
@@ -61,5 +66,7 @@ async function generateOnce(userId: string, businessId: string, locale: ExploreL
 
   const results = await Promise.allSettled(campaigns.map((campaign) => createCampaign(campaignRecord(userId, businessId, campaign, []))));
   if (results.every((result) => result.status === "rejected")) return fail(502, "generate_failed");
-  return { ok: true, value: { campaigns: await listCampaigns(userId, businessId), generated: true } };
+  const created = await listCampaigns(userId, businessId);
+  if (actor) logTeamActivity(actor, "campaign_create", { targetType: "business", targetId: businessId, meta: { count: created.length, source: "generate" } });
+  return { ok: true, value: { campaigns: created, generated: true } };
 }

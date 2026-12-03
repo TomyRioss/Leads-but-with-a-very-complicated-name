@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { deleteLeadContact, getLeadContact, getUserLead, listLeadContacts, recordLeadContact } from "@/lib/server/lead-suite";
 import type { LeadContact, LeadMatch } from "@/lib/lead-suite";
 import { errorTranslator } from "@/lib/server/locale";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 import { isId, parseContactFields, addMeetingLink, parseMeetingRequest, requireScope, serverError } from "./validate";
 
 /** Historial de contactos de un lead del negocio activo (más nuevo primero). */
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
       message: fields.message ?? "",
       notes: fields.notes ?? "",
     });
+    logTeamActivity(auth.scope, "lead_contact_note", { targetType: "lead", targetId: leadId, meta: { channel: fields.channel!, status: fields.status ?? "", hasNotes: Boolean(fields.notes) } });
     // "Agregar a Google Calendar": the link goes into the notes; the contact stays saved either way.
     const scheduled = meeting ? await addMeetingLink(auth.scope, contact, meeting) : { contact };
     const lead = await getUserLead(auth.scope, leadId);

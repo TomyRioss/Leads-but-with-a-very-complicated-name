@@ -6,6 +6,7 @@ import { bodyLimit, businessRecord, campaignRecord, proposalRecord } from "@/lib
 import { createBusinessForRun, createCampaign, createProposal, findBusinessIdForRun, listProposals, patchProposal } from "@/lib/server/workspace/repository";
 import { parseLeaseTime } from "@/lib/server/explore/dedupe";
 import { ensureActiveBusiness, setActiveBusiness } from "@/lib/server/workspace/active";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 
 // Adaptador PocketBase de landing_runs (flujo público /explorar). Colección solo superuser: reglas en null.
 const COLLECTION = "landing_runs";
@@ -192,6 +193,8 @@ async function createRunWorkspace(record: RunRecord, leads: ExploreLead[], ids: 
     const proposalIds = { userId: ids.userId, businessId: ids.businessId, campaignId: chosenResult.value };
     const results = await Promise.allSettled(record.proposals.map((proposal) => createProposal(proposalRecord(proposalIds, proposal, ids.leadIds, leadNames))));
     failedProposals = results.filter((result) => result.status === "rejected").length;
+    const made = results.length - failedProposals;
+    if (made > 0) logTeamActivity({ businessId: ids.businessId, actorId: ids.userId, userId: ids.userId, ownerUserId: ids.userId, role: "owner" }, "proposal_create", { targetType: "business", targetId: ids.businessId, meta: { count: made, source: "explore" } });
   }
   if (failedCampaigns || failedProposals) console.error("Explore claim: workspace incomplete", { failedCampaigns, failedProposals });
 }
@@ -274,7 +277,9 @@ export function claimRun(token: string, userId: string, edits: ProposalEdits = n
  * Reclamo al entrar (registro, login, Google). Nunca lanza. True si la cookie de la corrida ya no hace falta
  * (reclamada, de otra cuenta o inexistente); false si hay que conservarla (sin terminar o falló: se reintenta después).
  */
-export async function claimOnSignIn(token: string, userId: string): Promise<boolean> {
+export async function claimOnSignIn(token: string, userId: string, kind: "owner" | "member" = "owner"): Promise<boolean> {
+  // Una cuenta member no crea negocios propios: la corrida no se le pasa (y su cookie ya no sirve).
+  if (kind === "member") return true;
   const result = await claimRun(token, userId).catch((error) => {
     console.error("Leadta explore claim failed:", error instanceof Error ? error.message : "unknown error");
     return "error" as const;

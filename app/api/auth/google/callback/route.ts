@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { clearSessionCookie, setPendingPhoneCookie, setSessionCookie, toUserRole } from "@/lib/server/auth";
+import { clearSessionCookie, setPendingPhoneCookie, setSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
+import { acceptInvite, peekInvite } from "@/lib/server/teams/invites";
 import { sendWelcomeEmail, updateEmailUser } from "@/lib/server/email";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { googleSigninTakeoverPatch } from "@/lib/server/google-signin-takeover";
@@ -11,11 +12,12 @@ const stateCookie = "leadta_google_state";
 const verifierCookie = "leadta_google_verifier";
 const localeCookie = "leadta_google_locale";
 const nextCookie = "leadta_google_next";
+const inviteCookie = "leadta_google_invite";
 const sessionDurationSeconds = 60 * 60 * 24 * 30;
 const signupCredits = 50;
 
 type GoogleProfile = { sub?: unknown; email?: unknown; email_verified?: unknown; name?: unknown };
-type PocketBaseUser = { id: string; email: string; name?: string; credits?: number; role?: unknown; verified?: boolean; phone?: string; welcome_email_sent_at?: string };
+type PocketBaseUser = { id: string; email: string; name?: string; credits?: number; role?: unknown; kind?: unknown; verified?: boolean; phone?: string; welcome_email_sent_at?: string };
 type PocketBaseList = { items: PocketBaseUser[] };
 type PocketBaseAuth = { token: string; record: PocketBaseUser };
 
@@ -33,7 +35,7 @@ function sameState(actual: string, expected: string) {
 }
 
 function clearOauthCookies(response: NextResponse) {
-  for (const name of [stateCookie, verifierCookie, localeCookie, nextCookie]) {
+  for (const name of [stateCookie, verifierCookie, localeCookie, nextCookie, inviteCookie]) {
     response.cookies.set(name, "", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -48,9 +50,9 @@ function clearExploreCookie(response: NextResponse) {
   response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
 }
 
-function errorRedirect(locale: string) {
+function errorRedirect(locale: string, inviteError = "") {
   const pathname = locale === "en" ? "/en/login" : "/login";
-  const response = NextResponse.redirect(new URL(`${pathname}?authError=google`, appOrigin()));
+  const response = NextResponse.redirect(new URL(`${pathname}?authError=${inviteError ? `invite&inviteError=${encodeURIComponent(inviteError)}` : "google"}`, appOrigin()));
   clearOauthCookies(response);
   response.headers.set("Cache-Control", "no-store");
   return response;
@@ -103,10 +105,17 @@ export async function GET(request: NextRequest) {
     }
 
     const filter = `email = ${JSON.stringify(email)}`;
-    const query = new URLSearchParams({ filter, perPage: "1", fields: "id,email,name,credits,role,verified,phone,welcome_email_sent_at" });
+    const query = new URLSearchParams({ filter, perPage: "1", fields: "id,email,name,credits,role,kind,verified,phone,welcome_email_sent_at" });
+    const inviteToken = request.cookies.get(inviteCookie)?.value ?? "";
     const result = await pocketBaseFetch<PocketBaseList>(`/api/collections/users/records?${query.toString()}`);
     let user = result.items[0];
     if (!user) {
+      // Cuenta nueva con invitación: se valida antes de crearla (un mail distinto al de la invitación por mail no entra).
+      if (inviteToken) {
+        const peek = await peekInvite(inviteToken);
+        if (!peek.ok) return errorRedirect(locale, peek.code);
+        if (peek.invite.kind === "email" && peek.invite.email && peek.invite.email.trim().toLowerCase() !== email) return errorRedirect(locale, "email_mismatch");
+      }
       const password = randomBytes(48).toString("base64url");
       user = await pocketBaseFetch<PocketBaseUser>("/api/collections/users/records", {
         method: "POST",
@@ -115,7 +124,8 @@ export async function GET(request: NextRequest) {
           password,
           passwordConfirm: password,
           name: typeof profile.name === "string" ? profile.name.trim().slice(0, 120) : email.split("@")[0],
-          credits: signupCredits,
+          credits: inviteToken ? 0 : signupCredits,
+          ...(inviteToken ? { kind: "member" } : {}),
           emailVisibility: false,
           verified: true,
         }),
@@ -131,6 +141,16 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Invitación a un equipo (cuenta nueva o existente): suma la membresía. Un fallo no corta el login; se informa en la URL final.
+    let inviteError = "";
+    if (inviteToken) {
+      const accepted = await acceptInvite(inviteToken, { id: user.id, email }).catch((acceptError) => {
+        console.error("Leadta Google invite failed:", acceptError instanceof Error ? acceptError.message : "unknown error");
+        return { ok: false as const, code: "invite_failed" };
+      });
+      if (!accepted.ok) inviteError = accepted.code;
+    }
+
     if (user.verified && !user.welcome_email_sent_at) {
       try {
         await sendWelcomeEmail(user, locale);
@@ -143,7 +163,7 @@ export async function GET(request: NextRequest) {
     // Corrida anónima de /explorar: sus leads pasan al usuario. Nunca rompe el login; la cookie se borra al responder
     // salvo que la corrida siga sin terminar (queda ligada a la cuenta y se completa al terminar).
     const exploreToken = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value;
-    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id) : false;
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id, toUserKind(user.kind)) : false;
 
     const auth = await pocketBaseFetch<PocketBaseAuth>(`/api/collections/users/impersonate/${encodeURIComponent(user.id)}`, {
       method: "POST",
@@ -165,7 +185,9 @@ export async function GET(request: NextRequest) {
     // Return path set by /api/auth/google (already validated there); re-checked to stay on this origin.
     const next = request.cookies.get(nextCookie)?.value ?? "";
     const back = next.startsWith("/") && !next.startsWith("//") ? new URL(next, origin) : null;
-    const response = NextResponse.redirect(back && back.origin === origin ? back : new URL(destination, origin));
+    const target = back && back.origin === origin ? back : new URL(destination, origin);
+    if (inviteError) target.searchParams.set("inviteError", inviteError);
+    const response = NextResponse.redirect(target);
     setSessionCookie(response, auth.token);
     clearOauthCookies(response);
     if (clearExplore) clearExploreCookie(response);

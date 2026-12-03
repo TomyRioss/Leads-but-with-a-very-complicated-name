@@ -5,7 +5,16 @@ import { syncHistoryOwner } from "@/lib/client/leadtita-history";
 import { clearAll, setOwner } from "@/lib/client/swr-cache";
 
 export type SessionUser = { id: string; email: string; credits: number; role?: string; [key: string]: unknown };
-export type SessionResult = { ok: boolean; user: SessionUser | null; error?: string };
+/** Negocio ajeno al que el usuario fue invitado (GET /api/auth/me). */
+export type Membership = { businessId: string; businessName: string; role: "admin" | "seller" };
+export type SessionResult = { ok: boolean; user: SessionUser | null; memberships: Membership[]; error?: string };
+
+function readMemberships(payload: { memberships?: unknown; user?: { memberships?: unknown } | null }): Membership[] {
+  const raw = payload.memberships ?? payload.user?.memberships;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is Membership => Boolean(item) && typeof item.businessId === "string" && (item.role === "admin" || item.role === "seller"))
+    .map((item) => ({ businessId: item.businessId, businessName: String(item.businessName ?? ""), role: item.role }));
+}
 
 // ponytail: per-tab in-memory cache. 15 s TTL bounds staleness (credits changed in another tab, login in another tab).
 const ttlMs = 15_000;
@@ -20,7 +29,7 @@ async function fetchSession(): Promise<SessionResult> {
     syncHistoryOwner(user ? String(user.id) : null);
     setOwner(user ? String(user.id) : null); // caché SWR de Lead Suite: aislada por usuario
   }
-  return { ok: response.ok, user, error: payload.error };
+  return { ok: response.ok, user, memberships: user ? readMemberships(payload) : [], error: payload.error };
 }
 
 /** Single shared /api/auth/me per tab: concurrent callers share one request; result reused for 15 s. */

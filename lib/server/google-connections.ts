@@ -214,8 +214,8 @@ async function revoke(token: string) {
 }
 
 /** Revokes the grant at Google (best effort) and deletes the stored connection. */
-export async function deleteConnection(userId: string): Promise<void> {
-  const row = await findRow(userId);
+export async function deleteConnection(userId: string, businessId?: string): Promise<void> {
+  const row = await findRow(userId, businessId);
   if (!row) return;
   const encrypted = row.refresh_token_enc || row.access_token_enc;
   if (encrypted) {

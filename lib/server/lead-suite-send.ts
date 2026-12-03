@@ -19,6 +19,10 @@ export type SendProposalResult = { ok: true; action: PendingAction } | { ok: fal
 
 const fail = (status: number, error: string): SendProposalResult => ({ ok: false, status, error });
 
+/**
+ * `userId` = quien firma la propuesta (el actor: confirmPendingChange la verifica contra la sesión). Gmail / WhatsApp, y sus cuotas,
+ * son del negocio: se consultan con el dueño (scope.userId) y el negocio del scope, nunca con el id del miembro.
+ */
 export async function proposeLeadSend(userId: string, scope: BusinessScope, input: SendProposalInput): Promise<SendProposalResult> {
   if (typeof input.leadId !== "string" || !LEAD_ID.test(input.leadId)
     || typeof input.text !== "string" || !input.text.trim() || input.text.length > WHATSAPP_TEXT_MAX) return fail(400, "invalid_request");
@@ -29,7 +33,7 @@ export async function proposeLeadSend(userId: string, scope: BusinessScope, inpu
   if (input.channel === "email") {
     const subject = typeof input.subject === "string" ? input.subject.trim() : "";
     if (!subject || subject.length > SUBJECT_MAX) return fail(400, "invalid_request");
-    if (!await hasGmail(userId)) return fail(409, "needs_gmail");
+    if (!await hasGmail(scope.userId, lead.businessId || scope.businessId || undefined)) return fail(409, "needs_gmail");
     const contact = await pocketBaseFetch<{ email?: string }>(`/api/collections/leads/records/${encodeURIComponent(lead.id)}?fields=email`);
     if (!contact.email || !isValidEmail(contact.email)) return fail(409, "recipient_missing");
     const extra = { to: contact.email, subject, body: text };
@@ -37,8 +41,8 @@ export async function proposeLeadSend(userId: string, scope: BusinessScope, inpu
     return { ok: true, action: { type: "pending_change", token, change: { kind: "send_email", leadName: lead.name, data: {}, extra } } };
   }
 
-  if (!await isWhatsAppConnected(userId)) return fail(409, "needs_whatsapp");
-  const phone = await getLeadWhatsApp(userId, lead.id);
+  if (!await isWhatsAppConnected(scope.userId, lead.businessId || scope.businessId || undefined)) return fail(409, "needs_whatsapp");
+  const phone = await getLeadWhatsApp(scope.userId, lead.id);
   if (!phone) return fail(409, "recipient_missing");
   const rows = [{ leadId: lead.id, leadName: lead.name, phone, text }];
   const extra = { count: 1, skipped: 0, preview: `${lead.name} · ${text.slice(0, 60)}` };

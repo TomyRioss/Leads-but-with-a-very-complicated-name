@@ -13,7 +13,8 @@ import { recordLeadContact } from "@/lib/server/lead-suite";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
-import { appendCampaignBatch, businessSoftDeleteReady, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listBusinesses, patchProposal, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
+import { requirePermission, resolveAccess } from "@/lib/server/teams/access";
+import { appendCampaignBatch, businessSoftDeleteReady, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listOwnedBusinesses, patchProposal, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
 
 // Casos de uso de "Mis campañas / Mis propuestas" que coordinan otros módulos (búsqueda, Gmail, WhatsApp).
 
@@ -71,7 +72,11 @@ export async function editBusiness(userId: string, id: string, rawBody: unknown)
   if (!isRecordId(id)) return fail(404, "not_found");
   const patch = parseBusinessEdit(rawBody);
   if (!patch) return fail(400, "invalid_request");
-  // updateBusiness verifica la propiedad antes del PATCH.
+  // Sin acceso al negocio = no existe para este usuario; con acceso pero sin permiso de configurarlo (vendedor) = prohibido.
+  const access = await resolveAccess(userId, id);
+  if (!access) return fail(404, "not_found");
+  if (!(await requirePermission(userId, id, "business_config"))) return fail(403, "forbidden");
+  // updateBusiness verifica la propiedad / membresía antes del PATCH.
   const business = await updateBusiness(userId, id, patch);
   return business ? { ok: true, value: business } : fail(404, "not_found");
 }
@@ -82,8 +87,12 @@ export async function editBusiness(userId: string, id: string, rawBody: unknown)
  */
 export async function deleteBusiness(userId: string, id: string): Promise<Outcome<{ deletedId: string; activeId: string }>> {
   if (!isRecordId(id)) return fail(404, "not_found");
+  const access = await resolveAccess(userId, id);
+  if (!access) return fail(404, "not_found");
+  // Solo el dueño borra el negocio (los admin no).
+  if (!(await requirePermission(userId, id, "business_delete"))) return fail(403, "forbidden");
   // El activo se lee antes de borrar: después ya no se puede distinguir "era este" de "no había".
-  const [business, activeBefore, owned] = await Promise.all([getBusiness(userId, id), getActiveBusinessId(userId), listBusinesses(userId)]);
+  const [business, activeBefore, owned] = await Promise.all([getBusiness(userId, id), getActiveBusinessId(userId), listOwnedBusinesses(userId)]);
   if (!business) return fail(404, "not_found");
   // El último no se borra: listBusinessesWithProfile lo recrearía desde el perfil comercial en el próximo GET.
   if (owned.length <= 1) return fail(409, "last_business");

@@ -7,6 +7,7 @@
     "connectedAs": "Connected as {email}",
     "connected": "Connected",
     "loading": "Checking your connection…",
+    "adminConnects": "Only the owner or an administrator connects this channel.",
     "retry": "Retry",
     "loadError": "We couldn't check your Google connection.",
     "notConfigured": "Integration not configured. Let us know and we'll turn it on.",

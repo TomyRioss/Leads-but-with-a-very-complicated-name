@@ -1,4 +1,5 @@
 import { signPendingChange } from "@/lib/server/lead-suite-agent";
+import { scopeActorId, type Owner, type BusinessScope } from "@/lib/business-scope";
 import { getUserBatch, isSearchBatch } from "@/lib/server/lead-suite";
 import { deleteBatchLeads } from "@/lib/server/leads";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -24,8 +25,8 @@ async function setStatuses(changes: { id: string; status: WhatsAppStatus }[]) {
 }
 
 /** Checks every lead of one of the user's batches. A lead with no usable number has no WhatsApp. null = batch not found. */
-export async function analyzeBatchWhatsApp(userId: string, batchId: string) {
-  if (!(await getUserBatch(userId, batchId))) return null;
+export async function analyzeBatchWhatsApp(owner: Owner, batchId: string) {
+  if (!(await getUserBatch(owner, batchId))) return null;
   const rows = await listRows(batchId);
   const digits = new Map(rows.map((row) => [row.id, whatsAppDigits(row.whatsapp ?? "") || whatsAppDigits(row.phone ?? "")]));
   // Leads already verified (or marked without WhatsApp) are not looked up again.
@@ -52,8 +53,9 @@ export async function analyzeBatchWhatsApp(userId: string, batchId: string) {
  * (missing = leads to replace). The old leads are deleted only after, and only as many as the new ones, so the user never
  * loses a lead without getting one back and never gets more than they replaced. No refund for the removed leads.
  */
-export async function replaceNoWhatsApp(userId: string, batchId: string, runSearch: (topUp: string) => Promise<{ status: number; body: Record<string, unknown> }>) {
-  const batch = await getUserBatch(userId, batchId);
+export async function replaceNoWhatsApp(scope: BusinessScope, batchId: string, runSearch: (topUp: string) => Promise<{ status: number; body: Record<string, unknown> }>) {
+  // El lote se verifica con el scope (dueño del negocio / vendedor); la tarjeta se firma para el actor que ejecuta la búsqueda.
+  const batch = await getUserBatch(scope, batchId);
   if (!batch) return { error: "batch_not_found" as const };
   const none = (await listRows(batchId)).filter((row) => row.whatsapp_status === "none").map((row) => row.id).slice(0, TOPUP_MAX_MISSING);
   if (!none.length) return { replaced: 0, remaining: 0, leads: [] as unknown[] };
@@ -63,7 +65,7 @@ export async function replaceNoWhatsApp(userId: string, batchId: string, runSear
   if (!isWaReplaceAllowed(batch.topupRounds + 1)) return { error: "replace_limit" as const };
   const multi = countries.length > 1;
   const topUp = signPendingChange({
-    uid: userId, kind: "topup_batch", leadId: "", leadName: "", data: {},
+    uid: scopeActorId(scope), kind: "topup_batch", leadId: "", leadName: "", data: {},
     extra: {
       batchId, keywords: batch.keywords.join(SEPARATOR), country: batch.country,
       ...(multi ? { countries: countries.join(SEPARATOR) } : {}),
@@ -75,6 +77,6 @@ export async function replaceNoWhatsApp(userId: string, batchId: string, runSear
   if (result.status < 200 || result.status > 299) return { error: "search_failed" as const, status: result.status, body: result.body };
   const leads = Array.isArray(result.body.leads) ? result.body.leads : [];
   const replaced = Math.min(leads.length, none.length);
-  if (replaced > 0) await deleteBatchLeads(userId, batchId, none.slice(0, replaced));
+  if (replaced > 0) await deleteBatchLeads(scope, batchId, none.slice(0, replaced));
   return { replaced, remaining: none.length - replaced, leads };
 }

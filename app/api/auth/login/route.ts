@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { checkBotId } from "botid/server";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimOnSignIn } from "@/lib/server/explore/store";
-import { setSessionCookie, toUserRole } from "@/lib/server/auth";
+import { setSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
+import { acceptInvite } from "@/lib/server/teams/invites";
 import { PocketBaseRequestError, pocketBasePublicFetch } from "@/lib/server/pocketbase";
 import { findEmailUser } from "@/lib/server/email";
 import { errorTranslator } from "@/lib/server/locale";
@@ -24,7 +25,7 @@ async function isBotRequest() {
   }
 }
 
-type AuthResponse = { token: string; record: { id: string; email: string; name?: string; credits?: number; role?: unknown; verified?: boolean } };
+type AuthResponse = { token: string; record: { id: string; email: string; name?: string; credits?: number; role?: unknown; kind?: unknown; verified?: boolean } };
 
 export async function POST(request: Request) {
   const t = errorTranslator(request);
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   if (await isBotRequest()) {
     return NextResponse.json({ error: t("botDetected") }, { status: 403 });
   }
-  let body: { email?: unknown; password?: unknown; captcha?: unknown };
+  let body: { email?: unknown; password?: unknown; captcha?: unknown; invite?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -63,9 +64,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ code: "EMAIL_NOT_VERIFIED", error: t("emailNotVerified") }, { status: 403 });
     }
     // Corrida de /explorar del navegador: pasa a esta cuenta, igual que en registro y Google. Nunca rompe el login.
+    const kind = toUserKind(auth.record.kind);
     const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
-    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, auth.record.id) : false;
-    const response = NextResponse.json({ user: { id: auth.record.id, email: auth.record.email, name: auth.record.name || "", credits: auth.record.credits ?? 0, role: toUserRole(auth.record.role) } });
+    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, auth.record.id, kind) : false;
+    // Invitación a un equipo: suma la membresía a esta cuenta. Un fallo de la invitación nunca rompe el login (se informa en inviteError).
+    const inviteToken = typeof body.invite === "string" ? body.invite.trim().slice(0, 200) : "";
+    let inviteError = "";
+    if (inviteToken) {
+      const accepted = await acceptInvite(inviteToken, { id: auth.record.id, email: auth.record.email }).catch((acceptError) => {
+        console.error("Leadta login invite failed:", acceptError instanceof Error ? acceptError.message : "unknown error");
+        return { ok: false as const, code: "invite_failed" };
+      });
+      if (!accepted.ok) inviteError = accepted.code;
+    }
+    const response = NextResponse.json({
+      user: { id: auth.record.id, email: auth.record.email, name: auth.record.name || "", credits: auth.record.credits ?? 0, role: toUserRole(auth.record.role), kind },
+      ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}),
+    });
     setSessionCookie(response, auth.token);
     if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;

@@ -47,11 +47,12 @@ export async function POST(request: Request) {
           ? [{ leadId: item.leadId, text: item.text.trim() }] : [];
       });
       if (parsed.length !== body.items.length || new Set(parsed.map((item) => item.leadId)).size !== parsed.length) return json({ error: "invalid_request" }, 400);
-      if (!await isWhatsAppConnected(session.user.id)) return json({ error: "needs_whatsapp" }, 409);
+      // WhatsApp del negocio: la sesión y los contactos son del dueño, no de quien confirma.
+      if (!await isWhatsAppConnected(scope.userId, scope.businessId || undefined)) return json({ error: "needs_whatsapp" }, 409);
       const candidates = await Promise.all(parsed.map(async (item) => {
         const lead = await getUserLead(scope, item.leadId);
         if (!lead) return null;
-        const phone = await getLeadWhatsApp(session.user.id, lead.id);
+        const phone = await getLeadWhatsApp(scope.userId, lead.id);
         return phone ? { leadId: lead.id, leadName: lead.name, phone, text: item.text } : null;
       }));
       const rows = candidates.filter((row): row is NonNullable<typeof row> => Boolean(row));

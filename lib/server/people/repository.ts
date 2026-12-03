@@ -24,13 +24,15 @@ function socialProfilesText(profiles: PersonCandidate["socialProfiles"]) {
 }
 
 /** `businessId`: negocio dueño del lote; sin él, el activo del usuario ("" = sin negocio). */
-export async function createPeopleBatch(userId: string, req: PeopleSearchRequest, plan: PeopleSearchPlan, businessId?: string): Promise<{ id: string }> {
+/** `userId` = dueño del negocio (de quien cuelga el lote); `createdBy` = miembro que lo pidió (los vendedores solo ven los suyos). */
+export async function createPeopleBatch(userId: string, req: PeopleSearchRequest, plan: PeopleSearchPlan, businessId?: string, createdBy?: string): Promise<{ id: string }> {
   const business = businessId ?? (await resolveBusinessScope(userId)).businessId;
   const location = clip(req.location || plan.location, 100);
   const batch = await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
     method: "POST",
     body: JSON.stringify({
       user: userId,
+      ...(createdBy ? { created_by: createdBy } : {}),
       business,
       kind: "person",
       query: clip(req.query, 300),

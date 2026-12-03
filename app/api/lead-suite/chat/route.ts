@@ -7,6 +7,8 @@ import { errorTranslator, resolveLocale } from "@/lib/server/locale";
 import { DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
 import { ChatTurnResultError, claimChatTurn, finishChatTurn, type ChatTurnOutcome } from "@/lib/server/leadtita-chat-turns";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { logTeamActivity } from "@/lib/server/teams/activity";
 
 export const maxDuration = 300;
 // Attachment contexts (CSV rows up to 2,000 per file) travel with the conversation.
@@ -27,7 +29,14 @@ export async function POST(request: Request) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!isPocketBaseConfigured()) return NextResponse.json({ error: uiError(t("pocketbaseNotConfigured"), t("generic")) }, { status: 503 });
   if (!apiKey) return NextResponse.json({ error: uiError(t("openRouterKeyMissing"), t("generic")) }, { status: 503 });
-  const limited = await aiRequestLimit(session.user, t);
+  // Equipos: el plan y los cupos son del dueño del negocio activo; los chats son de cada miembro.
+  let scope: Awaited<ReturnType<typeof resolveBusinessScope>>;
+  try {
+    scope = await resolveBusinessScope(session.user.id);
+  } catch {
+    return NextResponse.json({ error: t("accountService") }, { status: 503 });
+  }
+  const limited = await aiRequestLimit(session.user, t, { payerId: scope.userId });
   if (limited) return limited;
 
   let body: { conversationId?: unknown; turnId?: unknown; messages?: unknown; timeZone?: unknown; mode?: unknown; salesChannel?: unknown; permission?: unknown; messageModelId?: unknown; messageModelChoiceMade?: unknown };
@@ -78,6 +87,7 @@ export async function POST(request: Request) {
         try {
           const result = await runLeadSuiteChat({
             userId: session.user.id,
+            scope,
             messages,
             timeZone,
             apiKey,
@@ -93,6 +103,7 @@ export async function POST(request: Request) {
           });
           if (!result.reply.trim() && !result.actions.length) throw new Error("context_full");
           await finishChatTurn(session.user.id, body.conversationId as string, body.turnId as string, { status: "completed", result });
+          logTeamActivity(scope, "leadtita_message", { targetType: "conversation", targetId: body.conversationId as string, meta: { turnId: body.turnId as string, actions: result.actions.length } });
           send("complete", result);
         } catch (error) {
           if (error instanceof ChatTurnResultError) {

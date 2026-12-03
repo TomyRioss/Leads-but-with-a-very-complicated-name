@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
-import { applyLeadtitaChange, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
+import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
 import {
   deleteLeadContact,
   findDuplicateContact,
@@ -900,8 +900,10 @@ export async function applyPendingChange(userId: string, payload: PendingPayload
     return nextProposal ? { ...result, next: pendingAction(userId, nextProposal) } : result;
   }
   const { kind, data, leadName } = payload;
+  // Los datos son del negocio (dueño); un vendedor queda limitado a sus lotes por el scope.
+  const { owner } = await changeOwner(userId);
   if (kind === "delete_leads") {
-    const result = await deleteBatchLeads(userId, String(payload.extra?.batchId), (payload.rows ?? []).map((row) => row.leadId));
+    const result = await deleteBatchLeads(owner, String(payload.extra?.batchId), (payload.rows ?? []).map((row) => row.leadId));
     if ("error" in result) throw new Error("Batch not found.");
     // Replay-safe: already deleted ids come back as failed, nothing is deleted twice.
     return { kind, leadName, summary: { deleted: result.deleted, failed: result.failed.length } };
@@ -909,21 +911,21 @@ export async function applyPendingChange(userId: string, payload: PendingPayload
   if (kind === "record_contact") {
     if (!data.channel || !data.contactedAt) throw new Error("Invalid change.");
     const input = { leadId: payload.leadId, channel: data.channel, message: data.message ?? "", contactedAt: data.contactedAt, ...(data.status ? { status: data.status } : {}), ...(data.notes ? { notes: data.notes } : {}) };
-    const existing = await findDuplicateContact(userId, input);
+    const existing = await findDuplicateContact(owner, input);
     if (existing) return { kind, leadName, contact: existing, summary: { replayed: true } };
-    return { kind, leadName, contact: await recordLeadContact(userId, input) };
+    return { kind, leadName, contact: await recordLeadContact(owner, input) };
   }
   if (kind === "update_status") {
     if (!data.status) throw new Error("Invalid change.");
-    return { kind, leadName, lead: await updateLeadContactStatus(userId, payload.leadId, data.status) };
+    return { kind, leadName, lead: await updateLeadContactStatus(owner, payload.leadId, data.status) };
   }
   if (!payload.contactId || !payload.stateHash) throw new Error("Invalid change.");
   // The contact must still belong to the same lead and be exactly what the card showed.
-  const current = await getLeadContact(userId, payload.contactId);
-  if (!current || current.leadId !== payload.leadId || !(await getUserLead(userId, payload.leadId))) throw new StaleChangeError();
+  const current = await getLeadContact(owner, payload.contactId);
+  if (!current || current.leadId !== payload.leadId || !(await getUserLead(owner, payload.leadId))) throw new StaleChangeError();
   if (contactStateHash(current) !== payload.stateHash) throw new StaleChangeError();
-  if (kind === "delete_contact") return { kind, leadName, contact: await deleteLeadContact(userId, payload.contactId) };
-  return { kind, leadName, contact: await updateLeadContact(userId, payload.contactId, kind === "add_note" ? { notes: data.notes ?? "" } : data) };
+  if (kind === "delete_contact") return { kind, leadName, contact: await deleteLeadContact(owner, payload.contactId) };
+  return { kind, leadName, contact: await updateLeadContact(owner, payload.contactId, kind === "add_note" ? { notes: data.notes ?? "" } : data) };
 }
 
 /** The card was already applied or the record changed since it was proposed. */

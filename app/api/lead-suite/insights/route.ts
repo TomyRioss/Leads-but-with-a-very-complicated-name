@@ -13,7 +13,7 @@ import {
   type InsightLocale,
 } from "@/lib/server/lead-suite-insights";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
-import type { BusinessScope } from "@/lib/business-scope";
+import { scopeKey, type BusinessScope } from "@/lib/business-scope";
 import { PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { errorTranslator, localeFrom } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
@@ -48,7 +48,8 @@ async function dailyAnalysis(
   beforeModel: () => Promise<Response | null>,
 ): Promise<DailyAnalysis | Response> {
   const { userId } = scope;
-  const cacheKey = `insights:v1:${userId}:${scope.businessId || "none"}:${day}:${locale}`;
+  // scopeKey = dueño + negocio (+ vendedor: ve solo sus lotes, su análisis no se comparte con el del resto del equipo).
+  const cacheKey = `insights:v1:${scopeKey(scope)}:${day}:${locale}`;
   if (!force) {
     const hit = await readAiCache<DailyAnalysis>("research", cacheKey);
     if (hit) return hit;
