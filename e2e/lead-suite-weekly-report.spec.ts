@@ -68,18 +68,14 @@ test("REPORTE SEMANAL: cuenta regresiva local sin volver a pedir datos", async (
   expect(counter.calls).toBe(1);
 });
 
-test("REPORTE SEMANAL: resultados posibles con la escala completa y el rango predicho resaltado", async ({ page }) => {
+test("REPORTE SEMANAL: la predicción es una línea dentro de Próximo reporte y no existe la card Resultados posibles", async ({ page }) => {
   await mock(page, payload());
   await page.goto("/lead-suite?tab=report");
-  const prediction = page.getByTestId("ls-weekly-prediction");
-  const scale = prediction.getByRole("list", { name: "Escala de rangos, de peor a mejor" });
-  const items = scale.getByRole("listitem");
-  await expect(items).toHaveCount(7);
-  for (const [index, name] of RANKS.entries()) await expect(items.nth(index)).toContainText(name);
-  await expect(items.nth(3)).toHaveAttribute("aria-current", "true");
-  await expect(scale.locator("[aria-current='true']")).toHaveCount(1);
-  await expect(prediction).toContainText("A este ritmo, tu semana sería Buenos.");
-  await expect(prediction).toContainText("Proyección a 7 días: 45 contactos y 7 respuestas.");
+  const countdown = page.getByTestId("ls-weekly-countdown");
+  await expect(countdown.getByTestId("ls-weekly-prediction")).toHaveText("Predicción: Buenos");
+  await expect(page.getByText("Resultados posibles")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Escala de rangos, de peor a mejor" })).toHaveCount(0);
+  await expect(page.locator("[aria-current='true']")).toHaveCount(0);
 });
 
 test("REPORTE SEMANAL: usuaria única en su rango y sin datos de la comunidad", async ({ page }) => {
@@ -103,16 +99,13 @@ test("REPORTE SEMANAL: semana sin actividad no se rankea", async ({ page }) => {
   await expect(page.getByTestId("ls-weekly-same-rank")).toHaveCount(0);
 });
 
-test("REPORTE SEMANAL: sin reporte previo mantiene el estado vacío con cuenta regresiva y predicción", async ({ page }) => {
+test("REPORTE SEMANAL: sin reporte previo mantiene el estado vacío con cuenta regresiva y predicción sin actividad", async ({ page }) => {
   await mock(page, payload({ report: null, distribution: null, prediction: { weekStart: "2026-11-30", rank: null, current: { contacts: 0, replies: 0, meetings: 0 }, projected: { contacts: 0, replies: 0, meetings: 0 } } }));
   await page.goto("/lead-suite?tab=report");
   const empty = page.getByTestId("ls-weekly-empty");
   await expect(empty).toContainText("Tu primer reporte llega el lunes");
   await expect(page.getByTestId("ls-weekly-countdown")).toContainText("Próximo reporte en 3 d 5 h");
-  const prediction = page.getByTestId("ls-weekly-prediction");
-  await expect(prediction).toContainText("Todavía no registraste actividad esta semana");
-  await expect(prediction.locator("[aria-current='true']")).toHaveCount(0);
-  await expect(prediction.getByRole("listitem")).toHaveCount(7);
+  await expect(page.getByTestId("ls-weekly-countdown").getByTestId("ls-weekly-prediction")).toHaveText("Sin actividad esta semana: no entrás en el ranking.");
   await expect(page.getByTestId("ls-weekly-community")).toHaveCount(0);
 });
 

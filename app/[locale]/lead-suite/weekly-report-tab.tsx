@@ -15,31 +15,8 @@ const TICK_MS = 30_000;
 const cardClass = "ls-card flex min-w-0 flex-col";
 const mutedClass = "text-sm leading-relaxed text-(color:--muted)";
 
-/** Escala completa de los 7 rangos, de peor a mejor, con el rango resaltado. */
-function RankScale({ rank }: { rank: number | null }) {
-  const t = useTranslations("leadSuite.weekly");
-  return (
-    <ol aria-label={t("scaleLabel")} className="flex flex-wrap gap-2">
-      {WEEKLY_RANKS.map((key, index) => {
-        const selected = index === rank;
-        return (
-          <li
-            key={key}
-            aria-current={selected ? "true" : undefined}
-            data-selected={selected ? "true" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${selected ? "border-(--lime-dark) bg-(--lime) font-semibold text-(--ash-950)" : "border-(--line) text-(color:--muted)"}`}
-          >
-            {selected && <Trophy size={13} aria-hidden />}
-            {t(`ranks.${key}`)}
-            {selected && <span className="sr-only"> ({t("predicted")})</span>}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Countdown({ nextReportAt, now }: { nextReportAt: string; now: number }) {
+/** Cuenta regresiva al próximo reporte, con la predicción de la semana en curso (actividad proyectada a 7 días) en una línea. */
+function Countdown({ nextReportAt, now, predictedRank }: { nextReportAt: string; now: number; predictedRank: number | null }) {
   const t = useTranslations("leadSuite.weekly");
   const format = useFormatter();
   const target = Date.parse(nextReportAt);
@@ -53,34 +30,9 @@ function Countdown({ nextReportAt, now }: { nextReportAt: string; now: number })
       <p className={`${mutedClass} m-0 pl-8`}>
         {t("nextAt", { date: format.dateTime(new Date(target), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) })}
       </p>
-    </section>
-  );
-}
-
-function Prediction({ prediction }: { prediction: WeeklyView["prediction"] }) {
-  const t = useTranslations("leadSuite.weekly");
-  const format = useFormatter();
-  const { rank, current, projected } = prediction;
-  return (
-    <section className={`${cardClass} gap-3`} aria-label={t("predictTitle")} data-testid="ls-weekly-prediction">
-      <h2 className="ls-card-title m-0">{t("predictTitle")}</h2>
-      <RankScale rank={rank} />
-      {rank === null ? (
-        <p className={`${mutedClass} m-0`}>{t("predictNone")}</p>
-      ) : (
-        <>
-          <p className="m-0 text-base font-semibold text-(color:--ink)">{t("predictSentence", { rank: t(`ranks.${WEEKLY_RANKS[rank]}`) })}</p>
-          <p className={`${mutedClass} m-0`}>
-            {t("predictDetail", {
-              contacts: format.number(current.contacts),
-              replies: format.number(current.replies),
-              projectedContacts: format.number(projected.contacts),
-              projectedReplies: format.number(projected.replies),
-            })}
-          </p>
-        </>
-      )}
-      <p className="m-0 text-xs text-(color:--muted)">{t("predictHint")}</p>
+      <p className={`${mutedClass} m-0 pl-8`} data-testid="ls-weekly-prediction">
+        {predictedRank === null ? t("predictNone") : t("predictLine", { rank: t(`ranks.${WEEKLY_RANKS[predictedRank]}`) })}
+      </p>
     </section>
   );
 }
@@ -230,7 +182,7 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
   const weekLabel = report ? format.dateTime(new Date(`${report.weekStart}T00:00:00.000Z`), { day: "numeric", month: "short", timeZone: "UTC" }) : "";
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <Countdown nextReportAt={nextReportAt} now={now} />
+      <Countdown nextReportAt={nextReportAt} now={now} predictedRank={prediction.rank} />
       <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-5">
           {report ? (
@@ -247,7 +199,6 @@ export function LeadSuiteWeeklyTab({ active, reloadKey, onGoToLeads }: { active:
             </div>
           )}
         </div>
-        <Prediction prediction={prediction} />
       </div>
     </div>
   );
