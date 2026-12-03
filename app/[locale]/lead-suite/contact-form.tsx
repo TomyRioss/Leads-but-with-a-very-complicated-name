@@ -335,7 +335,8 @@ async function deleteContacts(ids: string[], fallbackError: string): Promise<Del
  * y selección múltiple con "Seleccionar todos" y "Eliminar (N)" con una sola confirmación, como la tabla de /buscar.
  */
 /** `compact`: una línea de detalle (canal · fecha · nota recortada) para listas paginadas de altura fija. */
-export function ContactList({ contacts, showLead, compact, onEdit, onDeleted }: { contacts: LeadContact[]; showLead?: boolean; compact?: boolean; onEdit: (contact: LeadContact) => void; onDeleted: (result: DeleteResult) => void }) {
+/** `onOpen`: la fila abre el detalle (clic en cualquier parte que no sea el checkbox, editar o eliminar; con teclado, el nombre del lead). */
+export function ContactList({ contacts, showLead, compact, onEdit, onDeleted, onOpen }: { contacts: LeadContact[]; showLead?: boolean; compact?: boolean; onEdit: (contact: LeadContact) => void; onDeleted: (result: DeleteResult) => void; onOpen?: (contact: LeadContact) => void }) {
   const t = useTranslations("leadSuite");
   const format = useFormatter();
   const uid = useId();
@@ -419,11 +420,20 @@ export function ContactList({ contacts, showLead, compact, onEdit, onDeleted }: 
           const when = format.dateTime(new Date(contact.contactedAt), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
           const links = meetingLinks(contact.notes ?? "");
           return (
-            <li key={contact.id} className={`ls-contact-item${checked ? " is-selected" : ""}${compact ? " py-1.5!" : ""}`}>
+            <li
+              key={contact.id}
+              className={`ls-contact-item${checked ? " is-selected" : ""}${compact ? " py-1.5!" : ""}${onOpen ? " cursor-pointer hover:bg-(--ash-50)" : ""}`}
+              onClick={onOpen ? (event) => { if (!(event.target as HTMLElement).closest("button, input, a, label, [role='alertdialog']")) onOpen(contact); } : undefined}
+            >
               <input type="checkbox" className="ls-contact-item-check" checked={checked} onChange={() => toggle(contact.id)} aria-label={t("selectContactAria", { name: contact.leadName, date: when })} id={`${uid}-${contact.id}`} />
               <div className={`ls-contact-item-body${compact ? " gap-0.5!" : ""}`}>
                 <div className="ls-contact-item-head">
-                  <span className="ls-contact-item-channel"><Icon size={15} aria-hidden="true" />{showLead ? contact.leadName : t(`channels.${contact.channel}`)}</span>
+                  <span className="ls-contact-item-channel">
+                    <Icon size={15} aria-hidden="true" />
+                    {onOpen && showLead
+                      ? <button type="button" className="min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-left font-[inherit] text-[inherit] hover:underline focus-visible:underline" onClick={() => onOpen(contact)} aria-label={t("thread.open", { name: contact.leadName })}>{contact.leadName}</button>
+                      : showLead ? contact.leadName : t(`channels.${contact.channel}`)}
+                  </span>
                   <span className="ls-chip" data-status={contact.status}>{t(`statuses.${contact.status}`)}</span>
                   <div className="ls-contact-item-icons">
                     <button type="button" className="ls-icon-action" onClick={() => onEdit(contact)} aria-label={t("editContactAria", { name: contact.leadName })} title={t("edit")}><Pencil size={15} aria-hidden="true" /></button>

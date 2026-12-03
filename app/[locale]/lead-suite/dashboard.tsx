@@ -14,6 +14,7 @@ import { AutoUpdateToggle } from "./auto-update-toggle";
 import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
+import { ReplyThreadDialog } from "./reply-thread";
 import { LeadSuiteWeeklyTab } from "./weekly-report-tab";
 
 type DashboardData = { metrics: LeadSuiteMetrics; recentContacts: LeadContact[] };
@@ -79,14 +80,14 @@ function PendingCard({ leads, formatDateTime }: { leads: LeadMatch[]; formatDate
 }
 
 /** Solo respuestas que cuentan: el servidor ya aplicó la regla de 2 minutos (lib/lead-suite.ts). */
-function RecentRepliesCard({ replies, onEdit, onDeleted }: { replies: LeadContact[]; onEdit: (contact: LeadContact) => void; onDeleted: () => void }) {
+function RecentRepliesCard({ replies, onEdit, onDeleted, onOpen }: { replies: LeadContact[]; onEdit: (contact: LeadContact) => void; onDeleted: () => void; onOpen: (contact: LeadContact) => void }) {
   const t = useTranslations("leadSuite");
   const { page, total, setPage, pageItems } = usePagedItems(replies, REPLIES_PAGE_SIZE);
   return (
     <section className="ls-card flex flex-col" aria-label={t("recent")} data-testid="ls-recent-replies">
       <h2 className="ls-card-title">{t("recent")}</h2>
       {replies.length ? (
-        <div className="mb-3"><ContactList contacts={pageItems} showLead compact onEdit={onEdit} onDeleted={onDeleted} /></div>
+        <div className="mb-3"><ContactList contacts={pageItems} showLead compact onEdit={onEdit} onDeleted={onDeleted} onOpen={onOpen} /></div>
       ) : <p className="ls-muted">{t("recentEmpty")}</p>}
       <CardPager section={t("recent")} page={page} total={total} onPage={setPage} />
     </section>
@@ -103,6 +104,7 @@ export function LeadSuiteDashboard() {
   const tab = useSyncExternalStore(subscribeTab, readTab, serverTab);
   const [editingContact, setEditingContact] = useState<ContactFormTarget>(null);
   const [lastSaved, setLastSaved] = useState<LeadContact | null>(null);
+  const [openReply, setOpenReply] = useState<LeadContact | null>(null);
   // Cambiar de negocio descarta todo lo del anterior (datos, formulario abierto) y vuelve a cargar: nunca se ve el negocio viejo.
   const businessId = useActiveBusinessId();
   const [shownBusiness, setShownBusiness] = useState(businessId);
@@ -111,6 +113,7 @@ export function LeadSuiteDashboard() {
     setState({ status: "loading" });
     setEditingContact(null);
     setLastSaved(null);
+    setOpenReply(null);
   }
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
@@ -199,6 +202,7 @@ export function LeadSuiteDashboard() {
             replies={recentContacts.map((item) => (lastSaved && item.id === lastSaved.id ? lastSaved : item))}
             onEdit={(item) => setEditingContact({ lead: { id: item.leadId, name: item.leadName }, contact: item })}
             onDeleted={load}
+            onOpen={setOpenReply}
           />
         </div>
       </>
@@ -262,6 +266,7 @@ export function LeadSuiteDashboard() {
           </section>
         </div>
       </main>
+      <ReplyThreadDialog target={openReply} onClose={() => setOpenReply(null)} />
       <ContactForm target={editingContact} onClose={() => setEditingContact(null)} onSaved={({ contact }) => { setLastSaved(contact); setEditingContact(null); load(); }} />
     </div>
   );
