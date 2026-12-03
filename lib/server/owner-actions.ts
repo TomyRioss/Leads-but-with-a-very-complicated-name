@@ -25,7 +25,7 @@ export type OwnerActionResult<T> = { ok: true; value: T } | OwnerActionFailure;
 const fail = (status: number, error: string, code?: "stale"): OwnerActionFailure => ({ ok: false, status, error, ...(code ? { code } : {}) });
 const stale = () => fail(409, "generic", "stale");
 
-export const FEEDBACK_REWARD_CREDITS = 50;
+export const FEEDBACK_REWARD_CREDITS = 25;
 export const OWNER_SUBSCRIPTION_STATUSES = ["authorized", "paused", "cancelled"] as const;
 export type OwnerSubscriptionStatus = (typeof OWNER_SUBSCRIPTION_STATUSES)[number];
 
