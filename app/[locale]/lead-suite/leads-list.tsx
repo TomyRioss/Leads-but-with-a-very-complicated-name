@@ -146,6 +146,10 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
   if (search) exportParams.set("q", search);
   if (archivedView) exportParams.set("archived", "1");
   const exportQuery = exportParams.toString() ? `?${exportParams}` : "";
+  // Export de seleccionados: mismas rutas con ?ids= (la vista Archivados sigue marcada); el servidor valida y acota los ids.
+  const selectedParams = new URLSearchParams({ ids: data ? data.items.filter((lead) => selected.has(lead.id)).map((lead) => lead.id).join(",") : "" });
+  if (archivedView) selectedParams.set("archived", "1");
+  const selectedExportQuery = `?${selectedParams}`;
 
   // Actualiza la fila al instante; el refresco del dashboard la reordena o filtra después.
   function updateRow(lead: LeadMatch) {
@@ -215,14 +219,16 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
           <Search size={15} aria-hidden />
           <input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setSelected(new Set()); }} placeholder={t("searchLeads")} aria-label={t("searchLeads")} maxLength={120} />
         </label>
-        <div role="radiogroup" aria-label={t("filterLeads")} className="filter-segments ls-leads-filters">
-          {filters.map((option) => (
-            <label key={option || "all"} className={`filter-segment${filter === option ? " is-selected" : ""}`}>
-              <input type="radio" name="ls-leads-filter" value={option} checked={filter === option} onChange={() => { setFilter(option); setPage(1); setSelected(new Set()); }} />
-              <span>{option ? t(`statuses.${option}`) : t("allLeads")}</span>
-            </label>
-          ))}
-        </div>
+        <label className="flex items-center">
+          <span className="sr-only">{t("statusLabel")}</span>
+          <select
+            className="min-h-10 w-full cursor-pointer rounded-full border border-(color:--ash-300) bg-(--paper) px-3 text-[13px] text-(color:--ink) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(color:--ash-800) sm:w-48"
+            value={filter}
+            onChange={(event) => { setFilter(event.target.value as Filter); setPage(1); setSelected(new Set()); }}
+          >
+            {filters.map((option) => <option key={option || "all"} value={option}>{option ? t(`statuses.${option}`) : t("allLeads")}</option>)}
+          </select>
+        </label>
       </div>
 
       <p className="ls-sr" role="status">{saved}</p>
@@ -235,7 +241,7 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
           <p className="ls-muted">{t(archivedView && !filter && !search ? "archivedEmpty" : "leadsEmpty")}</p>
         ) : (
           <>
-          <div className="mb-2 flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-(--line) pb-2">
+          <div className="mb-2 flex min-h-10 flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--line) pb-2">
             <label className="flex cursor-pointer items-center gap-2 text-[13px] text-(color:--ash-700)">
               <input
                 ref={selectAllRef}
@@ -247,7 +253,9 @@ export function LeadSuiteLeads({ onSaved, refreshKey }: { onSaved: () => void; r
               {selectedCount > 0 ? t("selectedCount", { count: selectedCount }) : t("selectAll")}
             </label>
             {selectedCount > 0 && (
-              <div className="flex gap-2" role="group" aria-label={t("selectedCount", { count: selectedCount })}>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={t("selectedCount", { count: selectedCount })}>
+                <a className={exportLinkClass} href={`/api/export/csv${selectedExportQuery}`} download><Download size={15} aria-hidden />{t("exportCsv")}</a>
+                <a className={exportLinkClass} href={`/api/export/xlsx${selectedExportQuery}`} download><Download size={15} aria-hidden />{t("exportXlsx")}</a>
                 <button type="button" className="auth-secondary-button ls-button" disabled={busy} onClick={() => void setArchived(data.items.filter((lead) => selected.has(lead.id)).map((lead) => lead.id), !archivedView)}>
                   {archivedView ? <ArchiveRestore size={15} aria-hidden /> : <Archive size={15} aria-hidden />}{archivedView ? t("unarchive") : t("archive")}
                 </button>

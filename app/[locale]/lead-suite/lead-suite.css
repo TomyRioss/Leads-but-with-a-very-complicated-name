@@ -61,7 +61,6 @@
 .ls-leads-search { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ash-300); border-radius: 999px; background: var(--paper); color: var(--ash-600); }
 .ls-leads-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
 .ls-leads-search:focus-within { border-color: var(--ash-700); }
-.ls-leads-filters { flex-wrap: wrap; }
 .ls-leads-loading { display: flex; align-items: center; gap: 8px; }
 /* Contenedor: la fila se apila según el ancho real de la tarjeta (sidebar + chat la angostan en desktop), no del viewport. */
 .ls-leads { list-style: none; margin: 0; padding: 0; container-type: inline-size; }

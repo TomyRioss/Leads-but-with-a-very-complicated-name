@@ -9,6 +9,11 @@ export function parseArchiveIds(input: unknown): string[] | null {
   return [...new Set(input as string[])];
 }
 
+/** `?ids=a,b` del export de seleccionados: mismas reglas que parseArchiveIds sobre una lista separada por comas. */
+export function parseExportIds(raw: string): string[] | null {
+  return parseArchiveIds(raw.split(","));
+}
+
 export function chunk<T>(items: readonly T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let offset = 0; offset < items.length; offset += size) chunks.push(items.slice(offset, offset + size));

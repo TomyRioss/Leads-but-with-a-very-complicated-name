@@ -41,7 +41,7 @@
     "suggestions": "Sugerencias",
     "myLeads": "Mis leads",
     "searchLeads": "Buscar por nombre",
-    "filterLeads": "Filtrar por estado",
+    "statusLabel": "Estado",
     "allLeads": "Todos",
     "logContact": "Cargar contacto",
     "leadsEmpty": "Ningún lead con este filtro. Prueba con «Todos».",

@@ -6,11 +6,12 @@ import { NextResponse } from "next/server";
 import { TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { CONTACT_STATUSES, type LeadContactStatus } from "@/lib/lead-suite";
 import { withArchiveFilter } from "@/lib/server/lead-suite";
+import { parseExportIds } from "@/lib/lead-archive";
 import { withScope } from "@/lib/server/business-scope";
 import type { BusinessScope, Owner } from "@/lib/business-scope";
 
 export type ExportTable = { columns: { key: LeadColumnKey; label: string }[]; rows: string[][] };
-export type UserExportFilters = { status?: LeadContactStatus; query?: string; archived?: boolean };
+export type UserExportFilters = { status?: LeadContactStatus; query?: string; archived?: boolean; ids?: string[] };
 
 // ponytail: ceiling of the all-leads export (10 pages of 500); raise it or stream if users outgrow it.
 export const USER_EXPORT_MAX_ROWS = 5000;
@@ -60,6 +61,8 @@ async function loadScopedExportTable(request: Request, ownLead: string, filters:
   const conditions = [ownLead];
   // PocketBase stores the not-contacted state as "".
   if (filters.status) conditions.push(`contact_status = ${quote(filters.status === "not_contacted" ? "" : filters.status)}`);
+  // Selected rows only: ids are validated (parseExportIds) and still go through the ownership filter in `conditions`.
+  if (filters.ids?.length) conditions.push(`(${filters.ids.map((id) => `id = ${quote(id)}`).join(" || ")})`);
   const term = filters.query?.trim().slice(0, 120);
   if (term) conditions.push(`name ~ ${quote(term)}`);
   const leads = await withArchiveFilter(Boolean(filters.archived), async (archiveFilter) => {
@@ -91,7 +94,7 @@ const EXPORT_STATUSES: readonly string[] = ["not_contacted", ...CONTACT_STATUSES
 export async function resolveExport(
   request: Request,
   scope: BusinessScope,
-): Promise<{ table: ExportTable; baseName: string } | { error: "invalidBatch" | "invalidStatus" | "notFound" }> {
+): Promise<{ table: ExportTable; baseName: string } | { error: "invalidBatch" | "invalidStatus" | "invalidIds" | "notFound" }> {
   const params = new URL(request.url).searchParams;
   const batchId = params.get("batchId");
   if (batchId !== null) {
@@ -99,18 +102,22 @@ export async function resolveExport(
     const table = await loadExportTable(request, scope, batchId);
     return table ? { table, baseName: `leadta-${batchId}` } : { error: "notFound" };
   }
+  const rawIds = params.get("ids");
+  const ids = rawIds === null ? undefined : parseExportIds(rawIds);
+  if (ids === null) return { error: "invalidIds" };
   const status = params.get("status");
   if (status && !EXPORT_STATUSES.includes(status)) return { error: "invalidStatus" };
   const table = await loadUserExportTable(request, scope, {
     status: (status || undefined) as LeadContactStatus | undefined,
     query: params.get("q") ?? undefined,
     archived: params.get("archived") === "1",
+    ids,
   });
   return { table, baseName: "leadta-leads" };
 }
 
 /** HTTP response for a resolveExport error; `t` is the request's Errors translator. */
-export function exportErrorResponse(t: Translator, error: "invalidBatch" | "invalidStatus" | "notFound") {
+export function exportErrorResponse(t: Translator, error: "invalidBatch" | "invalidStatus" | "invalidIds" | "notFound") {
   if (error === "notFound") return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
   return NextResponse.json({ error: t(error === "invalidBatch" ? "selectValidBatch" : "generic") }, { status: 400 });
 }

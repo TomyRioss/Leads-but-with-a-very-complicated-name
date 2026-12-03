@@ -91,7 +91,7 @@ test("VER LEADS (TODOS / LOTES): Todos por defecto lista todos los leads y expor
 test("EXPORTAR LEADS CSV/XLSX: los links llevan el filtro de estado y la búsqueda", async ({ page }) => {
   await mockApi(page);
   await page.goto("/lead-suite?tab=leads");
-  await page.getByRole("radiogroup", { name: "Filtrar por estado" }).getByRole("radio", { name: "Contactado" }).check({ force: true });
+  await page.getByRole("combobox", { name: "Estado" }).selectOption({ label: "Contactado" });
   await page.getByRole("searchbox", { name: "Buscar por nombre" }).fill("pizza");
   await expect(csv(page)).toHaveAttribute("href", "/api/export/csv?status=contacted&q=pizza");
   await expect(xlsx(page)).toHaveAttribute("href", "/api/export/xlsx?status=contacted&q=pizza");
