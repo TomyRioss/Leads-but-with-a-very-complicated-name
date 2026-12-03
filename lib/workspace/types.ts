@@ -55,11 +55,15 @@ export type SalesCampaign = {
 /** Un punto del análisis de un negocio: título corto + una frase de detalle. */
 export type AnalysisPoint = { title: string; detail: string };
 
-/** Análisis IA del negocio (Mis campañas): diferenciales frente a competidores para su ICP y puntos fuertes usables como argumentos de venta. */
+/**
+ * Análisis IA del negocio (Mis campañas): insights de dónde gana frente a competidores nombrados en cada segmento del ICP (`differentials`)
+ * y ángulos para las propuestas, como consejo al vendedor (`strengths`; el nombre del campo es el del registro guardado).
+ */
 export type BusinessAnalysis = {
   differentials: AnalysisPoint[];
   strengths: AnalysisPoint[];
   generatedAt: string; // ISO
+  version: number; // versión del prompt (ANALYSIS_VERSION): un análisis de otra versión se trata como inexistente y se regenera
 };
 
 export type ProposalChannel = "whatsapp" | "gmail";

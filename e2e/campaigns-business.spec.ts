@@ -219,7 +219,7 @@ test("ANÁLISIS DEL NEGOCIO: sin análisis guardado se genera solo (sin botón) 
   await page.goto("/campanas");
   const card = page.getByRole("region", { name: "Análisis de Loruppa" });
   const differentials = card.getByRole("region", { name: "Diferenciales para tu ICP" });
-  const strengths = card.getByRole("region", { name: "Tus puntos fuertes" });
+  const strengths = card.getByRole("region", { name: "Ángulos para tus propuestas" });
   await expect(differentials.getByRole("listitem")).toHaveCount(2);
   await expect(differentials.getByText("Se arma sin programadores")).toBeVisible();
   await expect(differentials.getByText("Precio en moneda local")).toBeVisible();
@@ -297,7 +297,7 @@ test("ANÁLISIS DEL NEGOCIO: no aparece sin campañas y en inglés usa los texto
   await page.goto("/en/campanas");
   const card = page.getByRole("region", { name: "Loruppa analysis" });
   await expect(card.getByRole("region", { name: "Differentiators for your ICP" })).toBeVisible();
-  await expect(card.getByRole("region", { name: "Your strongest points" })).toBeVisible();
+  await expect(card.getByRole("region", { name: "Angles for your proposals" })).toBeVisible();
 });
 
 test("ELIMINAR LEADS DE LA CAMPAÑA SELECCIONADA: Mis campañas ya no muestra la sección de leads ni pide los leads", async ({ page }) => {
@@ -350,7 +350,7 @@ test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: arriba rubros y análisis (columnas lado
   expect(analysis!.width).toBeGreaterThan(summaryBox.width - 2);
   // Diferenciales | Puntos fuertes en dos columnas.
   const left = (await card.getByRole("region", { name: "Diferenciales para tu ICP" }).boundingBox())!;
-  const right = (await card.getByRole("region", { name: "Tus puntos fuertes" }).boundingBox())!;
+  const right = (await card.getByRole("region", { name: "Ángulos para tus propuestas" }).boundingBox())!;
   expect(Math.abs(left.y - right.y)).toBeLessThan(4);
   expect(left.x + left.width).toBeLessThanOrEqual(right.x);
   // La fecha y "Regenerar" viven en el encabezado de la card.

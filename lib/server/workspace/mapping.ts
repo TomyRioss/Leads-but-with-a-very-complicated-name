@@ -274,7 +274,9 @@ export function proposalRecord(
 
 // ---------- Análisis del negocio (Mis campañas) ----------
 
-export const ANALYSIS_LIMITS = { points: 5, title: 80, detail: 260 } as const;
+/** Versión del contenido del análisis. Subirla descarta los guardados con otra versión (o sin ella): el flujo automático los regenera. */
+export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_LIMITS = { points: 5, title: 80, detail: 320 } as const;
 
 const oneLine = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -297,12 +299,13 @@ export function analysisPoints(value: unknown): AnalysisPoint[] {
   return points;
 }
 
-/** businesses.campaign_analysis → contrato; null si falta, está vacío o es inválido (se trata como "sin generar"). */
+/** businesses.campaign_analysis → contrato; null si falta, está vacío, es inválido o es de otra versión (se trata como "sin generar"). */
 export function toBusinessAnalysis(value: unknown): BusinessAnalysis | null {
   if (!value || typeof value !== "object") return null;
-  const record = value as { differentials?: unknown; strengths?: unknown; generatedAt?: unknown };
+  const record = value as { differentials?: unknown; strengths?: unknown; generatedAt?: unknown; version?: unknown };
+  if (record.version !== ANALYSIS_VERSION) return null;
   const differentials = analysisPoints(record.differentials);
   const strengths = analysisPoints(record.strengths);
   if (differentials.length === 0 && strengths.length === 0) return null;
-  return { differentials, strengths, generatedAt: pbToIso(record.generatedAt) };
+  return { differentials, strengths, generatedAt: pbToIso(record.generatedAt), version: ANALYSIS_VERSION };
 }

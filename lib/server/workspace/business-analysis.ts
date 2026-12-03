@@ -3,17 +3,18 @@ import type { Business, BusinessAnalysis, SalesCampaign } from "@/lib/workspace/
 import { exploreJson, languageRule, objectSchema, UNTRUSTED_RULE, type ExploreLocale, type ReasoningEffort } from "@/lib/server/explore/ai";
 import { readAiCache, writeAiCache } from "@/lib/server/ai-cache";
 import { rateLimited } from "@/lib/server/rate-limit";
-import { ANALYSIS_LIMITS, analysisPoints, toBusinessAnalysis } from "@/lib/server/workspace/mapping";
+import { ANALYSIS_LIMITS, ANALYSIS_VERSION, analysisPoints, toBusinessAnalysis } from "@/lib/server/workspace/mapping";
 import { getBusiness, getBusinessAnalysis, listCampaigns, saveBusinessAnalysis } from "@/lib/server/workspace/repository";
 import type { Outcome } from "@/lib/server/workspace/service";
 
 // Una llamada de IA por negocio (el costo lo registra exploreJson: feature "explore", step "analysis"). El cliente la pide solo cuando el
 // negocio no tiene análisis. El resultado se guarda en businesses.campaign_analysis; si ese guardado no persiste (migración 1796400000 sin
 // aplicar) queda en ai_cache por negocio + versión. Las visitas siguientes lo leen sin IA; solo "regenerate" vuelve a llamar.
+// Un análisis guardado con otra ANALYSIS_VERSION (o sin versión: prompt viejo) cuenta como inexistente y se regenera solo.
 // Regenerar tiene tope bajo; la generación automática (1 por negocio) tiene otro tope, más holgado, para no bloquearla.
 const REGENERATE_RATE = { max: 10, windowMs: 60 * 60_000 } as const;
 const AUTO_RATE = { max: 60, windowMs: 60 * 60_000 } as const;
-export const ANALYSIS_CACHE_VERSION = "v1";
+export const ANALYSIS_CACHE_VERSION = `v${ANALYSIS_VERSION}`; // la versión del contenido también separa las claves de ai_cache
 const ANALYSIS_CACHE_TTL_DAYS = 30;
 const EFFORT: ReasoningEffort = "medium";
 const MAX_CAMPAIGNS_IN_PROMPT = 6;
@@ -82,7 +83,7 @@ async function generateOnce(userId: string, businessId: string, locale: ExploreL
     console.error("Business analysis failed", error instanceof Error ? error.message : "unknown");
     return fail(502, "generate_failed");
   }
-  const analysis: BusinessAnalysis = { ...points, generatedAt: new Date().toISOString() };
+  const analysis: BusinessAnalysis = { ...points, generatedAt: new Date().toISOString(), version: ANALYSIS_VERSION };
   // Guardar es un cache: si falla o no persiste, el respaldo es ai_cache; en el peor caso el usuario igual ve el análisis recién generado.
   const persisted = await saveBusinessAnalysis(businessId, analysis).catch((error) => {
     console.error("Business analysis save failed", error instanceof Error ? error.message : "unknown");
@@ -94,14 +95,17 @@ async function generateOnce(userId: string, businessId: string, locale: ExploreL
 
 async function runAnalysis(business: Business, campaigns: SalesCampaign[], locale: ExploreLocale): Promise<Pick<BusinessAnalysis, "differentials" | "strengths">> {
   const system = [
-    "You are a B2B sales strategist. Analyze one business against its competitors and its ideal customer profile (ICP: the business types it sells to).",
-    `differentials: up to ${ANALYSIS_LIMITS.points} concrete ways this business stands out from the listed competitors that matter to its ICP. Each one names what is different and why that buyer cares.`,
-    `strengths: up to ${ANALYSIS_LIMITS.points} of the strongest general points of the business, written so a salesperson can use each as a selling argument in a first message.`,
-    "title: a short phrase. detail: one sentence, specific, no filler.",
-    "Use only what the product data supports; do not invent features, numbers, prices or customers. If the data is thin, return fewer points.",
+    "You are a senior B2B go-to-market advisor writing a private briefing for the OWNER of one business (the reader is the seller, not a customer).",
+    "You get the business, its named competitors and its ideal customer profile (ICP: the business types it sells to). Produce INSIGHTS, not marketing copy.",
+    `differentials: up to ${ANALYSIS_LIMITS.points} strategic insights about where this business wins against the NAMED competitors and in which ICP segment. Each one: (1) names at least one competitor from the input and what that competitor does or targets, (2) states the concrete gap this business can occupy (market, language, segment, price level, workflow, size of customer), (3) says why that matters to a named ICP segment, and what to do with it (which segment to attack first or which comparison to avoid). Compare on who each competitor targets (market, geography, language, customer size, data type), which is safe to state; NEVER claim a competitor lacks a feature, is expensive or is bad at something unless that is in the input. Do not repeat the same competitor in two items.`,
+    `strengths: up to ${ANALYSIS_LIMITS.points} angles for the seller's proposals, written as direct advice in the second person (e.g. "Con agencias de marketing, abrí con..."; "Usá..."; "Si te dicen que ... respondé..."). Each one: which pain of which ICP segment to attack, what argument to use, and either the typical objection and how to answer it, or the proof to bring. Always name the ICP segment it applies to, and cover the different segments of the ICP instead of repeating one. Do not turn an angle into a competitor attack.`,
+    "title: a short label of the insight or angle (max 8 words), never a slogan. detail: 1 or 2 concrete sentences, at most 280 characters in total; no filler.",
+    "FORBIDDEN: listing product features; slogans; empty superlatives (best, powerful, complete, innovative, all-in-one, fast, easy, leading); restating the product description; third-person product claims such as 'The platform allows...' or 'X helps you...'; generic text that would fit any business; advice with no ICP segment or competitor attached.",
+    "Use only what the input supports; do not invent features, numbers, prices, customers or competitor details you are not sure about. If the data is thin, return fewer items instead of padding.",
     "Never mention Google Maps or reviews.",
     UNTRUSTED_RULE,
     languageRule(locale),
+    ...(locale === "es" ? ["Dirigite al vendedor con voseo rioplatense (vos, usá, mostrá, abrí), como en el resto de la app."] : []),
   ].join(" ");
   const competitors = business.competitors.map((item) => `${item.name} (${item.domain})${item.scope ? ` [${item.scope}]` : ""}`).join("; ");
   const segments = [...campaigns]
