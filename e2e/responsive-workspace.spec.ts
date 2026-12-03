@@ -58,7 +58,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 const PAGES = [
   { name: "MIS NEGOCIOS", path: "/negocios", ready: (page: Page) => page.getByRole("article", { name: LONG }) },
-  { name: "MIS CAMPAÑAS", path: "/campanas", ready: (page: Page) => page.locator("#campaign-leads-title") },
+  { name: "MIS CAMPAÑAS", path: "/campanas", ready: (page: Page) => page.getByRole("button", { name: /Cafeterías/ }) },
   {
     name: "MIS PROPUESTAS", path: "/propuestas", ready: (page: Page) => page.getByRole("list", { name: "Propuestas" }),
     // <901px abre en la lista (subsidebar): se abre la primera propuesta para cubrir también el editor con datos largos.

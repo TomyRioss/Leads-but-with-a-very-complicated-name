@@ -4,7 +4,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 // pero solo la elegida en el paso 4 recibe lote y propuestas. ORQ-1-0193 arregla la causa 1 de ORQ-1-0191:
 // /campanas (campaigns-view.tsx, pickInitialCampaign) preselecciona ?campaign=<id>, si no la campaña con propuestas
 // más reciente, si no list[0]; cada tarjeta muestra el conteo de propuestas (proposalCount de GET /api/sales-campaigns)
-// y "Ver propuestas" solo aparece si la campaña seleccionada tiene propuestas.
+// (la sección de leads de la campaña seleccionada ya no existe en /campanas).
 // Sesión y /api/* simulados en el navegador: ningún request toca PocketBase (e2e corre contra producción).
 const user = { id: "ex-e2e", email: "ex@example.com", name: "EX", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 
@@ -56,26 +56,23 @@ test("PASAR LEADS DE EXPLORAR A LA CUENTA: /propuestas sin filtro muestra las 10
   await expect(page.getByRole("list", { name: "Propuestas" }).getByRole("listitem")).toHaveCount(10);
 });
 
-test("VER MIS CAMPAÑAS: desde /campanas, la campaña preseleccionada es la que tiene propuestas y 'Ver propuestas' muestra las 10", async ({ page }) => {
+test("VER MIS CAMPAÑAS: desde /campanas, la campaña preseleccionada es la que tiene propuestas y /propuestas?campaign= muestra las 10", async ({ page }) => {
   await mockExistingAccount(page);
   await page.goto("/campanas");
   const chosen = page.getByRole("button", { name: /Cafeterías/ });
   await expect(chosen).toHaveAttribute("aria-pressed", "true");
   await expect(chosen).toContainText("10 propuestas");
-  await page.getByRole("link", { name: "Ver propuestas" }).click();
-  await expect(page).toHaveURL(/\/propuestas\?campaign=cChosen$/);
+  await page.goto("/propuestas?campaign=cChosen");
   await loaded(page);
   await expect(page.getByRole("list", { name: "Propuestas" }).getByRole("listitem")).toHaveCount(10);
 });
 
-test("VER MIS CAMPAÑAS: campaña sin propuestas muestra 'Sin propuestas' y no ofrece 'Ver propuestas'", async ({ page }) => {
+test("VER MIS CAMPAÑAS: campaña sin propuestas muestra 'Sin propuestas'", async ({ page }) => {
   await mockExistingAccount(page);
   await page.goto("/campanas");
   const gyms = page.getByRole("button", { name: /Gimnasios/ });
   await gyms.click();
   await expect(gyms).toContainText("Sin propuestas");
-  await expect(page.getByRole("heading", { name: "Leads de Gimnasios" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ver propuestas" })).toHaveCount(0);
 });
 
 test("VER MIS CAMPAÑAS: ?campaign=<id> en la URL abre esa campaña", async ({ page }) => {
@@ -91,7 +88,7 @@ test("VER MIS CAMPAÑAS: en inglés las tarjetas muestran el conteo de propuesta
   await expect(page.getByRole("button", { name: /Gimnasios/ })).toContainText("No proposals");
 });
 
-test("VER MIS CAMPAÑAS: proposalCount null (cuenta con muchas propuestas, sin contar) ofrece 'Ver propuestas' y no dice 'Sin propuestas'", async ({ page }) => {
+test("VER MIS CAMPAÑAS: proposalCount null (cuenta con muchas propuestas, sin contar) no dice 'Sin propuestas'", async ({ page }) => {
   // repository.ts: más de 10 páginas de propuestas → las campañas sin conteo llegan con proposalCount null.
   await mockExistingAccount(page, campaigns.map((item) => (item.id === "cOld" ? { ...item, proposalCount: null } : item)));
   await page.goto("/campanas?campaign=cOld");
@@ -99,5 +96,4 @@ test("VER MIS CAMPAÑAS: proposalCount null (cuenta con muchas propuestas, sin c
   await expect(card).toHaveAttribute("aria-pressed", "true");
   await expect(card.getByText("Sin leads")).toBeVisible();
   await expect(card.getByText("Sin propuestas")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Ver propuestas" })).toHaveAttribute("href", "/propuestas?campaign=cOld");
 });

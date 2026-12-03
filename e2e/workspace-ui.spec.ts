@@ -14,13 +14,12 @@ const campaigns = [
   { id: "c1", businessId: "b1", name: "Cafeterías", icon: "utensils", fit: 92, pitch: "Menú **digital** con pedidos", pain: "Cartas de papel desactualizadas", criteria: ["Tiene Instagram", "Atiende en mesa"], examples: ["Cafés de especialidad"], keywords: ["cafetería"], batchIds: ["bt1"], leadCount: 2, proposalCount: 2, created: "2026-11-20T10:00:00.000Z" },
   { id: "c2", businessId: "b1", name: "Ferreterías", icon: "wrench", fit: 71, pitch: "Catálogo con **stock**", pain: "Consultas repetidas por WhatsApp", criteria: ["Vende al público"], examples: [], keywords: ["ferretería"], batchIds: [], leadCount: 0, proposalCount: 0, created: "2026-11-20T10:00:00.000Z" },
 ];
-const lead = (id: string, name: string) => ({ id, batch: "bt1", name, maps_url: "", address: "Calle 1, Bogotá", review_count: "10", average_rating: "4.6", phone: "+57 300 000 0000", email: `${id}@example.com`, website: "", social_profiles: "", category: "Cafetería", source_reviews: [], source_context: {}, pain_points: "", enrichment: "", pain_points_detail: null, enrichment_detail: null, created_at: "", created: "", whatsapp: "573000000000" });
 const proposals = [
   { id: "p1", businessId: "b1", campaignId: "c1", leadId: "l1", leadName: "Café Uno", channel: "whatsapp", to: "573000000000", subject: "", body: "Hola, ¿cómo están?", status: "draft", error: "", sentAt: "", created: "" },
   { id: "p2", businessId: "b1", campaignId: "c1", leadId: "l2", leadName: "Café Dos", channel: "gmail", to: "dos@example.com", subject: "Menú digital", body: "Hola equipo", status: "sent", error: "", sentAt: "2026-11-21T12:00:00.000Z", created: "" },
 ];
 
-type Overrides = Partial<Record<"businesses" | "campaigns" | "proposals", unknown[]>> & { send?: { status: number; json: unknown }; search?: { status: number; json: unknown } };
+type Overrides = Partial<Record<"businesses" | "campaigns" | "proposals", unknown[]>> & { send?: { status: number; json: unknown } };
 
 async function mockWorkspace(page: Page, overrides: Overrides = {}) {
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -38,12 +37,6 @@ async function mockWorkspace(page: Page, overrides: Overrides = {}) {
       const list = (overrides.campaigns ?? campaigns) as typeof campaigns;
       const filter = url.searchParams.get("business");
       return route.fulfill({ json: { businessId: "b1", campaigns: filter ? list.filter((item) => item.businessId === filter) : list } });
-    }
-    const leadsMatch = /^\/api\/sales-campaigns\/([^/]+)\/leads$/.exec(path);
-    if (leadsMatch) return route.fulfill({ json: { leads: leadsMatch[1] === "c1" ? [lead("l1", "Café Uno"), lead("l2", "Café Dos")] : [] } });
-    if (/^\/api\/sales-campaigns\/[^/]+\/search$/.test(path)) {
-      const reply = overrides.search ?? { status: 200, json: { batchId: "bt2", created: 3, credits: 90 } };
-      return route.fulfill({ status: reply.status, json: reply.json });
     }
     if (path === "/api/proposals") return route.fulfill({ json: { proposals: overrides.proposals ?? proposals } });
     const patchMatch = /^\/api\/proposals\/([^/]+)$/.exec(path);
@@ -134,37 +127,20 @@ test("VER MIS CAMPAÑAS: tarjetas con afinidad y cantidad de leads", async ({ pa
   await expect(page.getByRole("button", { name: /Ferreterías/ }).getByText("Sin leads")).toBeVisible();
 });
 
-test("VER LEADS DE UNA CAMPAÑA: elegir una campaña carga sus leads", async ({ page }) => {
-  await mockWorkspace(page);
+test("VER MIS CAMPAÑAS: ya no hay sección de leads de la campaña seleccionada", async ({ page }) => {
+  const calls = await mockWorkspace(page);
   await page.goto("/campanas");
-  await expect(page.getByRole("heading", { name: "Leads de Cafeterías" })).toBeVisible();
-  await expect(page.getByText("Café Uno").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Cafeterías/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: /Ferreterías/ }).click();
-  await expect(page.getByRole("heading", { name: "Leads de Ferreterías" })).toBeVisible();
-  await expect(page.getByText("No encontramos clientes para esta campaña.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Ferreterías/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: /^Leads de / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Buscar más leads" })).toHaveCount(0);
+  expect(calls.some((call) => /\/api\/sales-campaigns\/[^/]+\/(leads|search)/.test(call.path))).toBe(false);
 });
 
-test("BUSCAR MÁS LEADS DE UNA CAMPAÑA: éxito y error de créditos", async ({ page }) => {
+test("VER MIS PROPUESTAS: filtradas por campaña, con estados", async ({ page }) => {
   const calls = await mockWorkspace(page);
-  await page.goto("/campanas");
-  await page.getByRole("button", { name: "Buscar más leads" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Agregamos 3 leads nuevos." })).toBeVisible();
-  expect(calls.some((call) => call.method === "POST" && call.path === "/api/sales-campaigns/c1/search")).toBe(true);
-  await expect(page.getByRole("button", { name: /Cafeterías/ }).getByText("5 leads")).toBeVisible();
-
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await mockWorkspace(page, { search: { status: 402, json: { error: "insufficient_credits" } } });
-  await page.reload();
-  await page.getByRole("button", { name: "Buscar más leads" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "No tenés créditos suficientes" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Comprar créditos" })).toHaveAttribute("href", "/pricing");
-});
-
-test("VER MIS PROPUESTAS: desde la campaña, con estados", async ({ page }) => {
-  const calls = await mockWorkspace(page);
-  await page.goto("/campanas");
-  await page.getByRole("link", { name: "Ver propuestas" }).click();
-  await expect(page).toHaveURL(/\/propuestas\?campaign=c1$/);
+  await page.goto("/propuestas?campaign=c1");
   await expect(page.getByText("Campaña: Cafeterías")).toBeVisible();
   const list = page.getByRole("list", { name: "Propuestas" });
   await expect(list.getByText("Borrador")).toBeVisible();

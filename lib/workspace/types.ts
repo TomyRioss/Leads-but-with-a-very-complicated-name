@@ -52,6 +52,16 @@ export type SalesCampaign = {
   created: string;
 };
 
+/** Un punto del análisis de un negocio: título corto + una frase de detalle. */
+export type AnalysisPoint = { title: string; detail: string };
+
+/** Análisis IA del negocio (Mis campañas): diferenciales frente a competidores para su ICP y puntos fuertes usables como argumentos de venta. */
+export type BusinessAnalysis = {
+  differentials: AnalysisPoint[];
+  strengths: AnalysisPoint[];
+  generatedAt: string; // ISO
+};
+
 export type ProposalChannel = "whatsapp" | "gmail";
 export type ProposalStatus = "draft" | "sent" | "failed";
 
@@ -115,6 +125,8 @@ export type ProposalFeedPage = {
 // API (todas privadas: 401 {error:"unauthorized"} sin sesión; errores como {error: código}; solo datos del usuario):
 //   GET   /api/businesses                              → { businesses: Business[], activeId } (más nuevo primero; sin los borrados: businesses.active = false)
 //   GET   /api/sales-campaigns[?business=<id>]         → { businessId, campaigns: SalesCampaign[] } (del negocio ACTIVO; ?business= solo override de un negocio vivo propio, si no 404; orden fit desc)
+//   GET   /api/businesses/<id>/analysis               → { analysis: BusinessAnalysis | null } (null = todavía no generado); 404 not_found
+//   POST  /api/businesses/<id>/analysis {regenerate?}  → { analysis, generated } (IA solo si no hay análisis guardado o regenerate:true); errores: not_found 404 | rate_limited 429 | generate_failed 502
 //   POST  /api/sales-campaigns/generate {business}     → { campaigns: SalesCampaign[], generated } (IA paso 3 solo si el negocio no tiene campañas; si ya tiene, generated:false sin IA); errores: invalid_request 400 | not_found 404 | rate_limited 429 | generate_failed 502
 //   GET   /api/sales-campaigns/<id>/leads              → { leads: Lead[] } (lib/types Lead; tope 500)
 //   POST  /api/sales-campaigns/<id>/search {count?}    → { batchId, created, credits } (busca más leads con keywords+país; cobra créditos como /api/search)

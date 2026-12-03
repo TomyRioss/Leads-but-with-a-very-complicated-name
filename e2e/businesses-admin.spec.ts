@@ -222,3 +222,34 @@ test("VER MIS NEGOCIOS: si el servidor responde 409 last_business, el diálogo l
   await expect(dialog.getByRole("alert")).toHaveText(LAST_BUSINESS);
   await expect(card(page, "Ferretería Sur")).toBeVisible();
 });
+
+test("BORRAR NEGOCIO: el negocio eliminado no vuelve tras recargar y tampoco está en el selector del sidebar", async ({ page }) => {
+  await mockBusinesses(page);
+  await page.goto("/negocios");
+  const menu = await openActions(page, "Ferretería Sur");
+  await menu.getByRole("menuitem", { name: "Eliminar" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Eliminar negocio" }).click();
+  await expect(card(page, "Ferretería Sur")).toHaveCount(0);
+
+  await page.reload();
+  await expect(card(page, "Loruppa")).toBeVisible();
+  await expect(card(page, "Ferretería Sur")).toHaveCount(0);
+
+  const nav = page.getByRole("navigation", { name: "Navegación principal" });
+  await nav.getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  const switcher = page.getByRole("menu", { name: /negocio/i });
+  await expect(switcher.getByRole("menuitem", { name: "Loruppa" })).toBeVisible();
+  await expect(switcher.getByRole("menuitem", { name: "Ferretería Sur" })).toHaveCount(0);
+});
+
+test("BORRAR NEGOCIO: si el servidor responde 503 migration_pending (sin columna active), no finge éxito y la tarjeta queda", async ({ page }) => {
+  const calls = await mockBusinesses(page, { deleteError: { status: 503, error: "migration_pending" } });
+  await page.goto("/negocios");
+  const menu = await openActions(page, "Ferretería Sur");
+  await menu.getByRole("menuitem", { name: "Eliminar" }).click();
+  const dialog = page.getByRole("dialog", { name: "¿Eliminar Ferretería Sur?" });
+  await dialog.getByRole("button", { name: "Eliminar negocio" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(card(page, "Ferretería Sur")).toBeVisible();
+  expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+});

@@ -1,7 +1,7 @@
 // Reglas puras de "Mis negocios / Mis campañas / Mis propuestas": registro PocketBase ↔ contrato, validación y límites.
 // Sin imports con costo en runtime: el selfcheck lo corre con node plano.
 import type { CompetitorScope, ExploreCampaign, ExploreCompetitor, ExploreCompetitors, ExploreProduct, ExploreProposal } from "@/lib/explore/types";
-import type { Business, BusinessMarket, ONBOARDING_STEPS, OnboardingStep, Proposal, ProposalChannel, ProposalStatus, SalesCampaign } from "@/lib/workspace/types";
+import type { AnalysisPoint, Business, BusinessAnalysis, BusinessMarket, ONBOARDING_STEPS, OnboardingStep, Proposal, ProposalChannel, ProposalStatus, SalesCampaign } from "@/lib/workspace/types";
 
 export const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
 export const WORKSPACE_LIMITS = {
@@ -52,6 +52,8 @@ export type BusinessRow = {
   markets?: unknown; business_types?: unknown; offer_confirmed_at?: string; markets_confirmed_at?: string; channels?: unknown; onboarding_step?: string;
   /** Borrado lógico (migración 1796300000): false = el usuario lo borró; ausente (migración sin aplicar) = activo. */
   active?: boolean;
+  /** Análisis IA guardado (migración 1796400000): JSON { differentials, strengths, generatedAt }; ausente = sin generar o migración sin aplicar. */
+  campaign_analysis?: unknown;
 };
 export type CampaignRow = { id: string; business: string; name?: string; icon?: string; fit?: number; pitch?: string; pain?: string; criteria?: unknown; examples?: unknown; keywords?: unknown; batches?: unknown; created?: string };
 export type ProposalRow = { id: string; business: string; campaign?: string; source?: string; lead?: string; lead_name?: string; channel?: string; to?: string; subject?: string; body?: string; status?: string; error?: string; sent_at?: string; created?: string };
@@ -268,4 +270,39 @@ export function proposalRecord(
     status: "draft" as const,
     error: "",
   };
+}
+
+// ---------- Análisis del negocio (Mis campañas) ----------
+
+export const ANALYSIS_LIMITS = { points: 5, title: 80, detail: 260 } as const;
+
+const oneLine = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** Lista de puntos de la IA o del registro guardado: recorta, descarta lo vacío y repetidos por título, tope ANALYSIS_LIMITS.points. */
+export function analysisPoints(value: unknown): AnalysisPoint[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const points: AnalysisPoint[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as { title?: unknown; detail?: unknown };
+    const title = oneLine(record.title, ANALYSIS_LIMITS.title);
+    const detail = oneLine(record.detail, ANALYSIS_LIMITS.detail);
+    const key = title.toLowerCase();
+    if (!title || !detail || seen.has(key)) continue;
+    seen.add(key);
+    points.push({ title, detail });
+    if (points.length === ANALYSIS_LIMITS.points) break;
+  }
+  return points;
+}
+
+/** businesses.campaign_analysis → contrato; null si falta, está vacío o es inválido (se trata como "sin generar"). */
+export function toBusinessAnalysis(value: unknown): BusinessAnalysis | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as { differentials?: unknown; strengths?: unknown; generatedAt?: unknown };
+  const differentials = analysisPoints(record.differentials);
+  const strengths = analysisPoints(record.strengths);
+  if (differentials.length === 0 && strengths.length === 0) return null;
+  return { differentials, strengths, generatedAt: pbToIso(record.generatedAt) };
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Lead } from "@/lib/types";
-import type { Business, Proposal, SalesCampaign } from "@/lib/workspace/types";
+import type { Business, BusinessAnalysis, Proposal, SalesCampaign } from "@/lib/workspace/types";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { withScope } from "@/lib/server/business-scope";
 import {
@@ -8,6 +8,7 @@ import {
   isRecordId,
   quote,
   toBusiness,
+  toBusinessAnalysis,
   toProposal,
   toSalesCampaign,
   WORKSPACE_LIMITS,
@@ -53,10 +54,34 @@ export async function getBusiness(userId: string, id: string): Promise<Business 
   return row && isLive(row) ? toBusiness(row) : null;
 }
 
-/** Borrado lógico de un negocio propio: active = false, nada se elimina. false si no es del usuario. */
+/** Análisis guardado de un negocio propio y vivo: `{ found: false }` si no existe / es de otro; `analysis: null` si todavía no se generó. */
+export async function getBusinessAnalysis(userId: string, id: string): Promise<{ found: boolean; analysis: BusinessAnalysis | null }> {
+  const row = await findOwn<BusinessRow>("businesses", userId, id);
+  if (!row || !isLive(row)) return { found: false, analysis: null };
+  return { found: true, analysis: toBusinessAnalysis(row.campaign_analysis) };
+}
+
+/** Guarda el análisis en el negocio (solo el campo campaign_analysis). Sin la migración 1796400000, PocketBase ignora el campo: no persiste y no falla. */
+export async function saveBusinessAnalysis(id: string, analysis: BusinessAnalysis): Promise<void> {
+  await pocketBaseFetch(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ campaign_analysis: analysis }) });
+}
+
+/** La colección businesses tiene la columna `active` (migración 1796300000). Sin ella PocketBase descarta `active` en el PATCH: el borrado lógico no persistiría. */
+export class SoftDeleteUnavailableError extends Error {
+  constructor() { super("businesses.active missing: apply pb_migrations/1796300000"); }
+}
+
+/** true si el negocio propio trae `active` booleano (PocketBase siempre devuelve el campo cuando la columna existe). */
+export async function businessSoftDeleteReady(userId: string, id: string): Promise<boolean> {
+  const row = await findOwn<BusinessRow>("businesses", userId, id);
+  return typeof row?.active === "boolean";
+}
+
+/** Borrado lógico de un negocio propio: active = false, nada se elimina. false si no es del usuario. Lanza SoftDeleteUnavailableError si el cambio no persistió. */
 export async function deactivateBusiness(userId: string, id: string): Promise<boolean> {
   if (!(await findOwn<{ id: string }>("businesses", userId, id))) return false;
-  await pocketBaseFetch(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ active: false }) });
+  const row = await pocketBaseFetch<BusinessRow>(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ active: false }) });
+  if (row?.active !== false) throw new SoftDeleteUnavailableError();
   return true;
 }
 

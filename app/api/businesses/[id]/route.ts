@@ -5,7 +5,7 @@ import { deleteBusiness, editBusiness } from "@/lib/server/workspace/service";
 // Mis negocios: Administrar / Eliminar (privadas, 401 {error:"unauthorized"} sin sesión; 30 por minuto por usuario → 429 {error:"rate_limited"}).
 //   PATCH  /api/businesses/<id> {name, domain, summary, location, headline, valueProps: string[], buyerSearches: string[]}
 //          → 200 {business: Business} | 400 {error:"invalid_request"} | 404 {error:"not_found"} (id inválido o negocio ajeno)
-//   DELETE /api/businesses/<id> → 200 {deletedId, activeId} (activeId = activo tras borrar, "" si no queda ninguno) | 404 {error:"not_found"}
+//   DELETE /api/businesses/<id> → 200 {deletedId, activeId} (activeId = activo tras borrar, "" si no queda ninguno) | 404 {error:"not_found"} | 409 {error:"last_business"} | 503 {error:"migration_pending"} (falta la columna businesses.active: no se borró nada)
 type Context = { params: Promise<{ id: string }> };
 
 const RATE = { max: 30, windowMs: 60_000 } as const;

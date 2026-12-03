@@ -13,7 +13,7 @@ import { recordLeadContact } from "@/lib/server/lead-suite";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
-import { appendCampaignBatch, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listBusinesses, patchProposal, updateBusiness } from "@/lib/server/workspace/repository";
+import { appendCampaignBatch, businessSoftDeleteReady, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listBusinesses, patchProposal, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
 
 // Casos de uso de "Mis campañas / Mis propuestas" que coordinan otros módulos (búsqueda, Gmail, WhatsApp).
 
@@ -87,9 +87,17 @@ export async function deleteBusiness(userId: string, id: string): Promise<Outcom
   if (!business) return fail(404, "not_found");
   // El último no se borra: listBusinessesWithProfile lo recrearía desde el perfil comercial en el próximo GET.
   if (owned.length <= 1) return fail(409, "last_business");
+  // Sin la columna businesses.active (migración 1796300000 sin aplicar) el PATCH se ignora en silencio y el negocio seguiría en la lista:
+  // se falla antes de tocar nada (WhatsApp incluido) en vez de responder 200 sin borrar.
+  if (!(await businessSoftDeleteReady(userId, business.id))) return fail(503, "migration_pending");
   // Best-effort: si el worker no responde, el negocio se desactiva igual (sus callbacks se ignoran por negocio inactivo).
   if (isWhatsAppConfigured()) await stopBusinessWhatsAppSession(business.id, userId).catch(() => undefined);
-  await deactivateBusiness(userId, business.id);
+  try {
+    await deactivateBusiness(userId, business.id);
+  } catch (error) {
+    if (error instanceof SoftDeleteUnavailableError) return fail(503, "migration_pending");
+    throw error;
+  }
   const activeId = activeBefore && activeBefore !== business.id ? activeBefore : await activateLatestBusiness(userId);
   return { ok: true, value: { deletedId: business.id, activeId } };
 }
