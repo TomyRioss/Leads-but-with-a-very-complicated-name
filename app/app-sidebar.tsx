@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { Building2, Check, ChevronDown, Headset, FileText, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -18,7 +18,7 @@ import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, rea
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals";
+  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "templates";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -50,11 +50,12 @@ function writeCollapsed(next: boolean) {
   collapseListeners.forEach((listener) => listener());
 }
 
-// Private workspace sections ("Mis negocios / campañas / propuestas"): what an /explorar run leaves in the account.
+// Private workspace sections ("Mis negocios / campañas / propuestas / plantillas"): what an /explorar run leaves in the account.
 const WORKSPACE_NAV = [
   { key: "businesses", href: "/negocios", label: "navBusinesses", Icon: Building2 },
   { key: "campaigns", href: "/campanas", label: "navCampaigns", Icon: Megaphone },
   { key: "proposals", href: "/propuestas", label: "navProposals", Icon: Send },
+  { key: "templates", href: "/plantillas", label: "navTemplates", Icon: FileText },
 ] as const;
 
 // Ítems propios (no .side-nav-item): el menú vive dentro del nav y el modo colapsado ocultaría sus textos.

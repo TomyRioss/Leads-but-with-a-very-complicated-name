@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Espaciado del sidebar principal (ORQ-1-0213) a 1440x800. Sesión y API simuladas: nada toca PocketBase.
+// Espaciado del sidebar principal (ORQ-1-0213) a 1440x880 (era 800: "Plantillas Propuestas" suma un ítem de 44px + 8px de gap). Sesión y API simuladas: nada toca PocketBase.
 // Medidas antes del cambio: negocio activo → pill de usuario 26px; gap entre ítems del menú 2px; divisor → Leadtita 12px.
 const user = { id: "sp-e2e", email: "spacing@example.com", name: "SP", credits: 120, role: "owner", access: "ok", trialEndsAt: "" };
 const business = { id: "b1", name: "saas de reservas", domain: "", summary: "", location: "", country: "", headline: "", valueProps: [], buyerSearches: [], competitors: [], created: "2026-11-20T10:00:00.000Z" };
 const BEFORE = { businessToAccount: 26, menuGap: 2, dividerToLeadtita: 12 };
 
-test.use({ viewport: { width: 1440, height: 800 } });
+test.use({ viewport: { width: 1440, height: 880 } });
 
 async function mockSession(page: Page) {
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
@@ -36,7 +36,7 @@ function measure(page: Page) {
   });
 }
 
-test("SIDEBAR: menos espacio negocio activo → usuario, más gap entre ítems y todo entra a 800 de alto", async ({ page }) => {
+test("SIDEBAR: menos espacio negocio activo → usuario, más gap entre ítems y todo entra a 880 de alto", async ({ page }) => {
   await mockSession(page);
   await page.goto("/negocios");
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
@@ -50,9 +50,9 @@ test("SIDEBAR: menos espacio negocio activo → usuario, más gap entre ítems y
   for (const gap of m.menuGaps) expect(gap).toBeGreaterThan(BEFORE.menuGap);
   for (const height of m.itemHeights) expect(height).toBeGreaterThanOrEqual(44);
   expect(m.dividerToLeadtita).toBeGreaterThan(BEFORE.dividerToLeadtita);
-  // Sin scroll a 800 de alto (con Panel owner visible).
+  // Sin scroll a 880 de alto (con Panel owner visible).
   expect(m.panelOverflow).toBe(0);
-  expect(m.lastBottom).toBeLessThanOrEqual(800);
+  expect(m.lastBottom).toBeLessThanOrEqual(880);
 });
 
 test("SIDEBAR: colapsado mantiene el gap y entra sin scroll", async ({ page }) => {
@@ -65,5 +65,5 @@ test("SIDEBAR: colapsado mantiene el gap y entra sin scroll", async ({ page }) =
   const m = await measure(page);
   for (const gap of m.menuGaps) expect(gap).toBeGreaterThan(BEFORE.menuGap);
   expect(m.panelOverflow).toBe(0);
-  expect(m.lastBottom).toBeLessThanOrEqual(800);
+  expect(m.lastBottom).toBeLessThanOrEqual(880);
 });

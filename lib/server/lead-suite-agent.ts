@@ -18,6 +18,8 @@ import {
 import { getCommercialProfile, type CommercialProfile } from "@/lib/server/user-profile";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { getBusiness } from "@/lib/server/workspace/repository";
+import { listTemplates } from "@/lib/server/proposal-templates";
+import { templatesPromptBlock } from "@/lib/proposal-templates";
 import type { BusinessScope } from "@/lib/business-scope";
 import { businessPromptBlock, profileFromBusiness } from "@/lib/workspace/business-prompt";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, parseAttachmentContexts, type AttachmentContext } from "@/lib/server/leadtita-attachments";
@@ -689,12 +691,14 @@ export function sanitizeReply(reply: string, hiddenIds: Set<string>) {
 export async function runLeadSuiteChat(opts: { userId: string; messages: ChatMessage[]; timeZone: string; apiKey: string; locale?: "es" | "en"; mode?: AssistantMode; salesChannel?: AssistantSalesChannel; permission?: AssistantPermission; messageModelId?: string | null; messageModelChoiceMade?: boolean; signal?: AbortSignal; now?: Date; internalCall?: InternalCall; onToolProgress?: (event: ToolProgressEvent) => void; scope?: BusinessScope }): Promise<LeadSuiteChatResult> {
   const emptyProfile: CommercialProfile = { serviceOffering: "", commercialSectors: "" };
   const scope = opts.scope ?? await resolveBusinessScope(opts.userId);
-  const [directory, savedProfile, memory, messageModels, business] = await Promise.all([
+  const [directory, savedProfile, memory, messageModels, business, templates] = await Promise.all([
     listLeadDirectory(scope),
     getCommercialProfile(opts.userId).catch(() => emptyProfile),
     getAccountMemory(opts.userId),
     listMessageModels(opts.userId).catch(() => []),
     scope.businessId ? getBusiness(scope.userId, scope.businessId).catch(() => null) : null,
+    // Plantillas del negocio activo (base de los mensajes). Sin migración o con error: sin plantillas, el chat sigue igual.
+    scope.businessId ? listTemplates(scope.userId, scope.businessId).catch(() => []) : [],
   ]);
   // Con negocio activo, su ficha manda sobre el perfil comercial guardado (campo vacío = perfil guardado).
   const profile = business ? profileFromBusiness(business, savedProfile) : savedProfile;
@@ -712,7 +716,7 @@ export async function runLeadSuiteChat(opts: { userId: string; messages: ChatMes
   // Within the turn the transcript only grows by appending, so every tool round reuses the cached prefix.
   const messages: ModelMessage[] = buildPromptMessages(
     systemPrompt(opts.mode ?? "seller"),
-    turnContext(opts.timeZone, opts.now ?? new Date(), leadContext, profile, memory, activeMessageModel ? [activeMessageModel.text] : [], opts.salesChannel ?? null, opts.permission ?? "ask", business ? businessPromptBlock(business) : ""),
+    turnContext(opts.timeZone, opts.now ?? new Date(), leadContext, profile, memory, activeMessageModel ? [activeMessageModel.text] : [], opts.salesChannel ?? null, opts.permission ?? "ask", business ? [businessPromptBlock(business), templatesPromptBlock(templates, opts.salesChannel ?? null, business)].filter(Boolean).join("\n\n") : ""),
     opts.messages,
     attachmentPromptBlock,
   );
