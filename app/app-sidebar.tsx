@@ -337,7 +337,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             )}
             <button type="button" title={tip(s("feedback"))} className="side-nav-item side-nav-feedback" aria-haspopup="dialog" onClick={() => { close(); setFeedbackOpen(true); }}>
               <MessageSquare className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-              <span>{s("feedback")}</span>
+              <span className="text-[13px]">{s("feedback")}</span>
             </button>
             <div className="side-nav-foot">
               <LanguageSwitcher placement="top-start" />
