@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { CircleAlert, Clock, LoaderCircle, Send, X } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { buildThread, canReplyVia, suggestedSubject } from "@/lib/lead-thread";
 import type { ThreadEntry } from "@/lib/lead-thread";
 import type { LeadContact } from "@/lib/lead-suite";
+import { parseWhatsAppFormat } from "@/lib/whatsapp-format";
+import type { WaNode } from "@/lib/whatsapp-format";
 import { channelIcons } from "./contact-form";
 
-// Panel lateral de una respuesta de "Respuestas recientes": conversación completa con el lead (envíos y respuestas, del
+// Modal central de una respuesta de "Respuestas recientes": conversación completa con el lead (envíos y respuestas, del
 // historial de contactos) y compositor para contestar por el mismo canal, sin salir de la app. El envío lo hace
 // POST /api/lead-suite/contacts/reply (mismo caso de uso que las propuestas de Leadtita).
 
@@ -22,6 +24,21 @@ const KNOWN_ERRORS = ["needs_whatsapp", "needs_gmail", "recipient_missing", "wha
 type History = { status: "loading" } | { status: "error" } | { status: "ready"; items: LeadContact[] };
 type Sent = { id: string; channel: "whatsapp" | "email"; subject: string; text: string; atMs: number; status: "queued" | "sent" };
 type SendState = { status: "idle" } | { status: "sending" } | { status: "done"; channel: "whatsapp" | "email" } | { status: "error"; code: string };
+
+// Texto de una burbuja: en WhatsApp se ve con su formato (negrita, cursiva, tachado, código); el resto, tal cual.
+function renderWa(nodes: WaNode[]): ReactNode[] {
+  return nodes.map((node, index) => {
+    switch (node.type) {
+      case "text": return node.text;
+      case "bold": return <strong key={index}>{renderWa(node.children)}</strong>;
+      case "italic": return <em key={index}>{renderWa(node.children)}</em>;
+      case "strike": return <s key={index}>{renderWa(node.children)}</s>;
+      case "code": return <code key={index} className="rounded bg-(--ash-950)/10 px-1 font-mono text-[0.92em]">{node.text}</code>;
+      case "mono": return <code key={index} className="my-0.5 block rounded bg-(--ash-950)/10 px-2 py-1 font-mono text-[0.92em]">{node.text}</code>;
+    }
+  });
+}
+const bubbleText = (text: string, channel: string): ReactNode => (channel === "whatsapp" ? renderWa(parseWhatsAppFormat(text)) : text);
 
 export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | null; onClose: () => void }) {
   const t = useTranslations("leadSuite");
@@ -162,7 +179,7 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
       <li key={entry.id} data-testid={incoming ? "thread-in" : "thread-out"} className={`flex flex-col gap-1 ${incoming ? "items-start" : "items-end"}`}>
         <div className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap ${incoming ? "rounded-bl-md bg-(--ash-150)" : "rounded-br-md bg-(--lime)"}${entry.id === target?.id ? " ring-2 ring-(--lime-dark)" : ""}`}>
           {entry.subject && <strong className="mb-1 block">{entry.subject}</strong>}
-          {entry.text || <span className="text-(color:--muted)">{t("thread.noText")}</span>}
+          {entry.text ? bubbleText(entry.text, entry.channel) : <span className="text-(color:--muted)">{t("thread.noText")}</span>}
         </div>
         <span className="flex items-center gap-1.5 px-1 text-xs text-(color:--muted)">
           <EntryIcon size={12} aria-hidden="true" />
@@ -180,11 +197,11 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
       onClose={onClose}
       onCancel={(event) => { if (busy) event.preventDefault(); }}
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}
-      className="m-0 ml-auto h-dvh max-h-none w-[min(32rem,100vw)] max-w-none rounded-none border-0 border-l border-(--line) bg-(--paper) p-0 text-(color:--ink) shadow-2xl open:flex open:flex-col backdrop:bg-[color-mix(in_srgb,var(--ash-950)_38%,transparent)]"
+      className="fixed inset-0 m-auto h-fit max-h-[85dvh] w-[min(44rem,calc(100vw-2rem))] max-w-none overflow-hidden rounded-2xl border border-(--line) bg-(--paper) p-0 text-(color:--ink) shadow-[0_28px_56px_-28px_rgb(23_25_24/0.38)] open:flex open:flex-col backdrop:bg-[color-mix(in_srgb,var(--ash-950)_38%,transparent)] max-sm:h-[calc(100dvh-1rem)] max-sm:max-h-none max-sm:w-[calc(100vw-1rem)] max-sm:rounded-xl"
     >
       {target && (
         <>
-          <header className="flex items-center gap-3 border-b border-(--line) px-5 py-4">
+          <header className="flex flex-none items-center gap-3 border-b border-(--line) px-5 py-4">
             <span className="grid size-10 flex-none place-items-center rounded-xl bg-(--lime)"><ChannelIcon size={18} aria-hidden={true} /></span>
             <div className="min-w-0 flex-1">
               <h2 id={`${uid}-title`} className="m-0 truncate text-lg leading-tight font-semibold tracking-tight">{t("thread.title", { name: target.leadName })}</h2>
@@ -211,7 +228,7 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
                 {shownSent.map((item) => (
                   <li key={item.id} data-testid="thread-out" className="flex flex-col items-end gap-1">
                     <div className="max-w-[88%] rounded-2xl rounded-br-md bg-(--lime) px-3.5 py-2.5 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                      {item.subject && <strong className="mb-1 block">{item.subject}</strong>}{item.text}
+                      {item.subject && <strong className="mb-1 block">{item.subject}</strong>}{bubbleText(item.text, item.channel)}
                     </div>
                     <span className="flex items-center gap-1.5 px-1 text-xs text-(color:--muted)"><Clock size={12} aria-hidden="true" />{t("thread.you")} · {item.status === "queued" ? t("thread.queuedTag") : t("thread.sentTag")}</span>
                   </li>
@@ -220,7 +237,7 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
             )}
           </div>
 
-          <footer className="border-t border-(--line) bg-(--ash-50) px-5 py-4">
+          <footer className="flex-none border-t border-(--line) bg-(--ash-50) px-5 py-4">
             {replyChannel ? (
               <form onSubmit={submit} className="flex flex-col gap-2.5" noValidate>
                 <label htmlFor={`${uid}-text`} className="modal-label">{t("thread.replyVia", { channel: channelName })}</label>

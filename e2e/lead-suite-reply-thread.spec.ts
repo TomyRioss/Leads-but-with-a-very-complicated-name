@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { selectRecentReplies, type LeadContact } from "../lib/lead-suite";
 
-// Lead Suite > Contactados > "Respuestas recientes": cada respuesta abre un panel con la conversación del lead y un
+// Lead Suite > Contactados > "Respuestas recientes": cada respuesta abre un modal central con la conversación del lead y un
 // compositor para contestar. /api/* se simula en el navegador (page.route): nunca se envía nada real ni se escribe en prod.
 
 const user = { id: "lrt-e2e", email: "lrt@example.com", name: "LRT", credits: 50, role: "user", access: "ok", trialEndsAt: "" };
@@ -73,7 +73,7 @@ test("RESPUESTAS RECIENTES: clic en la respuesta abre la conversación con el te
   expect(mock.historyRequests).toEqual([LEAD_ID]);
 });
 
-test("RESPUESTAS RECIENTES: con teclado se abre con Enter y se cierra con Escape; editar y borrar no abren el panel", async ({ page }) => {
+test("RESPUESTAS RECIENTES: con teclado se abre con Enter y se cierra con Escape; editar y borrar no abren el modal", async ({ page }) => {
   await mockApi(page);
   await page.goto("/lead-suite");
   const open = openThread(page);
@@ -150,6 +150,46 @@ test("CONVERSACION: error al cargar el historial permite reintentar", async ({ p
   fail = false;
   await dialog(page).getByRole("button", { name: "Reintentar" }).click();
   await expect(dialog(page).getByTestId("thread-in")).toContainText(LONG_REPLY);
+});
+
+test("MODAL: la conversación se centra con overlay, tope de alto y compositor fijo; en móvil ocupa casi toda la pantalla", async ({ page }) => {
+  await mockApi(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/lead-suite");
+  await openThread(page).click();
+  const box = (await dialog(page).boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(720);
+  expect(box.height).toBeLessThanOrEqual(800 * 0.85 + 1);
+  expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - 400)).toBeLessThan(2);
+  await expect(dialog(page).getByTestId("thread-send")).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+  await openThread(page).click();
+  await page.mouse.click(10, 10);
+  await expect(dialog(page)).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openThread(page).click();
+  const mobile = (await dialog(page).boundingBox())!;
+  expect(mobile.width).toBeGreaterThanOrEqual(390 - 16);
+  expect(mobile.height).toBeGreaterThanOrEqual(800 - 16);
+});
+
+test("CONVERSACION: el texto de WhatsApp se ve con su formato y sin los marcadores", async ({ page }) => {
+  await mockApi(page);
+  await page.route((url) => url.pathname === "/api/lead-suite/contacts", (route) => route.fulfill({
+    json: { items: [contact("f2", "replied", after(60_000), { notes: "Respuesta: _Gracias por comunicarte con RSC_ y *hola* ~no~ mi_variable_larga" }), contact("f1", "contacted", SENT_AT, { message: "Hola *Carlos*" })] },
+  }));
+  await page.goto("/lead-suite");
+  await openThread(page).click();
+  const incoming = dialog(page).getByTestId("thread-in");
+  await expect(incoming.locator("em")).toHaveText("Gracias por comunicarte con RSC");
+  await expect(incoming.locator("strong")).toHaveText("hola");
+  await expect(incoming.locator("s")).toHaveText("no");
+  await expect(incoming).toContainText("mi_variable_larga");
+  await expect(incoming).not.toContainText("_Gracias");
+  await expect(dialog(page).getByTestId("thread-out").locator("strong")).toHaveText("Carlos");
 });
 
 test("API RESPONDER: sin sesión responde 401 y no envía nada", async ({ request }) => {
