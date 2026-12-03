@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug } from "lucide-react";
+import { Link } from "@/i18n/navigation";
+import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug, Server } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
@@ -39,9 +40,181 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
         <GoogleDriveConnect returnTo={returnTo} />
         <GoogleFeatureCard feature="gmail" returnTo={returnTo} />
         <WhatsAppConnectCard />
-        {returnTo === "/integraciones" && <ConnectedAppsCard />}
+        {returnTo === "/integraciones" && <><CustomMcpCard businessId={business?.id ?? ""} businessName={business?.name ?? ""} /><ConnectedAppsCard /></>}
       </div>
     </>
+  );
+}
+
+type McpScope = "account" | "business";
+type CustomMcpConnection = { id: string; name: string; url: string; authMode: "none" | "token" | "oauth"; scope: McpScope; canManage: boolean };
+type CustomMcpStatus = "loading" | "ready" | "error";
+const CUSTOM_MCP_URL = "/api/integrations/custom-mcp";
+
+/** Administración de servidores MCP externos. El chat consume estas conexiones desde otra superficie. */
+function CustomMcpCard({ businessId, businessName }: { businessId: string; businessName: string }) {
+  const t = useTranslations("integrations.customMcp");
+  const titleId = useId();
+  const [status, setStatus] = useState<CustomMcpStatus>("loading");
+  const [hasActivePlan, setHasActivePlan] = useState(false);
+  const [business, setBusiness] = useState<{ id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null>(null);
+  const [connections, setConnections] = useState<CustomMcpConnection[]>([]);
+  const [scope, setScope] = useState<McpScope>("account");
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [authMode, setAuthMode] = useState<"none" | "token" | "oauth">("none");
+  const [token, setToken] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [confirmId, setConfirmId] = useState("");
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const requestSeq = useRef(0);
+  const canAdd = scope === "account" ? hasActivePlan : Boolean(business?.canManage && business.hasActivePlan);
+
+  const load = useCallback(async () => {
+    const current = ++requestSeq.current;
+    setStatus("loading");
+    setError("");
+    try {
+      const response = await fetch(CUSTOM_MCP_URL, { cache: "no-store" });
+      if (!response.ok) throw new Error(String(response.status));
+      const data = await response.json() as { hasActivePlan?: boolean; connections?: CustomMcpConnection[]; business?: { id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null };
+      if (current !== requestSeq.current) return;
+      if (businessId && data.business?.id && data.business.id !== businessId) {
+        setError(t("businessChanged"));
+        setStatus("error");
+        return;
+      }
+      setHasActivePlan(Boolean(data.hasActivePlan));
+      setConnections(Array.isArray(data.connections) ? data.connections : []);
+      setBusiness(data.business ?? null);
+      setStatus("ready");
+    } catch {
+      if (current !== requestSeq.current) return;
+      setError(t("loadError"));
+      setStatus("error");
+    }
+  }, [businessId, t]);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Carga del estado remoto al montar.
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const refresh = () => { ++requestSeq.current; setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setScope("account"); void load(); };
+    window.addEventListener(ACTIVE_BUSINESS_EVENT, refresh);
+    return () => window.removeEventListener(ACTIVE_BUSINESS_EVENT, refresh);
+  }, [load]);
+  useEffect(() => { if (confirmId) confirmRef.current?.focus(); }, [confirmId]);
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get("customMcp");
+    if (result === "connected" || result === "error") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Consumo del resultado de OAuth de un solo uso.
+      setNotice(t(result));
+      const next = new URL(window.location.href);
+      next.searchParams.delete("customMcp");
+      window.history.replaceState(window.history.state, "", `${next.pathname}${next.search}${next.hash}`);
+    }
+  }, [t]);
+
+  async function addConnection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    let parsedUrl: URL;
+    try { parsedUrl = new URL(url); } catch { setError(t("httpsError")); return; }
+    if (parsedUrl.protocol !== "https:") { setError(t("httpsError")); return; }
+    const startedForBusiness = businessId;
+    const startedAtRequestSeq = requestSeq.current;
+    setBusy(true);
+    try {
+      const body: Record<string, string> = { name: name.trim(), url: parsedUrl.toString(), authMode, scope };
+      if (scope === "business") body.businessId = startedForBusiness;
+      if (authMode === "token") body.token = token;
+      if (authMode === "oauth") {
+        if (clientId.trim()) body.clientId = clientId.trim();
+        if (clientSecret) body.clientSecret = clientSecret;
+      }
+      const response = await fetch(CUSTOM_MCP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json() as { connection?: CustomMcpConnection; authorizationUrl?: string; error?: string };
+      if (startedAtRequestSeq !== requestSeq.current) return;
+      if (!response.ok) {
+        if (data.error === "plan_required") { setHasActivePlan(false); return; }
+        if (data.error === "connection_limit") throw new Error("connection_limit");
+        throw new Error(String(response.status));
+      }
+      if (data.authorizationUrl) {
+        const target = new URL(data.authorizationUrl, window.location.origin);
+        if (target.protocol !== "https:") throw new Error("unsafe_url");
+        window.location.assign(target.href);
+        return;
+      }
+      if (!data.connection) throw new Error("invalid_response");
+      setConnections((current) => [data.connection!, ...current]);
+      setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setAuthMode("none");
+      setNotice(t("added"));
+    } catch (failure) {
+      setError(failure instanceof Error && failure.message === "connection_limit" ? t("connectionLimit") : t("saveError"));
+    } finally { setBusy(false); }
+  }
+
+  async function disconnect(id: string) {
+    setBusyId(id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${CUSTOM_MCP_URL}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(String(response.status));
+      setConnections((current) => current.filter((item) => item.id !== id));
+      setConfirmId(""); setNotice(t("removed"));
+    } catch { setError(t("removeError")); }
+    finally { setBusyId(""); }
+  }
+
+  return (
+    <section className="gdrive-card custom-mcp-card" aria-labelledby={titleId} aria-busy={status === "loading"}>
+      <header className="gdrive-head">
+        <span className="gdrive-logo" aria-hidden="true"><Server size={20} /></span>
+        <div className="gdrive-head-text"><h2 id={titleId}>{t("title")}</h2><p>{t("description")}</p></div>
+      </header>
+      {status === "loading" && <p className="gdrive-state" role="status">{t("loading")}</p>}
+      {error && <p className="gdrive-error" role="alert">{error}{status === "error" && <button type="button" className="gdrive-link" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" /> {t("retry")}</button>}</p>}
+      {notice && <p className="apps-notice" role="status">{notice}</p>}
+      {status === "ready" && <label className="custom-mcp-scope">{t("scopeLabel")}<select value={scope} onChange={(event) => { setScope(event.target.value as McpScope); setToken(""); setClientId(""); setClientSecret(""); setError(""); }}>
+        <option value="account">{t("accountScope")}</option>
+        {business && <option value="business">{t("businessScope", { name: business.name || businessName || t("activeBusiness") })}</option>}
+      </select></label>}
+      {status === "ready" && !canAdd && <div className="custom-mcp-plan"><div className="custom-mcp-plan-copy">{(scope === "account" || business?.canManage) && <span className="custom-mcp-plan-status">{t("planInactive")}</span>}<p>{scope === "business" && !business?.canManage ? t("businessReadOnly") : t("planRequired")}</p></div>
+        {(scope === "account" || business?.canManage) && <Link className="gdrive-primary" href="/pricing">{t("viewPlans")}</Link>}
+      </div>}
+      {status === "ready" && connections.length === 0 && <p className="gdrive-state">{t("empty")}</p>}
+      {status === "ready" && connections.length > 0 && <ul className="apps-list">
+        {connections.map((connection) => <li className="apps-item" key={connection.id}>
+          <div className="apps-item-head"><strong className="apps-item-name">{connection.name}</strong><span className="custom-mcp-mode">{t(`modes.${connection.authMode}`)}</span><span className="custom-mcp-mode">{t(connection.scope === "business" ? "businessTag" : "accountTag")}</span></div>
+          <p className="custom-mcp-url">{connection.url}</p>
+          {!connection.canManage ? <p className="gdrive-hint">{t("managedByOwner")}</p> : confirmId === connection.id ? <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle", { name: connection.name })}>
+            <p>{t("disconnectBody", { name: connection.name })}</p><div>
+              <button ref={confirmRef} type="button" className="gdrive-danger" disabled={Boolean(busyId)} onClick={() => void disconnect(connection.id)}>{busyId === connection.id ? t("disconnecting") : t("disconnectConfirm")}</button>
+              <button type="button" className="gdrive-secondary" disabled={Boolean(busyId)} onClick={() => setConfirmId("")}>{t("cancel")}</button>
+            </div></div> : <button type="button" className="gdrive-link gdrive-disconnect" aria-label={t("disconnectTitle", { name: connection.name })} disabled={Boolean(busyId)} onClick={() => setConfirmId(connection.id)}><Unplug size={14} aria-hidden="true" /> {t("disconnect")}</button>}
+        </li>)}
+      </ul>}
+      {status === "ready" && canAdd && <form className="custom-mcp-form" onSubmit={(event) => void addConnection(event)}>
+        <h3>{t("addTitle")}</h3>
+        <label>{t("nameLabel")}<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" /></label>
+        <label>{t("urlLabel")}<input required type="url" inputMode="url" placeholder="https://mcp.example.com/mcp" value={url} onChange={(event) => setUrl(event.target.value)} autoComplete="url" /></label>
+        <p className="gdrive-hint">{t("httpsHint")}</p>
+        <label>{t("authLabel")}<select value={authMode} onChange={(event) => setAuthMode(event.target.value as "none" | "token" | "oauth")}>
+          <option value="none">{t("modes.none")}</option><option value="token">{t("modes.token")}</option><option value="oauth">{t("modes.oauth")}</option>
+        </select></label>
+        {authMode === "token" && <label>{t("tokenLabel")}<input required type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="new-password" /></label>}
+        {authMode === "oauth" && <fieldset><legend>{t("oauthCredentials")}</legend><p className="gdrive-hint">{t("oauthAuto")}</p>
+          <label>{t("clientIdLabel")}<input value={clientId} onChange={(event) => setClientId(event.target.value)} autoComplete="off" /></label>
+          <label>{t("clientSecretLabel")}<input type="password" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} autoComplete="new-password" /></label>
+        </fieldset>}
+        <button type="submit" className="gdrive-primary" disabled={busy}>{busy ? t("saving") : t("add")}</button>
+      </form>}
+    </section>
   );
 }
 

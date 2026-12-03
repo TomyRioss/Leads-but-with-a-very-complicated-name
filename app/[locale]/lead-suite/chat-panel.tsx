@@ -213,6 +213,7 @@ type PendingKind = "record_contact" | "update_contact" | "delete_contact" | "upd
 type ChangeExtra = Record<string, string | number>;
 type ChatAction =
   | { type: "pending_change"; token: string; change: { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[] } }
+  | { type: "custom_mcp_proposal"; proposalId: string; serverName: string; operation: string; arguments: Record<string, unknown>; result?: string; resultError?: boolean }
   | { type: "lead_candidates"; candidates: { name: string; category: string; city: string }[] }
   | { type: "message_suggestions"; leadId?: string; leadName: string; previouslyContacted?: boolean; sendChannels?: { whatsapp: boolean; email: boolean }; hasRecipient?: { whatsapp: boolean; email: boolean }; painSources?: Pain[]; messages: { channel: "whatsapp" | "email"; subject: string; text: string }[] }
   | { type: "message_model_choice"; models: { id: string; name: string }[] }
@@ -450,6 +451,11 @@ function toStored(messages: ChatMessage[], cards: Record<string, string>) {
     ...(message.attachments ? { attachments: message.attachments.map((attachment) => ({ ...attachment, ...(attachment.csv ? { csv: { ...attachment.csv, rows: [] } } : {}) })) } : {}),
     ...(message.actions ? {
       actions: message.actions.map((action, index) => {
+        if (action.type === "custom_mcp_proposal") {
+          const state = cards[action.proposalId];
+          if (state) storedCards[action.proposalId] = state;
+          return action;
+        }
         if (action.type !== "pending_change") return action;
         const state = cards[action.token];
         const token = state && SETTLED.has(state) ? `settled-${message.id}-${index}` : action.token;
@@ -466,6 +472,10 @@ function restoredCards(messages: ChatMessage[], cards: Record<string, string>, n
   const next: Record<string, string> = { ...cards };
   for (const message of messages) {
     for (const action of message.actions ?? []) {
+      if (action.type === "custom_mcp_proposal") {
+        if (next[action.proposalId] === "busy") delete next[action.proposalId];
+        continue;
+      }
       if (action.type !== "pending_change" || SETTLED.has(next[action.token] ?? "")) continue;
       if (action.token.startsWith("settled-") || tokenExpiry(action.token) <= now) next[action.token] = "expired";
       else if (next[action.token] === "busy") delete next[action.token];
@@ -1462,6 +1472,35 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     focusComposer();
   }
 
+  async function confirmCustomMcp(action: Extract<ChatAction, { type: "custom_mcp_proposal" }>, messageId: number) {
+    const key = action.proposalId;
+    setCards((current) => ({ ...current, [key]: "busy" }));
+    setCardErrors((current) => { const next = { ...current }; delete next[key]; return next; });
+    try {
+      const response = await fetch("/api/lead-suite/chat/custom-mcp/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposalId: action.proposalId, conversationId }),
+      });
+      const payload = await response.json().catch(() => ({})) as { result?: unknown; isError?: unknown; error?: string };
+      if (!response.ok || typeof payload.result !== "string") {
+        const error = payload.error === "expired" ? "expired" : payload.error === "disconnected" || payload.error === "business_changed" || payload.error === "conversation_inactive" ? "disconnected" : payload.error === "already_used" ? "alreadyUsed" : "generic";
+        setCardErrors((current) => ({ ...current, [key]: t(`customMcp.errors.${error}`) }));
+        setCards((current) => ({ ...current, [key]: ["expired", "disconnected", "alreadyUsed"].includes(error) ? "stale" : "error" }));
+        return;
+      }
+      setMessages((current) => current.map((message) => message.id !== messageId ? message : {
+        ...message,
+        actions: message.actions?.map((item) => item.type === "custom_mcp_proposal" && item.proposalId === action.proposalId ? { ...item, result: payload.result as string, resultError: payload.isError === true } : item),
+      }));
+      setCards((current) => ({ ...current, [key]: payload.isError === true ? "stale" : "done" }));
+      onActivity?.();
+    } catch {
+      setCardErrors((current) => ({ ...current, [key]: t("customMcp.errors.generic") }));
+      setCards((current) => ({ ...current, [key]: "error" }));
+    }
+  }
+
   function updateDraftEdit(key: string, value: string) {
     draftEditsRef.current[key] = value;
     const empty = !value.trim();
@@ -2429,6 +2468,45 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                 </ul>
               ) : null}
               {message.actions?.map((action, index) => {
+                if (action.type === "custom_mcp_proposal") {
+                  const state = cards[action.proposalId];
+                  const settled = state === "done" || state === "cancelled" || state === "stale" || state === "expired";
+                  const titleId = `ls-chat-custom-mcp-${message.id}-${index}`;
+                  return (
+                    <article key={action.proposalId} className={`ls-chat__action${state ? ` is-${state}` : ""}`} aria-labelledby={titleId}>
+                      <header className="ls-chat__action-head">
+                        <span className={`ls-chat__action-icon${state === "done" ? " is-done" : ""}`} aria-hidden="true">{state === "done" ? <CircleCheck size={18} /> : <Globe size={18} />}</span>
+                        <h3 id={titleId}>{t("customMcp.title")}</h3>
+                      </header>
+                      <dl className="ls-chat__facts">
+                        <div><dt>{t("customMcp.server")}</dt><dd><span>{action.serverName}</span></dd></div>
+                        <div><dt>{t("customMcp.operation")}</dt><dd><span>{action.operation}</span></dd></div>
+                      </dl>
+                      <details className="ls-chat__more" open>
+                        <summary>{t("customMcp.arguments")}</summary>
+                        <pre className="ls-chat__quote">{JSON.stringify(action.arguments, null, 2)}</pre>
+                      </details>
+                      {action.result !== undefined ? <>
+                        <p className={`ls-chat__action-status${action.resultError ? " is-error" : " is-done"}`} role="status">{t(action.resultError ? "customMcp.failed" : "customMcp.done")}</p>
+                        <pre className="ls-chat__quote" aria-label={t("customMcp.result")}>{action.result}</pre>
+                      </> : null}
+                      {!settled && state === "busy" ? <p className="ls-chat__action-progress" role="status"><span className="ls-chat__progress-bar" aria-hidden="true" />{t("customMcp.running")}</p> : null}
+                      {cardErrors[action.proposalId] ? <p className="ls-chat__action-error" role="alert"><CircleAlert aria-hidden="true" size={16} /><span>{cardErrors[action.proposalId]}</span></p> : null}
+                      {!settled ? (
+                        <>
+                          <p className="ls-chat__action-note">{t("customMcp.warning")}</p>
+                          <div className="ls-chat__action-buttons">
+                            <button type="button" className="ls-chat__action-secondary" disabled={state === "busy"} onClick={() => cancel(action.proposalId)}>{t("customMcp.cancel")}</button>
+                            <button type="button" className="ls-chat__action-primary" disabled={state === "busy" || sending} onClick={() => void confirmCustomMcp(action, message.id)}>
+                              {state === "busy" ? <LoaderCircle aria-hidden="true" size={15} className="ls-chat__spin" /> : state === "error" ? <RotateCcw aria-hidden="true" size={15} /> : <Check aria-hidden="true" size={15} />}
+                              {state === "error" ? t("retry") : t("customMcp.confirm")}
+                            </button>
+                          </div>
+                        </>
+                      ) : state === "cancelled" ? <p className="ls-chat__action-status" role="status">{t("customMcp.cancelled")}</p> : (state === "stale" || state === "expired") && action.result === undefined ? <p className="ls-chat__action-status" role="status">{t("customMcp.unavailable")}</p> : null}
+                    </article>
+                  );
+                }
                 if (action.type === "message_model_delete_confirmation") {
                   const cardKey = `${message.id}-${index}`;
                   const state = messageModelDeleteState[cardKey];

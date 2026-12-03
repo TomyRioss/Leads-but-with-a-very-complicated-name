@@ -129,14 +129,16 @@ function readAuthTokenClaims(token: string): AuthTokenClaims | null {
   }
 }
 
-// API paths an account with an expired trial still reaches: session, sign-in/out and paying.
+// API paths an account with an expired trial still reaches: session, sign-in/out, paying, and limited connection revocation.
 const TRIAL_OPEN_API = ["/api/auth/", "/api/subscriptions", "/api/mercadopago", "/api/teams/join"];
 
 /** Expired trial: private APIs see no session (401); the open paths get the user with access "expired". */
 function withTrialGate<T extends { user: AppUser }>(request: Request, session: T): T | null {
   if (session.user.access !== "expired") return session;
   const path = new URL(request.url).pathname;
-  return TRIAL_OPEN_API.some((prefix) => path.startsWith(prefix)) ? session : null;
+  const customMcpMetadata = request.method === "GET" && path === "/api/integrations/custom-mcp";
+  const customMcpRevoke = request.method === "DELETE" && /^\/api\/integrations\/custom-mcp\/[a-z0-9]{15}$/.test(path);
+  return TRIAL_OPEN_API.some((prefix) => path.startsWith(prefix)) || customMcpMetadata || customMcpRevoke ? session : null;
 }
 
 /**

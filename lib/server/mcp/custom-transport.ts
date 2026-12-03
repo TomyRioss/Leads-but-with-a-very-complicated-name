@@ -1,0 +1,298 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { request as httpsRequest, type RequestOptions } from "node:https";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+const MAX_URL_LENGTH = 2_048;
+const MAX_REQUEST_BYTES = 1_048_576;
+const MAX_RESPONSE_BYTES = 2_097_152;
+const MAX_TOOLS = 100;
+const MAX_TOOL_SCHEMA_BYTES = 65_536;
+const REQUEST_TIMEOUT_MS = 15_000;
+const DNS_TIMEOUT_MS = 5_000;
+const TOTAL_TIMEOUT_MS = 45_000;
+const STREAM_IDLE_TIMEOUT_MS = 30_000;
+
+function assertGlobalIPv4(address: string): void {
+  const n = address.split(".").map(Number);
+  if (n.length !== 4 || n.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) throw new Error("Invalid MCP server address.");
+  const [a, b, c] = n;
+  const denied = a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) || (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) || (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) || a === 255;
+  if (denied) throw new Error("MCP server must resolve only to public IP addresses.");
+}
+
+function ipv6Words(address: string): number[] {
+  const halves = address.toLowerCase().split("::");
+  if (halves.length > 2) throw new Error("Invalid MCP server address.");
+  const parse = (part: string) => part ? part.split(":").map((word) => {
+    if (!/^[0-9a-f]{1,4}$/.test(word)) throw new Error("Invalid MCP server address.");
+    return Number.parseInt(word, 16);
+  }) : [];
+  const left = parse(halves[0]);
+  const right = parse(halves[1] ?? "");
+  const zeros = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (zeros < 0 || (halves.length === 1 && left.length !== 8)) throw new Error("Invalid MCP server address.");
+  return [...left, ...Array(zeros).fill(0), ...right];
+}
+
+function assertGlobalAddress(address: string): number {
+  const family = isIP(address);
+  if (family === 4) assertGlobalIPv4(address);
+  else if (family === 6) {
+    const words = ipv6Words(address);
+    const mapped = words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
+    if (mapped) {
+      const v4 = `${words[6] >> 8}.${words[6] & 255}.${words[7] >> 8}.${words[7] & 255}`;
+      assertGlobalIPv4(v4);
+      throw new Error("IPv4-mapped MCP server addresses are not allowed.");
+    }
+    // Global unicast only. Exclude IANA special-purpose 2001::/23,
+    // documentation, and 6to4 (which can encapsulate private IPv4).
+    const globalUnicast = (words[0] & 0xe000) === 0x2000;
+    const special2001 = words[0] === 0x2001 && words[1] <= 0x01ff;
+    const documentation = words[0] === 0x2001 && words[1] === 0x0db8;
+    const sixToFour = words[0] === 0x2002;
+    if (!globalUnicast || special2001 || documentation || sixToFour) throw new Error("MCP server must resolve only to public IP addresses.");
+  } else throw new Error("Invalid MCP server address.");
+  return family;
+}
+
+export function normalizeCustomMcpUrl(input: string): string {
+  if (typeof input !== "string" || input.length === 0 || input.length > MAX_URL_LENGTH) throw new Error("Invalid MCP server URL.");
+  let url: URL;
+  try { url = new URL(input); } catch { throw new Error("Invalid MCP server URL."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("MCP server URL must use HTTPS and must not contain credentials or a fragment.");
+  const host = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+  if (isIP(host)) assertGlobalAddress(host);
+  return url.toString();
+}
+
+/** DNS-checks a browser redirect target before OAuth returns it to a user. */
+export async function validatePublicMcpUrl(input: string): Promise<string> {
+  const normalized = normalizeCustomMcpUrl(input);
+  const hostname = new URL(normalized).hostname.replace(/^\[|\]$/g, "");
+  if (isIP(hostname)) { assertGlobalAddress(hostname); return normalized; }
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error("MCP DNS lookup timed out.")), DNS_TIMEOUT_MS);
+    });
+    const addresses = await Promise.race([lookup(hostname, { all: true, verbatim: true }), timedOut]);
+    if (addresses.length === 0) throw new Error("MCP server has no public DNS address.");
+    for (const record of addresses) assertGlobalAddress(record.address);
+    return normalized;
+  } finally { if (timeout) clearTimeout(timeout); }
+}
+
+async function readBounded(body: ReadableStream<Uint8Array> | null, limit: number, signal: AbortSignal): Promise<Buffer> {
+  if (!body) return Buffer.alloc(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+      let onAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try { result = await Promise.race([reader.read(), aborted]); }
+      finally { if (onAbort) signal.removeEventListener("abort", onAbort); }
+      const { done, value } = result;
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw new Error("MCP request body is too large.");
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel(error).catch(() => undefined);
+    throw error;
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks, size);
+}
+
+function makePinnedLookup(address: string, family: number): NonNullable<RequestOptions["lookup"]> {
+  return ((_hostname: string, options: { all?: boolean } | number | undefined, callback: ((error: NodeJS.ErrnoException | null, address: string, family: number) => void) | ((error: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)) => {
+    if (typeof options === "object" && options?.all) (callback as (error: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(null, [{ address, family }]);
+    else (callback as (error: NodeJS.ErrnoException | null, address: string, family: number) => void)(null, address, family);
+  }) as NonNullable<RequestOptions["lookup"]>;
+}
+
+/** Fetch adapter for the MCP SDK. Every request independently validates and pins DNS to the socket. */
+export const safeMcpFetch: typeof fetch = async (input, init) => {
+  const request = new Request(input, init);
+  const controller = new AbortController();
+  const relayAbort = () => controller.abort(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
+  request.signal.addEventListener("abort", relayAbort, { once: true });
+  if (request.signal.aborted) relayAbort();
+  const operationSignal = controller.signal;
+  const totalTimer = setTimeout(() => controller.abort(new Error("MCP request timed out.")), TOTAL_TIMEOUT_MS);
+  const cleanup = () => { clearTimeout(totalTimer); request.signal.removeEventListener("abort", relayAbort); };
+  const fail = (error: unknown): never => { cleanup(); throw error; };
+  // Node's https.request never follows redirects. We reject every 3xx below,
+  // regardless of the incoming Request's redirect mode (including OAuth fetches).
+  const method = request.method.toUpperCase();
+  if (!(["GET", "POST", "DELETE"] as const).includes(method as "GET" | "POST" | "DELETE")) return fail(new Error("Unsupported MCP HTTP method."));
+  let normalized: string;
+  try { normalized = normalizeCustomMcpUrl(request.url); } catch (error) { return fail(error); }
+  const url = new URL(normalized);
+  const hostname = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
+  let addresses: Array<{ address: string; family: number }>;
+  if (isIP(hostname)) {
+    try { addresses = [{ address: hostname, family: assertGlobalAddress(hostname) }]; }
+    catch (error) { return fail(error); }
+  }
+  else {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(operationSignal.reason ?? new DOMException("Aborted", "AbortError"));
+      operationSignal.addEventListener("abort", onAbort, { once: true });
+    });
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error("MCP DNS lookup timed out.")), DNS_TIMEOUT_MS);
+    });
+    try { addresses = await Promise.race([lookup(hostname, { all: true, verbatim: true }), aborted, timedOut]); }
+    catch (error) { return fail(error); }
+    finally { if (timeout) clearTimeout(timeout); if (onAbort) operationSignal.removeEventListener("abort", onAbort); }
+  }
+  if (addresses.length === 0) return fail(new Error("MCP server has no public DNS address."));
+  try { for (const record of addresses) assertGlobalAddress(record.address); }
+  catch (error) { return fail(error); }
+  const pinned = addresses[0];
+  let body: Buffer;
+  try { body = await readBounded(request.body, MAX_REQUEST_BYTES, operationSignal); }
+  catch (error) { return fail(error); }
+  if (operationSignal.aborted) return fail(operationSignal.reason ?? new DOMException("Aborted", "AbortError"));
+
+  return await new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finishReject = (error: unknown) => { if (settled) return; settled = true; if (timer) clearTimeout(timer); cleanup(); reject(error); };
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => { headers[key] = value; });
+    const reqOptions = {
+      protocol: "https:", hostname, servername: isIP(hostname) ? undefined : hostname,
+      port: Number(url.port || 443), path: `${url.pathname}${url.search}`, method, headers,
+      lookup: makePinnedLookup(pinned.address, pinned.family),
+      family: pinned.family,
+      autoSelectFamily: false,
+      agent: false,
+      rejectUnauthorized: true,
+    } as RequestOptions & { autoSelectFamily: boolean };
+    const req = httpsRequest(reqOptions, (res) => {
+      if (timer) clearTimeout(timer);
+      req.setTimeout(0);
+      const status = res.statusCode ?? 502;
+      const responseHeaders = new Headers();
+      for (const [key, value] of Object.entries(res.headers)) {
+        if (value !== undefined) responseHeaders.set(key, Array.isArray(value) ? value.join(", ") : value);
+      }
+      if (status >= 300 && status < 400) {
+        res.destroy();
+        finishReject(new Error("MCP server redirects are disabled."));
+        return;
+      }
+      const contentLength = Number(responseHeaders.get("content-length"));
+      if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+        res.destroy();
+        finishReject(new Error("MCP response is too large."));
+        return;
+      }
+      if (status === 204 || status === 205 || status === 304) {
+        settled = true;
+        cleanup();
+        resolve(new Response(null, { status, statusText: res.statusMessage, headers: responseHeaders }));
+        res.resume();
+        return;
+      }
+      let total = 0;
+      let idleTimer: ReturnType<typeof setTimeout>;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const resetIdle = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => res.destroy(new Error("MCP response stream timed out.")), STREAM_IDLE_TIMEOUT_MS);
+          };
+          resetIdle();
+          res.on("data", (chunk: Buffer) => {
+            total += chunk.byteLength;
+            if (total > MAX_RESPONSE_BYTES) { res.destroy(new Error("MCP response is too large.")); return; }
+            resetIdle();
+            controller.enqueue(new Uint8Array(chunk));
+          });
+          res.on("end", () => { clearTimeout(idleTimer); cleanup(); controller.close(); });
+          res.on("error", (error) => { clearTimeout(idleTimer); cleanup(); controller.error(error); });
+        },
+        cancel(reason) { clearTimeout(idleTimer); cleanup(); res.destroy(reason instanceof Error ? reason : undefined); },
+      });
+      operationSignal.addEventListener("abort", () => res.destroy(operationSignal.reason instanceof Error ? operationSignal.reason : new DOMException("Aborted", "AbortError")), { once: true });
+      settled = true;
+      resolve(new Response(stream, { status, statusText: res.statusMessage, headers: responseHeaders }));
+    });
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error("MCP request timed out.")));
+    req.on("error", finishReject);
+    operationSignal.addEventListener("abort", () => req.destroy(operationSignal.reason instanceof Error ? operationSignal.reason : new DOMException("Aborted", "AbortError")), { once: true });
+    if (operationSignal.aborted) { req.destroy(new DOMException("Aborted", "AbortError")); return; }
+    if (body.length) req.write(body);
+    req.end();
+  });
+};
+
+export async function openCustomMcp(
+  credentials: { url: string; token?: string },
+  options: { signal?: AbortSignal } = {},
+): Promise<{
+  tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>;
+  callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}> {
+  const url = normalizeCustomMcpUrl(credentials.url);
+  const headers = new Headers();
+  if (credentials.token) {
+    if (/[\r\n]/.test(credentials.token) || credentials.token.length > 8_192) throw new Error("Invalid MCP token.");
+    headers.set("authorization", `Bearer ${credentials.token}`);
+  }
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    fetch: safeMcpFetch,
+    requestInit: { headers, redirect: "error" },
+    redirectPolicy: "same-origin",
+    reconnectionOptions: { initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1, maxRetries: 0 },
+  });
+  const client = new Client({ name: "leadta", version: "1.0.0" }, { capabilities: {} });
+  let closed = false;
+  try {
+    await client.connect(transport, { signal: options.signal });
+    if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
+    const listing = await client.listTools(undefined, { signal: options.signal, cacheMode: "refresh" });
+    if (listing.tools.length > MAX_TOOLS) throw new Error("MCP server exposes too many tools.");
+    const tools = listing.tools.map((tool) => {
+      if (typeof tool.name !== "string" || tool.name.length < 1 || tool.name.length > 128 || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP server returned an invalid tool.");
+      const schema = tool.inputSchema as Record<string, unknown>;
+      if (Buffer.byteLength(JSON.stringify(schema), "utf8") > MAX_TOOL_SCHEMA_BYTES) throw new Error("MCP tool schema is too large.");
+      return { name: tool.name, ...(typeof tool.description === "string" ? { description: tool.description.slice(0, 4_000) } : {}), inputSchema: schema };
+    });
+    return {
+      tools,
+      async callTool(name, args) {
+        if (closed) throw new Error("MCP connection is closed.");
+        if (!tools.some((tool) => tool.name === name)) throw new Error("Unknown MCP tool.");
+        if (!args || typeof args !== "object" || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args), "utf8") > MAX_REQUEST_BYTES) throw new Error("Invalid MCP tool arguments.");
+        return client.callTool({ name, arguments: args }, { signal: options.signal });
+      },
+      async close() { if (!closed) { closed = true; await client.close(); } },
+    };
+  } catch (error) {
+    closed = true;
+    await client.close().catch(() => undefined);
+    throw error;
+  }
+}

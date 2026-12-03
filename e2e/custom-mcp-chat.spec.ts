@@ -1,0 +1,93 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+const user = { id: "custom-chat-e2e", email: "custom-chat@example.com", name: "MCP", credits: 50, role: "user", access: "ok", trialEndsAt: "" };
+const proposalId = "a12345678901234";
+const remoteAction = {
+  type: "custom_mcp_proposal",
+  proposalId,
+  serverName: "Demo MCP",
+  operation: "send_notice",
+  arguments: { email: "hello@example.com", message: "Hi from Leadta" },
+};
+
+async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void>) {
+  const calls: Record<string, unknown>[] = [];
+  await page.addInitScript((userId) => {
+    localStorage.setItem("leadta:leadtita-history-owner", userId);
+    localStorage.setItem("leadta:channel-setup-hidden", "1");
+    localStorage.setItem("leadta:leadtita-permission", "danger");
+  }, user.id);
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const method = request.method();
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
+    if (pathname === "/api/lead-suite/chat" && method === "POST") {
+      calls.push(request.postDataJSON() as Record<string, unknown>);
+      const body = `event: complete\ndata: ${JSON.stringify({ reply: "Revisa la operación antes de enviarla.", actions: [remoteAction] })}\n\n`;
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
+    }
+    if (pathname === "/api/lead-suite/chat/custom-mcp/confirm" && method === "POST") return confirmReply(route);
+    if (pathname.startsWith("/api/leadtita/conversations")) return json(method === "GET" ? { conversations: [] } : { ok: true });
+    if (method !== "GET") return json({ error: "blocked_in_e2e" }, 403);
+    if (pathname === "/api/auth/me") return json({ user });
+    if (pathname === "/api/subscriptions") return json({ subscription: null });
+    if (pathname === "/api/businesses") return json({ businesses: [{ id: "b12345678901234", name: "Mi negocio", domain: "example.com" }], activeId: "b12345678901234" });
+    if (pathname === "/api/integrations/whatsapp/status") return json({ configured: true, status: "connected", qrDataUrl: null, phone: "5491155555555", sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
+    if (pathname === "/api/integrations/google/status") return json({ configured: true, connected: true, email: "custom-chat@example.com", files: [], features: { drive: true, gmail: true } });
+    if (["/api/lead-suite/leads", "/api/lead-suite/chat/message-models", "/api/scheduled"].includes(pathname)) return json({ items: [] });
+    return json({}, 404);
+  });
+  await page.goto("/leadtita");
+  await page.getByRole("textbox", { name: "Mensaje" }).fill("Usa el servidor Demo MCP para enviar un aviso");
+  await page.getByRole("textbox", { name: "Mensaje" }).press("Enter");
+  await expect.poll(() => calls.length).toBe(1);
+  const card = page.getByRole("article", { name: "Operación de servidor externo" });
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Demo MCP")).toBeVisible();
+  await expect(card.getByText("send_notice")).toBeVisible();
+  await expect(card.locator("pre")).toContainText("hello@example.com");
+  return { calls, card };
+}
+
+test("MCP externo siempre pide confirmación y muestra la respuesta como texto plano", async ({ page }) => {
+  let confirmCount = 0;
+  let confirmedBody: Record<string, unknown> | undefined;
+  const { card, calls } = await mockChat(page, async (route) => {
+    confirmCount += 1;
+    confirmedBody = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ status: 200, json: { result: "<img src=x onerror=alert(1)> completed", isError: false } });
+  });
+  expect(confirmCount).toBe(0);
+  await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect.poll(() => confirmCount).toBe(1);
+  expect(confirmedBody).toEqual({ proposalId, conversationId: calls[0].conversationId });
+  expect(confirmedBody).not.toHaveProperty("arguments");
+  await expect(card.getByText("El servidor respondió")).toBeVisible();
+  await expect(card.locator("pre").last()).toHaveText("<img src=x onerror=alert(1)> completed");
+  await expect(card.locator("img")).toHaveCount(0);
+});
+
+test("cancelar no llama al MCP aunque Leadtita tenga permiso automático", async ({ page }) => {
+  let confirmCount = 0;
+  const { card } = await mockChat(page, async (route) => {
+    confirmCount += 1;
+    return route.fulfill({ status: 200, json: { result: "should not run", isError: false } });
+  });
+  await card.getByRole("button", { name: "No ejecutar" }).click();
+  await expect(card.getByText("No se ejecutó la operación.")).toBeVisible();
+  expect(confirmCount).toBe(0);
+});
+
+test("respuesta MCP marcada como error se muestra como error y no se reintenta", async ({ page }) => {
+  let confirmCount = 0;
+  const { card } = await mockChat(page, async (route) => {
+    confirmCount += 1;
+    return route.fulfill({ status: 200, json: { result: "Remote validation failed", isError: true } });
+  });
+  await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect.poll(() => confirmCount).toBe(1);
+  await expect(card.getByText("El servidor rechazó la operación")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toHaveCount(0);
+  await expect(card.locator("pre").last()).toHaveText("Remote validation failed");
+});

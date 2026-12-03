@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
+import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
+import { isClientId, isConversationInactive, sameOrigin } from "@/lib/server/leadtita-conversations";
+import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { confirmCustomMcpProposal } from "@/lib/server/mcp/custom-chat";
+
+const MAX_BODY_BYTES = 4_096;
+
+/** User confirms one persisted proposal. No tool name, arguments or credential can be supplied here. */
+export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin || !sameOrigin(request) || request.headers.get("sec-fetch-site") === "cross-site") {
+    return NextResponse.json({ error: "invalid_origin" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return NextResponse.json({ error: "invalid_content_type" }, { status: 415, headers: { "Cache-Control": "no-store" } });
+  }
+
+  let session: Awaited<ReturnType<typeof getCurrentUser>>;
+  try { session = await getCurrentUser(request); }
+  catch { return NextResponse.json({ error: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } }); }
+  if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  if (!isPocketBaseConfigured()) return NextResponse.json({ error: "unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+
+  let body: { conversationId?: unknown; proposalId?: unknown };
+  try {
+    const raw = await request.text();
+    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return NextResponse.json({ error: "invalid" }, { status: 413 });
+    body = JSON.parse(raw);
+  } catch { return NextResponse.json({ error: "invalid" }, { status: 400 }); }
+  if (!isClientId(body?.conversationId) || typeof body.proposalId !== "string" || !/^[A-Za-z0-9]{15}$/.test(body.proposalId)) {
+    return NextResponse.json({ error: "invalid" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+  }
+
+  try {
+    if (await isConversationInactive(session.user.id, body.conversationId)) {
+      return withRefreshedSession(NextResponse.json({ error: "conversation_inactive" }, { status: 410, headers: { "Cache-Control": "no-store" } }), session.token);
+    }
+    const scope = await resolveBusinessScope(session.user.id);
+    if (scope.actorId !== session.user.id) {
+      return withRefreshedSession(NextResponse.json({ error: "business_changed" }, { status: 409, headers: { "Cache-Control": "no-store" } }), session.token);
+    }
+    const result = await confirmCustomMcpProposal({ actorId: session.user.id, conversationId: body.conversationId, businessId: scope.businessId, proposalId: body.proposalId }, request.signal);
+    return withRefreshedSession(NextResponse.json(result, { headers: { "Cache-Control": "no-store" } }), session.token);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "unavailable";
+    const status = code === "already_used" ? 409 : code === "invalid" ? 400 : code === "expired" ? 410 : code === "disconnected" ? 409 : 503;
+    return withRefreshedSession(NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } }), session.token);
+  }
+}

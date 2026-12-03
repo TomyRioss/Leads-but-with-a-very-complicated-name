@@ -20,6 +20,7 @@ const ACTION_TYPES = new Set([
   "batch_updated",
   "message_model_choice",
   "message_model_delete_confirmation",
+  "custom_mcp_proposal",
 ]);
 
 export type ChatTurnResultIssue = "invalid_shape" | "reply_too_long" | "too_many_actions" | "unknown_action" | "result_too_large" | "not_serializable";
@@ -88,6 +89,15 @@ function validateResult(value: unknown): LeadSuiteChatResult {
   if (reply.length > MAX_REPLY_CHARS) fail("reply_too_long");
   if (actions.length > MAX_ACTIONS) fail("too_many_actions");
   if (!actions.every((action) => isRecord(action) && typeof action.type === "string" && ACTION_TYPES.has(action.type))) fail("unknown_action");
+  for (const action of actions) {
+    if (!isRecord(action) || action.type !== "custom_mcp_proposal") continue;
+    if (typeof action.proposalId !== "string" || !/^[A-Za-z0-9]{15}$/.test(action.proposalId) ||
+      typeof action.serverName !== "string" || action.serverName.length < 1 || action.serverName.length > 80 ||
+      typeof action.operation !== "string" || action.operation.length < 1 || action.operation.length > 128 ||
+      !isRecord(action.arguments) || Buffer.byteLength(JSON.stringify(action.arguments), "utf8") > 10_000 ||
+      action.result !== undefined && (typeof action.result !== "string" || action.result.length > 4_000) ||
+      action.resultError !== undefined && typeof action.resultError !== "boolean") fail("invalid_shape");
+  }
   let bytes: number;
   try {
     bytes = Buffer.byteLength(JSON.stringify(value), "utf8");

@@ -342,6 +342,27 @@
     },
     "confirmAction": "Confirmar",
     "cancelAction": "Cancelar",
+    "customMcp": {
+      "title": "Operación de servidor externo",
+      "server": "Servidor",
+      "operation": "Operación",
+      "arguments": "Datos que se enviarán",
+      "warning": "Revisa los datos. La operación solo se ejecuta después de esta confirmación.",
+      "confirm": "Enviar y ejecutar",
+      "cancel": "No ejecutar",
+      "running": "Ejecutando la operación…",
+      "done": "El servidor respondió",
+      "failed": "El servidor rechazó la operación",
+      "result": "Resultado del servidor",
+      "cancelled": "No se ejecutó la operación.",
+      "unavailable": "La propuesta venció o el servidor ya no está conectado.",
+      "errors": {
+        "generic": "No se pudo confirmar la operación. Puedes volver a intentarlo.",
+        "expired": "La propuesta venció. Pide una nueva propuesta.",
+        "disconnected": "El servidor o el negocio activo cambió. Pide una nueva propuesta.",
+        "alreadyUsed": "Esta propuesta ya se procesó y no se puede ejecutar otra vez."
+      }
+    },
     "deleteAction": "Borrar",
     "statusConfirmed": "Confirmado",
     "statusCancelled": "Cancelado",

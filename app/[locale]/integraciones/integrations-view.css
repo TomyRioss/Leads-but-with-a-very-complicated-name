@@ -27,3 +27,21 @@
 .apps-url .gdrive-hint:empty { display: none; }
 .apps-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--ash-800); font-size: 13px; line-height: 1.5; }
 .apps-steps li::marker { color: var(--ash-600); font-weight: 650; }
+
+.custom-mcp-card h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.custom-mcp-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--ash-200); border-radius: 10px; background: var(--ash-50); }
+.custom-mcp-plan-copy { display: grid; flex: 1 1 220px; gap: 4px; }
+.custom-mcp-plan-copy p { margin: 0; color: var(--ash-800); font-size: 13px; line-height: 1.45; }
+.custom-mcp-plan-status { width: fit-content; color: var(--ash-700); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.custom-mcp-mode { padding: 2px 8px; border-radius: 999px; background: var(--ash-200); color: var(--ash-800); font-size: 11px; font-weight: 650; }
+.custom-mcp-url { margin: 0; color: var(--muted); font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.custom-mcp-form { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--ash-150); }
+.custom-mcp-scope { display: grid; max-width: 360px; gap: 6px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
+.custom-mcp-scope select { min-height: 42px; padding: 8px 11px; border: 1px solid var(--ash-300); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
+.custom-mcp-form > label, .custom-mcp-form fieldset > label { display: grid; gap: 6px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
+.custom-mcp-form input, .custom-mcp-form select { width: 100%; min-height: 42px; padding: 8px 11px; border: 1px solid var(--ash-300); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
+.custom-mcp-form input:focus-visible, .custom-mcp-form select:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
+.custom-mcp-form fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--ash-200); border-radius: 10px; }
+.custom-mcp-form legend { padding: 0 4px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
+.custom-mcp-form .gdrive-primary { justify-self: start; }
+.custom-mcp-card :is(a, button):focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }

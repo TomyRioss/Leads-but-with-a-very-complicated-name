@@ -342,6 +342,27 @@
     },
     "confirmAction": "Confirm",
     "cancelAction": "Cancel",
+    "customMcp": {
+      "title": "External server operation",
+      "server": "Server",
+      "operation": "Operation",
+      "arguments": "Data to send",
+      "warning": "Review the data. The operation runs only after you confirm here.",
+      "confirm": "Send and run",
+      "cancel": "Do not run",
+      "running": "Running the operation…",
+      "done": "The server responded",
+      "failed": "The server rejected the operation",
+      "result": "Server result",
+      "cancelled": "The operation was not run.",
+      "unavailable": "The proposal expired or the server is no longer connected.",
+      "errors": {
+        "generic": "The operation could not be confirmed. You can try again.",
+        "expired": "The proposal expired. Ask for a new proposal.",
+        "disconnected": "The server or active business changed. Ask for a new proposal.",
+        "alreadyUsed": "This proposal was already processed and cannot run again."
+      }
+    },
     "deleteAction": "Delete",
     "statusConfirmed": "Confirmed",
     "statusCancelled": "Canceled",

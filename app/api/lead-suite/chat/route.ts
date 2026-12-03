@@ -87,6 +87,7 @@ export async function POST(request: Request) {
         try {
           const result = await runLeadSuiteChat({
             userId: session.user.id,
+            conversationId: body.conversationId as string,
             scope,
             messages,
             timeZone,
