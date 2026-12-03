@@ -5,6 +5,7 @@ import path from 'node:path';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  fetchLatestWaWebVersion,
   isJidBroadcast,
   isJidGroup,
   isJidNewsletter,
@@ -24,6 +25,22 @@ const SESSIONS_DIR = path.join(config.dataDir, 'sessions');
 const QR_WINDOW_MS = 3 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 const MAX_RECONNECT_ATTEMPTS = 7;
+const VERSION_TTL_MS = 60 * 60_000;
+
+// Baileys ships a pinned WhatsApp Web version; once WhatsApp retires it the socket closes with 405 before any QR.
+// Use the live version (cached); if the lookup fails Baileys keeps its bundled default.
+let waVersion = null;
+let waVersionAt = 0;
+async function currentWaVersion() {
+  if (waVersion && Date.now() - waVersionAt < VERSION_TTL_MS) return waVersion;
+  try {
+    const latest = await fetchLatestWaWebVersion();
+    if (latest.version) { waVersion = latest.version; waVersionAt = Date.now(); }
+  } catch (err) {
+    logger.warn({ err: err?.message }, 'could not fetch the latest WhatsApp Web version');
+  }
+  return waVersion ?? undefined;
+}
 
 // libsignal 6.0.0 writes the full Signal session object to stderr from this
 // warning. That object contains key material, so keep the event but drop its
@@ -84,7 +101,10 @@ async function connect(businessId, s) {
   const { state, saveCreds } = await useMultiFileAuthState(authDir(businessId));
   if (s.closing || shuttingDown) return;
   const log = baileysLogger.child({ businessId });
+  const version = await currentWaVersion();
+  if (s.closing || shuttingDown) return;
   const sock = makeWASocket({
+    ...(version ? { version } : {}),
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, log) },
     logger: log,
     browser: Browsers.ubuntu('Chrome'),
