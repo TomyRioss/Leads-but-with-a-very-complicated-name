@@ -43,7 +43,7 @@ async function CallButton({ tone = "light", argentina }: { tone?: "light" | "dar
   );
 }
 
-export async function PriceSections({ locale }: { locale: string }) {
+export async function PriceSections({ locale, variant = "public" }: { locale: string; variant?: "public" | "app" }) {
   setRequestLocale(locale);
   const t = await getTranslations("Pricing");
   const number = new Intl.NumberFormat(locale);
@@ -72,15 +72,23 @@ export async function PriceSections({ locale }: { locale: string }) {
     { icon: Sparkles, title: t("flowPainTitle"), text: t("flowPainText") },
     { icon: MessageCircle, title: t("flowContactTitle"), text: t("flowContactText") },
   ];
+  const app = variant === "app";
   return (
     <>
-      <section className="price-band price-band-paper border-t-0!" aria-labelledby="price-plans">
-        <div className="price-inner">
-          <div className="price-head mx-auto max-w-none! text-center">
-            <h1 id="price-plans"><Dotted text={t("plansTitle")} /></h1>
-            <Market>{({ argentina }) => argentina ? <p className="price-plans-note">{t("paymentsNote")}</p> : null}</Market>
-          </div>
-          <ul className="price-plans">
+      <section className={app ? undefined : "price-band price-band-paper border-t-0!"} aria-labelledby="price-plans">
+        <div className={app ? undefined : "price-inner"}>
+          {app ? (
+            <header className="mb-6 min-w-0 max-w-2xl">
+              <h1 id="price-plans" className="text-2xl font-bold tracking-tight sm:text-3xl"><Dotted text={t("plansTitle")} /></h1>
+              <Market>{({ argentina }) => argentina ? <p className="mt-1.5 text-sm text-(color:--muted) sm:text-[15px]">{t("paymentsNote")}</p> : null}</Market>
+            </header>
+          ) : (
+            <div className="price-head mx-auto max-w-none! text-center">
+              <h1 id="price-plans"><Dotted text={t("plansTitle")} /></h1>
+              <Market>{({ argentina }) => argentina ? <p className="price-plans-note">{t("paymentsNote")}</p> : null}</Market>
+            </div>
+          )}
+          <ul className={app ? "price-plans mt-0!" : "price-plans"}>
             {plans.map((plan) => (
               <li key={plan.id} className={plan.featured ? "price-plan price-plan-featured" : "price-plan"}>
                 <div className="price-plan-top">
@@ -116,7 +124,7 @@ export async function PriceSections({ locale }: { locale: string }) {
           </ul>
         </div>
       </section>
-
+      {app ? null : <>
       <section className="price-band" aria-labelledby="price-credits">
         <div className="price-inner grid gap-10 md:grid-cols-2 md:items-center md:gap-16">
           <h2 id="price-credits" className="m-0 whitespace-nowrap text-[clamp(26px,6.5vw,76px)] font-semibold md:whitespace-normal md:text-balance leading-none tracking-[-.045em] text-(color:--ink)"><Dotted text={t("vibeTitle")} /></h2>
@@ -159,6 +167,7 @@ export async function PriceSections({ locale }: { locale: string }) {
           <Market>{({ argentina }) => <CallButton tone="dark" argentina={argentina} />}</Market>
         </div>
       </section>
+      </>}
     </>
   );
 }
