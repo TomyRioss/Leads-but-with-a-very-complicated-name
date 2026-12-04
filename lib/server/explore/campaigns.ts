@@ -28,7 +28,7 @@ function slug(value: string) {
 }
 
 /** Step 3: target business types (Google Maps searchable) ranked by fit. */
-export async function runCampaigns(product: ExploreProduct, competitors: ExploreCompetitors, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreCampaign[]> {
+async function campaignsOnce(product: ExploreProduct, competitors: ExploreCompetitors, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreCampaign[]> {
   const system = [
     `You pick the ${MAX_CAMPAIGNS} best types of local businesses (findable on a maps search) to sell this product to.`,
     "Each campaign is one business type (e.g. \"Restaurants\", \"Real estate agencies\"). No overlapping types.",
@@ -74,6 +74,15 @@ export async function runCampaigns(product: ExploreProduct, competitors: Explore
       keywords,
     }];
   }).sort((a, b) => b.fit - a.fit).slice(0, MAX_CAMPAIGNS);
-  if (campaigns.length === 0) throw new Error("campaigns: empty result");
   return campaigns;
+}
+
+/** Step 3 with one retry: the cheapest provider sometimes answers a placeholder item (empty strings) that normalizes to nothing. */
+export async function runCampaigns(product: ExploreProduct, competitors: ExploreCompetitors, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreCampaign[]> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) live?.reset();
+    const campaigns = await campaignsOnce(product, competitors, locale, live);
+    if (campaigns.length) return campaigns;
+  }
+  throw new Error("campaigns: empty result");
 }
