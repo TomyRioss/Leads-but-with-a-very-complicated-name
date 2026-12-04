@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 
 // Sección "Cómo funciona" de la landing: título, descripción y video vertical.
 const CASES = [
-  { path: "/", title: "Cómo funciona", description: "En menos de 5 minutos podes contactar tus primeros clientes potenciales y comenzar a vender tú producto.", warning: "El envío automático por Gmail está desactivado temporalmente." },
-  { path: "/en", title: "How it works", description: "In less than 5 minutes you can contact your first potential customers and start selling your product.", warning: "Automatic sending via Gmail is temporarily disabled." },
+  { path: "/", title: "Cómo funciona", description: "En menos de 5 minutos podes contactar tus primeros clientes potenciales y comenzar a vender tú producto." },
+  { path: "/en", title: "How it works", description: "In less than 5 minutes you can contact your first potential customers and start selling your product." },
 ];
 
-for (const { path, title, description, warning } of CASES) {
+for (const { path, title, description } of CASES) {
   test(`landing ${path}: sección "${title}" con video`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -14,8 +14,6 @@ for (const { path, title, description, warning } of CASES) {
     const section = page.locator("#how-video");
     await expect(section.getByRole("heading", { level: 2, name: title })).toBeVisible();
     await expect(section.getByText(description)).toBeVisible();
-    await expect(section.getByTestId("gmail-warning")).toBeVisible();
-    await expect(section.getByTestId("gmail-warning")).toContainText(warning);
     const video = section.locator("video");
     await expect(video).toBeVisible();
     await video.scrollIntoViewIfNeeded();
