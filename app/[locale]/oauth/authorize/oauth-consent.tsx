@@ -123,7 +123,7 @@ export function OAuthConsent() {
         <h1 id="oauth-title" ref={headingRef} tabIndex={-1}>{t("planTitle")}</h1>
         <p className="auth-intro">{t("planBody")}</p>
         <div className="auth-verify-actions">
-          <Link className="primary-button auth-submit oauth-button" href="/pricing">{t("planCta")}</Link>
+          <Link className="primary-button auth-submit oauth-button" href="/planes">{t("planCta")}</Link>
         </div>
       </>
     );

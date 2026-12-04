@@ -10,7 +10,7 @@ async function mockSession(page: Page, user: unknown) {
 test("PRUEBA VENCIDA: página privada lleva a planes con aviso", async ({ page }) => {
   await mockSession(page, expiredUser);
   await page.goto("/lead-suite");
-  await expect(page).toHaveURL(/\/pricing$/);
+  await expect(page).toHaveURL(/\/planes$/);
   await expect(page.getByRole("status").filter({ hasText: "Tu prueba de 7 días terminó" })).toBeVisible();
 });
 

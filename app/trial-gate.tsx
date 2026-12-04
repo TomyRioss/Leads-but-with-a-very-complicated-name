@@ -6,7 +6,7 @@ import { CircleAlert } from "lucide-react";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { getSession } from "@/lib/client/session";
 
-// Pages that need an account. An expired trial (lib/trial.ts) can only reach /pricing to pay.
+// Pages that need an account. An expired trial (lib/trial.ts) can only reach /planes (or /pricing) to pay.
 const PRIVATE = ["/lead-suite", "/leadtita", "/onboarding", "/negocios", "/campanas", "/propuestas", "/integraciones", "/oauth/authorize"];
 
 /** Sends an expired-trial account from a private page to /pricing and shows why there. Public pages make no request. */
@@ -25,7 +25,7 @@ export function TrialGate() {
       if (ignore) return;
       const over = session.user?.access === "expired";
       setExpired(over);
-      if (over && !onPricing) router.replace("/pricing");
+      if (over && !onPricing) router.replace("/planes");
     }, () => {});
     return () => { ignore = true; };
   }, [watch, onPricing, router]);
