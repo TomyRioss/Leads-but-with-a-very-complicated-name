@@ -354,6 +354,8 @@
       "done": "The server responded",
       "failed": "The server rejected the operation",
       "result": "Server result",
+      "noArguments": "This operation needs no data.",
+      "errorFallback": "The server could not complete the operation. You can ask Leadtita to try again.",
       "cancelled": "The operation was not run.",
       "unavailable": "The proposal expired or the server is no longer connected.",
       "errors": {

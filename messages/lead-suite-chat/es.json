@@ -354,6 +354,8 @@
       "done": "El servidor respondió",
       "failed": "El servidor rechazó la operación",
       "result": "Resultado del servidor",
+      "noArguments": "Esta operación no necesita datos.",
+      "errorFallback": "El servidor no pudo completar la operación. Puedes pedirle a Leadtita que lo intente de nuevo.",
       "cancelled": "No se ejecutó la operación.",
       "unavailable": "La propuesta venció o el servidor ya no está conectado.",
       "errors": {

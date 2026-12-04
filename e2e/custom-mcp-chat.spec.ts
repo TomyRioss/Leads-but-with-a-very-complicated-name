@@ -25,7 +25,12 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (pathname === "/api/lead-suite/chat" && method === "POST") {
       calls.push(request.postDataJSON() as Record<string, unknown>);
-      const body = `event: complete\ndata: ${JSON.stringify(calls.length === 1 ? { reply: "Revisa la operación antes de enviarla.", actions: [action] } : { reply: "Demo MCP confirmó el aviso. Link: https://loruppa.com/argentina." })}\n\n`;
+      const toolName = "mcp_ez36rqbn3xup5qe_get_qr_e9d6e700";
+      const progress = calls.length === 1 ? ["tool_started", "tool_succeeded"].map((type) => `event: progress
+data: ${JSON.stringify({ type, id: "call1", name: toolName, label: "Operación externa «Obtener QR»…", detail: "Requiere tu confirmación" })}
+
+`).join("") : "";
+      const body = `${progress}event: complete\ndata: ${JSON.stringify(calls.length === 1 ? { reply: "Revisa la operación antes de enviarla.", actions: [action] } : { reply: "Demo MCP confirmó el aviso. Link: https://loruppa.com/argentina." })}\n\n`;
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
     }
     if (pathname === "/api/lead-suite/chat/custom-mcp/confirm" && method === "POST") return confirmReply(route);
@@ -51,8 +56,12 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
   const card = page.getByRole("article", { name: "Operación de servidor externo" });
   await expect(card).toBeVisible();
   await expect(card.getByText("Demo MCP")).toBeVisible();
-  await expect(card.getByText("send_notice")).toBeVisible();
-  await expect(card.locator("pre").first()).toContainText("hello@example.com");
+  if (action.operation === "send_notice") {
+    await expect(card.getByText("Enviar notice")).toBeVisible();
+    await expect(card.getByText("send_notice")).toHaveCount(0);
+    await expect(card.getByText("hello@example.com")).toBeVisible();
+  }
+  await expect(card.locator("pre")).toHaveCount(0);
   return { calls, card };
 }
 
@@ -95,7 +104,7 @@ test("MCP externo siempre pide confirmación y muestra la respuesta como texto p
   expect(confirmedBody).toEqual({ proposalId, conversationId: calls[0].conversationId });
   expect(confirmedBody).not.toHaveProperty("arguments");
   await expect(card.getByText("El servidor respondió")).toBeVisible();
-  await expect(card.locator("pre").last()).toHaveText("<img src=x onerror=alert(1)> completed");
+  await expect(card.getByText("<img src=x onerror=alert(1)> completed")).toBeVisible();
   await expect(card.locator("img")).toHaveCount(0);
   // Leadtita continues on its own with the result, sent as a hidden user turn.
   await expect.poll(() => calls.length).toBe(2);
@@ -128,7 +137,7 @@ test("respuesta MCP marcada como error se muestra como error y no se reintenta",
   await expect.poll(() => confirmCount).toBe(1);
   await expect(card.getByText("El servidor rechazó la operación")).toBeVisible();
   await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toHaveCount(0);
-  await expect(card.locator("pre").last()).toHaveText("Remote validation failed");
+  await expect(card.getByText("Remote validation failed")).toBeVisible();
 });
 
 test("MCP externo con esquema inválido muestra el error con el nombre del MCP", async ({ page }) => {
@@ -152,4 +161,26 @@ test("MCP externo con esquema inválido muestra el error con el nombre del MCP",
   await page.getByRole("textbox", { name: "Mensaje" }).fill("Creá el catálogo en Loruppa");
   await page.getByRole("textbox", { name: "Mensaje" }).press("Enter");
   await expect(page.getByRole("alert").filter({ hasText: "Un MCP externo (Loruppa) envió herramientas inválidas" })).toBeVisible();
+});
+
+test("MCP externo muestra datos y respuesta en lenguaje natural, sin JSON ni nombres técnicos", async ({ page }) => {
+  const toolName = "mcp_ez36rqbn3xup5qe_get_qr_e9d6e700";
+  const { card } = await mockChat(page, async (route) => route.fulfill({ status: 200, json: { result: JSON.stringify({ url: "https://loruppa.com/qr.png", mimeType: "image/png" }), isError: false } }), "ask", {
+    ...remoteAction,
+    operation: "get_qr",
+    arguments: { target: { userId: "abcdefghijklmnop1234567890" } },
+  });
+  await expect(card.getByText("Obtener QR")).toBeVisible();
+  await expect(card.getByText("get_qr")).toHaveCount(0);
+  await expect(card.getByText("Usuario", { exact: true })).toBeVisible();
+  await expect(card.getByText("abcdef…7890")).toBeVisible();
+  await expect(card.getByText(/[{}"]/)).toHaveCount(0);
+  await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect(card.getByText("El servidor respondió")).toBeVisible();
+  await expect(card.getByRole("link", { name: "https://loruppa.com/qr.png" })).toHaveAttribute("href", "https://loruppa.com/qr.png");
+  await expect(card.getByRole("img", { name: "Imagen enviada por el servidor" })).toHaveAttribute("src", "https://loruppa.com/qr.png");
+  await expect(card.getByText("mimeType")).toHaveCount(0);
+  await expect(card.getByText(/[{}"]/)).toHaveCount(0);
+  await expect(page.getByText(toolName)).toHaveCount(0);
+  await expect(page.getByText("Operación externa «Obtener QR»: listo.")).toBeVisible();
 });

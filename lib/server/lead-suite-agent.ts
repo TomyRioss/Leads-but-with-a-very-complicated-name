@@ -31,6 +31,7 @@ import { buildFixedSystemPrompt, buildPromptMessages, buildTurnContext } from "@
 import { CREDITS_PER_PAIN_ANALYSIS } from "@/lib/server/credits";
 import { deleteBatchLeads, MAX_DELETE_LEADS, RECORD_ID } from "@/lib/server/leads";
 import { connectLeadtitaMcp, type McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
+import { humanizeOperation } from "@/lib/mcp-display";
 import { createCustomMcpProposal, discoverCustomMcpChatTools, type CustomMcpProposalAction } from "@/lib/server/mcp/custom-chat";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string; attachments?: AttachmentContext[] };
@@ -782,7 +783,8 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
         let result: unknown;
         const toolName = call.function?.name ?? "";
         const rawArgs = call.function?.arguments ?? "";
-        const label = toolProgressLabel(toolName, ctx.locale);
+        const remoteOperation = customMcp.byFunctionName.get(toolName)?.operation;
+        const label = toolProgressLabel(toolName, ctx.locale, remoteOperation);
         const detail = toolProgressDetail(toolName, rawArgs, ctx);
         const progress = (type: ToolProgressEvent["type"], extra = "") => ctx.onToolProgress?.({ type, id: call.id, name: toolName, label, detail: [detail, extra].filter(Boolean).join(" · ") });
         // Model reads and writes must observe preceding mutations, even with identical arguments.
@@ -822,7 +824,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function toolProgressLabel(name: string, locale: "es" | "en") {
+function toolProgressLabel(name: string, locale: "es" | "en", remoteOperation?: string) {
   const labels: Record<string, [string, string]> = {
     propose_analyze_pains: ["Analizando dolores…", "Analyzing customer pain points…"],
     enrich_leads: ["Buscando mails y redes…", "Finding emails and social profiles…"],
@@ -862,7 +864,11 @@ function toolProgressLabel(name: string, locale: "es" | "en") {
     propose_send_whatsapp_batch: ["Preparando los WhatsApp…", "Preparing WhatsApp messages…"],
     propose_create_meeting: ["Preparando la reunión…", "Preparing meeting…"],
   };
-  if (name.startsWith("mcp_")) return locale === "en" ? "Preparing external operation…" : "Preparando la operación externa…";
+  if (name.startsWith("mcp_")) {
+    const operation = remoteOperation ? humanizeOperation(remoteOperation, locale) : "";
+    if (operation) return locale === "en" ? `External operation “${operation}”…` : `Operación externa «${operation}»…`;
+    return locale === "en" ? "Preparing external operation…" : "Preparando la operación externa…";
+  }
   const fallback = name.replace(/_/g, " ");
   return labels[name]?.[locale === "en" ? 1 : 0] ?? (locale === "en" ? `Working: ${fallback}…` : `En curso: ${fallback}…`);
 }

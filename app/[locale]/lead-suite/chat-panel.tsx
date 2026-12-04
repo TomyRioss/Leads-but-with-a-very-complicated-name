@@ -24,6 +24,8 @@ import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { Popover } from "@/app/ui/popover";
 import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
+import { humanizeOperation } from "@/lib/mcp-display";
+import { McpArguments, McpResult } from "./mcp-view";
 
 import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
 import { AttachIntegrations } from "./attach-integrations";
@@ -2475,7 +2477,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                 <ul className="ls-chat__tool-progress" aria-label={t("toolProgress.label")}>
                   {message.progress.map((item) => {
                     const ToolIcon = item.name ? TOOL_HISTORY_ICON[item.name] ?? Wrench : Wrench;
-                    return <li key={item.id} role="status" aria-live="polite"><span className="ls-chat__tool-symbol" aria-hidden="true"><ToolIcon size={14} /></span><span className={`ls-chat__tool-progress-icon is-${item.status}`} aria-hidden="true">{item.status === "running" ? <LoaderCircle className="ls-chat__spin" size={13} /> : item.status === "done" ? <CircleCheck size={13} /> : <CircleAlert size={13} />}</span><span className="ls-chat__tool-progress-copy"><span>{progressCopy(item)}</span>{item.name || item.detail ? <small>{item.name ? <code>{item.name}</code> : null}{item.detail ? <span>{item.detail}</span> : null}</small> : null}</span></li>;
+                    return <li key={item.id} role="status" aria-live="polite"><span className="ls-chat__tool-symbol" aria-hidden="true"><ToolIcon size={14} /></span><span className={`ls-chat__tool-progress-icon is-${item.status}`} aria-hidden="true">{item.status === "running" ? <LoaderCircle className="ls-chat__spin" size={13} /> : item.status === "done" ? <CircleCheck size={13} /> : <CircleAlert size={13} />}</span><span className="ls-chat__tool-progress-copy"><span>{progressCopy(item)}</span>{item.detail ? <small><span>{item.detail}</span></small> : null}</span></li>;
                   })}
                 </ul>
               ) : null}
@@ -2510,15 +2512,15 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       </header>
                       <dl className="ls-chat__facts">
                         <div><dt>{t("customMcp.server")}</dt><dd><span>{action.serverName}</span></dd></div>
-                        <div><dt>{t("customMcp.operation")}</dt><dd><span>{action.operation}</span></dd></div>
+                        <div><dt>{t("customMcp.operation")}</dt><dd><span>{humanizeOperation(action.operation, locale === "en" ? "en" : "es")}</span></dd></div>
                       </dl>
                       <details className="ls-chat__more" open>
                         <summary>{t("customMcp.arguments")}</summary>
-                        <pre className="ls-chat__quote">{JSON.stringify(action.arguments, null, 2)}</pre>
+                        <McpArguments args={action.arguments} />
                       </details>
                       {action.result !== undefined ? <>
                         <p className={`ls-chat__action-status${action.resultError ? " is-error" : " is-done"}`} role="status">{t(action.resultError ? "customMcp.failed" : "customMcp.done")}</p>
-                        <pre className="ls-chat__quote" aria-label={t("customMcp.result")}>{action.result}</pre>
+                        <McpResult result={action.result} isError={action.resultError === true} />
                       </> : null}
                       {!settled && state === "busy" ? <p className="ls-chat__action-progress" role="status"><span className="ls-chat__progress-bar" aria-hidden="true" />{t("customMcp.running")}</p> : null}
                       {cardErrors[action.proposalId] ? <p className="ls-chat__action-error" role="alert"><CircleAlert aria-hidden="true" size={16} /><span>{cardErrors[action.proposalId]}</span></p> : null}
@@ -3065,7 +3067,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         {sending && progress.length ? (
           <li className="ls-chat__tool-progress-active">
             <ul className="ls-chat__tool-progress" aria-label={t("toolProgress.label")}>
-              {progress.map((item) => <li key={item.id} role="status" aria-live="polite"><span className={`ls-chat__tool-progress-icon is-${item.status}`} aria-hidden="true">{item.status === "running" ? <LoaderCircle className="ls-chat__spin" size={14} /> : item.status === "done" ? <CircleCheck size={14} /> : <CircleAlert size={14} />}</span><span className="ls-chat__tool-progress-copy"><span>{progressCopy(item)}</span>{item.name || item.detail ? <small>{item.name ? <code>{item.name}</code> : null}{item.detail ? <span>{item.detail}</span> : null}</small> : null}</span></li>)}
+              {progress.map((item) => <li key={item.id} role="status" aria-live="polite"><span className={`ls-chat__tool-progress-icon is-${item.status}`} aria-hidden="true">{item.status === "running" ? <LoaderCircle className="ls-chat__spin" size={14} /> : item.status === "done" ? <CircleCheck size={14} /> : <CircleAlert size={14} />}</span><span className="ls-chat__tool-progress-copy"><span>{progressCopy(item)}</span>{item.detail ? <small><span>{item.detail}</span></small> : null}</span></li>)}
             </ul>
           </li>
         ) : null}
