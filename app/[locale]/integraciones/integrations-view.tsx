@@ -145,6 +145,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
       if (!response.ok) {
         if (data.error === "plan_required") { setHasActivePlan(false); return; }
         if (data.error === "connection_limit") throw new Error("connection_limit");
+        if (data.error === "registration_rejected") throw new Error("registration_rejected");
         throw new Error(String(response.status));
       }
       if (data.authorizationUrl) {
@@ -158,7 +159,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
       setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setAuthMode("none");
       setNotice(t("added")); setFormOpen(false);
     } catch (failure) {
-      setError(failure instanceof Error && failure.message === "connection_limit" ? t("connectionLimit") : t("saveError"));
+      setError(failure instanceof Error && failure.message === "connection_limit" ? t("connectionLimit") : failure instanceof Error && failure.message === "registration_rejected" ? t("registrationRejected") : t("saveError"));
     } finally { setBusy(false); }
   }
 

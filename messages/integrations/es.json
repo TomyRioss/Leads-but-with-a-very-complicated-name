@@ -128,6 +128,7 @@
       "add": "Conectar servidor",
       "saving": "Guardando…",
       "saveError": "No pudimos conectar el servidor. Revisa los datos e intenta de nuevo.",
+      "registrationRejected": "El servidor rechazó el registro automático. Carga ID y secreto de cliente en Datos de OAuth.",
       "connectionLimit": "Alcanzaste el máximo de 5 servidores para este alcance.",
       "added": "Servidor conectado.",
       "connected": "Autorización completada. El servidor quedó conectado.",

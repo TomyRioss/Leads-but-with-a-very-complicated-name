@@ -17,6 +17,19 @@ async function userOf(request: Request) {
   catch { return null; }
 }
 
+function registrationRejection(error: unknown) {
+  if (!(error instanceof Error) || error.name !== "RegistrationRejectedError") return null;
+  const { status, body } = error as Error & { status?: unknown; body?: unknown };
+  let code = "";
+  let description = "";
+  try {
+    const parsed = JSON.parse(String(body)) as Record<string, unknown>;
+    if (typeof parsed.error === "string") code = parsed.error.slice(0, 60);
+    if (typeof parsed.error_description === "string") description = parsed.error_description.slice(0, 200);
+  } catch { /* non-JSON body is not logged */ }
+  return { status: typeof status === "number" ? status : 0, error: code, error_description: description };
+}
+
 export async function GET(request: Request) {
   const user = await userOf(request);
   if (!user) return json({ error: "sign_in_required" }, 401);
@@ -106,8 +119,10 @@ export async function POST(request: Request) {
         return json({ authorizationUrl }, 201);
       } catch (error) {
         await deleteCustomMcpConnection(ownerId, created.row.id, scope as CustomMcpScope, businessId).catch(() => false);
-        console.error("Custom MCP OAuth start failed", error instanceof Error ? error.name : "unknown");
-        return json({ error: "oauth_unavailable" }, 502);
+        const name = error instanceof Error ? error.name : "unknown";
+        const rejection = registrationRejection(error);
+        console.error("Custom MCP OAuth start failed", name, rejection ?? "");
+        return json({ error: rejection ? "registration_rejected" : "oauth_unavailable" }, 502);
       }
     }
     const credentials = await getCustomMcpCredentials(user.id, created.row.id, active.businessId);

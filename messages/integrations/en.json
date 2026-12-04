@@ -128,6 +128,7 @@
       "add": "Connect server",
       "saving": "Saving…",
       "saveError": "We couldn't connect the server. Check the details and try again.",
+      "registrationRejected": "The server rejected automatic registration. Enter a client ID and secret under OAuth details.",
       "connectionLimit": "You reached the limit of 5 servers for this scope.",
       "added": "Server connected.",
       "connected": "Authorization complete. The server is connected.",
