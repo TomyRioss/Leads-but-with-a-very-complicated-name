@@ -22,6 +22,9 @@ test("sin plan: Conectores deshabilitado con pastilla Starter", async ({ page })
   await expect(item).toHaveAttribute("aria-disabled", "true");
   await expect(item).not.toHaveAttribute("href", /.+/);
   await expect(item.getByText("Starter")).toBeVisible();
+  await expect(item).not.toHaveCSS("cursor", "pointer");
+  await item.hover();
+  await expect(item).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.screenshot({ path: `${SHOT}/gate-conectores.png` });
 });
 

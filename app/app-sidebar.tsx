@@ -339,7 +339,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
                   </Link>
                 ) : null}
                 {gatedConnectors ? (
-                  <div role="menuitem" aria-disabled="true" className="side-nav-item cursor-not-allowed text-(color:--muted) hover:bg-transparent">
+                  <div role="menuitem" aria-disabled="true" className="side-nav-item cursor-default! text-(color:--muted) hover:bg-transparent!">
                     <Plug className="menu-icon opacity-50" size={18} strokeWidth={1.8} aria-hidden="true" />
                     <span className="flex-1 opacity-50">{s("navConnectors")}</span>
                     <StarterPill />
