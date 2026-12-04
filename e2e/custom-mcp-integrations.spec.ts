@@ -53,12 +53,12 @@ async function mockApi(page: Page, options: { hasActivePlan?: boolean; connectio
   return calls;
 }
 
-test("MCP PERSONALIZADO: plan activo permite conectar un servidor HTTPS pÃºblico", async ({ page }) => {
+test("MCP PERSONALIZADO: plan activo permite conectar un servidor HTTPS público", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await expect(card.getByRole("heading", { name: "MCP personalizados" })).toBeVisible();
-  await expect(card.getByText("TodavÃ­a no conectaste ningÃºn servidor MCP.")).toBeVisible();
+  await expect(card.getByText("Todavía no conectaste ningún servidor MCP.")).toBeVisible();
   await card.getByLabel("Nombre").fill("Agenda");
   await card.getByLabel("URL del servidor").fill("https://agenda.example.com/mcp");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
@@ -74,19 +74,19 @@ test("MCP PERSONALIZADO: sin plan bloquea agregar, permite desconectar y lleva a
   await expect(card.getByRole("link", { name: "Ver planes" })).toHaveAttribute("href", "/pricing");
   await expect(card.getByRole("button", { name: "Conectar servidor" })).toHaveCount(0);
   await card.getByRole("button", { name: "Desconectar CRM" }).click();
-  await card.getByRole("button", { name: "SÃ­, desconectar" }).click();
+  await card.getByRole("button", { name: "Sí, desconectar" }).click();
   expect(calls.deleted).toEqual(["conn-1"]);
-  await expect(card.getByText("TodavÃ­a no conectaste ningÃºn servidor MCP.")).toBeVisible();
+  await expect(card.getByText("Todavía no conectaste ningún servidor MCP.")).toBeVisible();
 });
 
-test("MCP PERSONALIZADO: OAuth inicia autorizaciÃ³n con registro automÃ¡tico por defecto", async ({ page }) => {
+test("MCP PERSONALIZADO: OAuth inicia autorización con registro automático por defecto", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true });
   await page.route("https://mcp.example.com/oauth/authorize**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "OAuth provider mock" }));
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await card.getByLabel("Nombre").fill("CRM OAuth");
   await card.getByLabel("URL del servidor").fill("https://mcp.example.com/mcp");
-  await card.getByLabel("AutenticaciÃ³n").selectOption("oauth");
+  await card.getByLabel("Autenticación").selectOption("oauth");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
   await expect(page).toHaveURL(/mcp\.example\.com\/oauth\/authorize/);
   expect(calls.post).toMatchObject({ name: "CRM OAuth", url: "https://mcp.example.com/mcp", authMode: "oauth", scope: "account" });
@@ -105,13 +105,13 @@ test("MCP PERSONALIZADO: rechaza URL HTTP en el cliente", async ({ page }) => {
   expect(calls.post).toBeUndefined();
 });
 
-test("MCP PERSONALIZADO: token queda oculto despuÃ©s de conectar", async ({ page }) => {
+test("MCP PERSONALIZADO: token queda oculto después de conectar", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await card.getByLabel("Nombre").fill("CRM seguro");
   await card.getByLabel("URL del servidor").fill("https://crm.example.com/mcp");
-  await card.getByLabel("AutenticaciÃ³n").selectOption("token");
+  await card.getByLabel("Autenticación").selectOption("token");
   await card.getByLabel("Token de acceso").fill("secret-value");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
   await expect(card.getByText("CRM seguro", { exact: true })).toBeVisible();
@@ -126,7 +126,7 @@ test("MCP PERSONALIZADO: OAuth puede recibir credenciales registradas por el pro
   const card = page.locator(".custom-mcp-card");
   await card.getByLabel("Nombre").fill("CRM OAuth manual");
   await card.getByLabel("URL del servidor").fill("https://mcp.example.com/mcp");
-  await card.getByLabel("AutenticaciÃ³n").selectOption("oauth");
+  await card.getByLabel("Autenticación").selectOption("oauth");
   await card.getByLabel("ID de cliente").fill("client-123");
   await card.getByLabel("Secreto de cliente").fill("secret-456");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
@@ -134,40 +134,40 @@ test("MCP PERSONALIZADO: OAuth puede recibir credenciales registradas por el pro
   expect(calls.post).toMatchObject({ authMode: "oauth", clientId: "client-123", clientSecret: "secret-456" });
 });
 
-test("MCP PERSONALIZADO: no sigue una autorizaciÃ³n OAuth por HTTP", async ({ page }) => {
+test("MCP PERSONALIZADO: no sigue una autorización OAuth por HTTP", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true, authorizationUrl: "http://mcp.example.com/oauth/authorize" });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await card.getByLabel("Nombre").fill("CRM OAuth");
   await card.getByLabel("URL del servidor").fill("https://mcp.example.com/mcp");
-  await card.getByLabel("AutenticaciÃ³n").selectOption("oauth");
+  await card.getByLabel("Autenticación").selectOption("oauth");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
   await expect(card.getByRole("alert")).toContainText("No pudimos conectar el servidor.");
   expect(calls.post).toMatchObject({ authMode: "oauth" });
   await expect(page).toHaveURL(/\/integraciones$/);
 });
 
-test("MCP PERSONALIZADO: explica el lÃ­mite de servidores por alcance", async ({ page }) => {
+test("MCP PERSONALIZADO: explica el límite de servidores por alcance", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true, postError: { error: "connection_limit", status: 409 } });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await card.getByLabel("Nombre").fill("Sexto servidor");
   await card.getByLabel("URL del servidor").fill("https://sixth.example.com/mcp");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
-  await expect(card.getByRole("alert")).toHaveText("Alcanzaste el mÃ¡ximo de 5 servidores para este alcance.");
+  await expect(card.getByRole("alert")).toHaveText("Alcanzaste el máximo de 5 servidores para este alcance.");
   expect(calls.post).toHaveProperty("name", "Sexto servidor");
 });
 
-test("MCP PERSONALIZADO: muestra el resultado al volver de OAuth y ofrece traducciÃ³n inglesa", async ({ page }) => {
+test("MCP PERSONALIZADO: muestra el resultado al volver de OAuth y ofrece traducción inglesa", async ({ page }) => {
   await mockApi(page, { hasActivePlan: true });
   await page.goto("/integraciones?customMcp=connected");
-  await expect(page.getByRole("status").filter({ hasText: "AutorizaciÃ³n completada. El servidor quedÃ³ conectado." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Autorización completada. El servidor quedó conectado." })).toBeVisible();
   await page.goto("/en/integraciones");
   await expect(page.locator(".custom-mcp-card").getByRole("heading", { name: "Custom MCP servers" })).toBeVisible();
   await expect(page.locator(".custom-mcp-card").getByText("You haven't connected an MCP server yet.")).toBeVisible();
 });
 
-test("MCP PERSONALIZADO: negocio comparte conexiÃ³n y bloquea administraciÃ³n a vendedores", async ({ page }) => {
+test("MCP PERSONALIZADO: negocio comparte conexión y bloquea administración a vendedores", async ({ page }) => {
   const calls = await mockApi(page, {
     hasActivePlan: true,
     businessCanManage: false,
@@ -176,18 +176,18 @@ test("MCP PERSONALIZADO: negocio comparte conexiÃ³n y bloquea administraciÃ³
   });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
-  await card.getByLabel("DÃ³nde usarlo").selectOption("business");
-  await expect(card.getByText("La administra el dueÃ±o de este negocio.", { exact: false })).toBeVisible();
+  await card.getByLabel("Dónde usarlo").selectOption("business");
+  await expect(card.getByText("La administra el dueño de este negocio.", { exact: false })).toBeVisible();
   await expect(card.getByRole("button", { name: "Desconectar CRM" })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Conectar servidor" })).toHaveCount(0);
   expect(calls.post).toBeUndefined();
 });
 
-test("MCP PERSONALIZADO: dueÃ±o agrega una conexiÃ³n al negocio activo", async ({ page }) => {
+test("MCP PERSONALIZADO: dueño agrega una conexión al negocio activo", async ({ page }) => {
   const calls = await mockApi(page, { hasActivePlan: true, businessCanManage: true, businessHasActivePlan: true });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
-  await card.getByLabel("DÃ³nde usarlo").selectOption("business");
+  await card.getByLabel("Dónde usarlo").selectOption("business");
   await card.getByLabel("Nombre").fill("CRM del negocio");
   await card.getByLabel("URL del servidor").fill("https://crm.example.com/mcp");
   await card.getByRole("button", { name: "Conectar servidor" }).click();
@@ -198,15 +198,15 @@ test("MCP PERSONALIZADO: al cambiar de negocio recarga y limpia credenciales pen
   await mockApi(page, { hasActivePlan: true });
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
-  await card.getByLabel("DÃ³nde usarlo").selectOption("business");
+  await card.getByLabel("Dónde usarlo").selectOption("business");
   await card.getByLabel("Nombre").fill("Privado");
   await card.getByLabel("URL del servidor").fill("https://private.example.com/mcp");
-  await card.getByLabel("AutenticaciÃ³n").selectOption("token");
+  await card.getByLabel("Autenticación").selectOption("token");
   await card.getByLabel("Token de acceso").fill("secret-value");
   await page.getByRole("button", { name: /Negocio activo: Demo/ }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "Second Demo" }).click();
   await expect(page.getByTestId("integrations-business")).toHaveText("Canales de Second Demo");
-  await expect(card.getByLabel("DÃ³nde usarlo")).toHaveValue("account");
+  await expect(card.getByLabel("Dónde usarlo")).toHaveValue("account");
   await expect(card.getByLabel("Nombre")).toHaveValue("");
   await expect(card.getByLabel("URL del servidor")).toHaveValue("");
   await expect(card.getByLabel("Token de acceso")).toHaveCount(0);
