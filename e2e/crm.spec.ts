@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // CRM (/crm). Todo /api/* con sesión se simula en el navegador: ningún request escribe en PocketBase (e2e corre contra producción).
 // Los tests de bloqueo sin sesión sí pegan al server real, pero solo leen el 401.
@@ -11,10 +11,14 @@ const seed = (): Contact[] => [
   { ...base, id: "lead00000000001", name: "Café Uno", phone: "+57 300 000 0001", stage: "not_contacted", lastActivityAt: null, lastChannel: "", lastStatus: "" },
   { ...base, id: "lead00000000002", name: "Café Dos", phone: "+57 300 000 0002", stage: "contacted", lastActivityAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), lastChannel: "whatsapp", lastStatus: "contacted", activityCount: 1 },
   { ...base, id: "lead00000000003", name: "Ferretería Tres", phone: "+57 300 000 0003", stage: "meeting", lastActivityAt: new Date(Date.now() - 86_400_000).toISOString(), lastChannel: "phone", lastStatus: "meeting", activityCount: 2 },
+  // Único contacto de la lista VIP: no aparece en General.
+  { ...base, id: "lead00000000004", name: "Boutique VIP", phone: "+57 300 000 0004", stage: "contacted", listId: "list0000000001a", lastActivityAt: null, lastChannel: "", lastStatus: "" },
 ];
 
 async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } = {}) {
   const contacts = seed();
+  // Demora de la respuesta por lista (id de lista o "general"), modificable durante el test.
+  const delays: Record<string, number> = {};
   const lists = [{ id: "list0000000001a", name: "VIP", mine: true }];
   const patches: { id: string; body: Record<string, unknown> }[] = [];
   const modes: string[] = [];
@@ -34,6 +38,8 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
       const stage = url.searchParams.get("stage");
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const list = url.searchParams.get("list");
+      const delay = delays[list ?? "general"] ?? 0;
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
       const items = contacts
         .filter((item) => (!stage || item.stage === stage) && (!q || `${item.name} ${item.phone}`.toLowerCase().includes(q)))
         .filter((item) => !list || (list === "general" ? !item.listId : item.listId === list))
@@ -66,7 +72,18 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
     }
     return route.fulfill({ status: 404, json: { error: "not_found" } });
   });
-  return { patches, modes };
+  return { patches, modes, delays };
+}
+
+const VIP = "list0000000001a";
+
+// Muestrea mientras `pending` siga visible: en ningún momento puede verse un contacto de `forbidden`.
+async function expectNoLeakWhile(page: Page, pending: Locator, forbidden: Locator) {
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline && !(await pending.isVisible())) {
+    expect(await forbidden.count()).toBe(0);
+    await page.waitForTimeout(40);
+  }
 }
 
 test.describe("CRM sin sesión", () => {
@@ -187,5 +204,72 @@ test.describe("CRM con sesión simulada", () => {
     await expect(page.getByRole("columnheader", { name: "Vendedor" })).toBeVisible();
     await expect(page.getByText("Vendedor Uno").first()).toBeVisible();
     expect(modes).toContain("unified");
+  });
+
+  test("lista: al cambiar de lista nunca se ven contactos de la anterior mientras llega la respuesta", async ({ page }) => {
+    const { delays } = await mockCrm(page);
+    await page.goto("/crm");
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    const vipRow = page.locator("tbody tr", { hasText: "Boutique VIP" });
+    const generalRow = page.locator("tbody tr", { hasText: "Café Uno" });
+    // General -> VIP lenta: no deben verse los de General.
+    delays[VIP] = 700;
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expectNoLeakWhile(page, vipRow, generalRow);
+    await expect(vipRow).toHaveCount(1);
+    await expect(generalRow).toHaveCount(0);
+    // VIP -> General lenta (sin caché de General vigente en la ficha): no deben verse los de VIP.
+    delays.general = 700;
+    delays[VIP] = 0;
+    await page.getByRole("tab", { name: "General" }).click();
+    await expectNoLeakWhile(page, generalRow, vipRow);
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    await expect(vipRow).toHaveCount(0);
+  });
+
+  test("lista: una respuesta tardía de la lista anterior no pisa la actual", async ({ page }) => {
+    const { delays } = await mockCrm(page);
+    await page.goto("/crm");
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    delays.general = 900;
+    delays[VIP] = 100;
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.getByRole("tab", { name: "General" }).click();
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expect(page.locator("tbody tr", { hasText: "Boutique VIP" })).toHaveCount(1);
+    await page.waitForTimeout(1300);
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await expect(page.locator("tbody tr", { hasText: "Café Uno" })).toHaveCount(0);
+  });
+
+  test("kanban: al cambiar de lista nunca se ven tarjetas de la anterior y las respuestas tardías no pisan", async ({ page }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    const { delays } = await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Kanban" }).click();
+    const vipCard = page.locator('[data-contact-id="lead00000000004"]');
+    const generalCard = page.locator('[data-contact-id="lead00000000001"]');
+    await expect(generalCard).toHaveCount(1);
+    delays[VIP] = 700;
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expectNoLeakWhile(page, vipCard, generalCard);
+    await expect(vipCard).toHaveCount(1);
+    await expect(generalCard).toHaveCount(0);
+    delays.general = 700;
+    delays[VIP] = 0;
+    await page.getByRole("tab", { name: "General" }).click();
+    await expectNoLeakWhile(page, generalCard, vipCard);
+    await expect(generalCard).toHaveCount(1);
+    await expect(vipCard).toHaveCount(0);
+    // General (lenta) y de inmediato VIP (rápida): la respuesta tardía de General no pisa a VIP.
+    delays.general = 900;
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await page.getByRole("tab", { name: "General" }).click();
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expect(vipCard).toHaveCount(1);
+    await page.waitForTimeout(1300);
+    await expect(vipCard).toHaveCount(1);
+    await expect(generalCard).toHaveCount(0);
   });
 });

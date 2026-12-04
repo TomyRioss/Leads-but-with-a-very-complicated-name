@@ -9,9 +9,13 @@ import { Avatar, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS, formatRelative } from "./cr
 export type CrmQueryState = { mode: string; list: string; q: string };
 type Column = { items: CrmContact[]; total: number; page: number; totalPages: number; loading: boolean; failed: boolean };
 type Columns = Record<CrmStage, Column>;
+/** Columnas con la clave (modo|lista|búsqueda) con la que se pidieron; el alcance (modo|lista) permite conservarlas mientras se teclea. */
+type Board = { key: string; scope: string; columns: Columns };
+const CACHE_MAX = 20;
 
 const blank = (): Column => ({ items: [], total: 0, page: 0, totalPages: 1, loading: true, failed: false });
 const initial = (): Columns => Object.fromEntries(CRM_STAGES.map((stage) => [stage, blank()])) as Columns;
+const EMPTY_COLUMNS = initial();
 
 export const crmUrl = (query: CrmQueryState, extra: Record<string, string>) => {
   const params = new URLSearchParams({ mode: query.mode, ...(query.list ? { list: query.list } : {}), ...(query.q ? { q: query.q } : {}), ...extra });
@@ -19,6 +23,8 @@ export const crmUrl = (query: CrmQueryState, extra: Record<string, string>) => {
 };
 
 type Props = {
+  /** Identifica la consulta (modo|lista|búsqueda): solo se muestran columnas pedidas con esta misma clave. */
+  queryKey: string;
   query: CrmQueryState;
   reloadKey: number;
   activeId: string;
@@ -31,11 +37,15 @@ type Props = {
 };
 
 /** Una columna por etapa; arrastrar una tarjeta a otra columna cambia su etapa (PATCH /api/crm/[id]). */
-export function CrmKanban({ query, reloadKey, activeId, showSeller, onOpen, onError, onLoaded, onMoved }: Props) {
+export function CrmKanban({ queryKey, query, reloadKey, activeId, showSeller, onOpen, onError, onLoaded, onMoved }: Props) {
   const t = useTranslations("Crm");
   const stagesT = useTranslations("Crm.stages");
   const locale = useLocale();
-  const [columns, setColumns] = useState<Columns>(initial);
+  const scope = `${query.mode}|${query.list}`;
+  const [board, setBoard] = useState<Board>(() => ({ key: queryKey, scope, columns: initial() }));
+  const [cache] = useState(() => new Map<string, Columns>());
+  // Nunca columnas de otra lista: la misma clave, su caché, o (solo al teclear dentro de la misma lista) las anteriores; si no, vacías y cargando.
+  const columns = board.key === queryKey ? board.columns : cache.get(queryKey) ?? (board.scope === scope ? board.columns : EMPTY_COLUMNS);
   const [dragging, setDragging] = useState<{ id: string; from: CrmStage } | null>(null);
   const [over, setOver] = useState<CrmStage | null>(null);
   const requestId = useRef(0);
@@ -43,14 +53,26 @@ export function CrmKanban({ query, reloadKey, activeId, showSeller, onOpen, onEr
   const loadColumn = useCallback(async (stage: CrmStage, page: number, append: boolean, token: number) => {
     const result = await requestJson<CrmPage>(crmUrl(query, { stage, page: String(page) }));
     if (token !== requestId.current) return null;
-    setColumns((current) => {
-      const column = current[stage];
-      if (!result.ok) return { ...current, [stage]: { ...column, loading: false, failed: true } };
+    setBoard((prev) => {
+      // Si el tablero aún es de otra consulta, se parte de la caché de esta o de columnas vacías (las de otra lista no se reutilizan).
+      const base = prev.key === queryKey ? prev.columns : cache.get(queryKey) ?? (prev.scope === scope ? prev.columns : initial());
+      const column = base[stage];
+      if (!result.ok) return { key: queryKey, scope, columns: { ...base, [stage]: { ...column, loading: false, failed: true } } };
       const items = append ? [...column.items, ...result.data.items.filter((item) => !column.items.some((known) => known.id === item.id))] : result.data.items;
-      return { ...current, [stage]: { items, total: result.data.totalItems, page: result.data.page, totalPages: result.data.totalPages, loading: false, failed: false } };
+      return { key: queryKey, scope, columns: { ...base, [stage]: { items, total: result.data.totalItems, page: result.data.page, totalPages: result.data.totalPages, loading: false, failed: false } } };
     });
     return result.ok ? result.data.totalItems : null;
-  }, [query]);
+  }, [query, queryKey, scope, cache]);
+
+  // Tablero completo cargado: queda en caché para que volver a esa lista muestre sus datos al instante (se revalida igual).
+  useEffect(() => {
+    if (CRM_STAGES.some((stage) => board.columns[stage].loading)) return;
+    cache.delete(board.key);
+    cache.set(board.key, board.columns);
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value as string);
+  }, [board, cache]);
+
+  const patchColumns = (change: (current: Columns) => Columns) => setBoard((prev) => ({ key: queryKey, scope, columns: change(prev.key === queryKey ? prev.columns : columns) }));
 
   useEffect(() => {
     const token = ++requestId.current;
@@ -69,7 +91,7 @@ export function CrmKanban({ query, reloadKey, activeId, showSeller, onOpen, onEr
     const card = columns[drag.from].items.find((item) => item.id === drag.id);
     if (!card) return;
     // Optimista: la tarjeta cambia de columna al soltar; si el servidor no lo acepta se vuelve a pedir todo.
-    setColumns((current) => ({
+    patchColumns((current) => ({
       ...current,
       [drag.from]: { ...current[drag.from], items: current[drag.from].items.filter((item) => item.id !== drag.id), total: Math.max(0, current[drag.from].total - 1) },
       [to]: { ...current[to], items: [{ ...card, stage: to }, ...current[to].items], total: current[to].total + 1 },
@@ -136,7 +158,7 @@ export function CrmKanban({ query, reloadKey, activeId, showSeller, onOpen, onEr
                 ) : null}
                 {column.page < column.totalPages ? (
                   <li>
-                    <button type="button" disabled={column.loading} className={`${GHOST_BUTTON} w-full`} onClick={() => { const token = requestId.current; setColumns((current) => ({ ...current, [stage]: { ...current[stage], loading: true } })); void loadColumn(stage, column.page + 1, true, token); }}>{t("loadMore")}</button>
+                    <button type="button" disabled={column.loading} className={`${GHOST_BUTTON} w-full`} onClick={() => { const token = requestId.current; patchColumns((current) => ({ ...current, [stage]: { ...current[stage], loading: true } })); void loadColumn(stage, column.page + 1, true, token); }}>{t("loadMore")}</button>
                   </li>
                 ) : null}
               </ul>

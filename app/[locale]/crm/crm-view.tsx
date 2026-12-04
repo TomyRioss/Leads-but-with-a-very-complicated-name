@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { Columns3, Contact, LayoutList, ListFilter, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { CRM_GENERAL_LIST, CRM_LISTS_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmPage, type CrmStage } from "@/lib/crm";
@@ -17,6 +17,8 @@ type View = "list" | "kanban";
 type Meta = { businessId: string; mode: CrmMode; canUnify: boolean; lists: CrmList[] };
 const VIEW_KEY = "leadta.crmView";
 const SEARCH_DELAY_MS = 300;
+const LIST_CACHE_MAX = 30;
+type ListResult = { key: string; scope: string; data: CrmPage | null; error: boolean };
 
 const SEGMENT = (on: boolean) => `inline-flex min-h-10 items-center gap-2 px-3.5 text-sm font-semibold ${on ? "bg-(--lime) text-(color:--ink)" : "bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`;
 const LIST_TAB = (on: boolean) => `min-h-10 shrink-0 rounded-lg border px-3.5 text-sm font-semibold ${on ? "border-(color:--lime-dark) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`;
@@ -50,9 +52,10 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [data, setData] = useState<CrmPage | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [kanbanTotal, setKanbanTotal] = useState<number | null>(null);
+  // Cada respuesta lleva la clave de su consulta: solo se muestra si coincide con la actual (o es de la misma lista mientras se teclea / pagina).
+  const [result, setResult] = useState<ListResult | null>(null);
+  const [metaFailed, setMetaFailed] = useState(false);
+  const [kanbanTotal, setKanbanTotal] = useState<{ key: string; total: number } | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -62,7 +65,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const [renaming, setRenaming] = useState(false);
   const [listName, setListName] = useState("");
   const [listError, setListError] = useState("");
-  const requestRef = useRef(0);
+  const [cache] = useState(() => new Map<string, CrmPage>());
 
   useEffect(() => {
     const timer = setTimeout(() => { setQ(searchInput.trim()); setPage(1); }, SEARCH_DELAY_MS);
@@ -78,23 +81,39 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
         setMeta(result.data);
         if (mode === "unified" && !result.data.canUnify) setMode("mine");
       } else if (result.status === 403) setMode("mine");
-      else setStatus("error");
+      else setMetaFailed(true);
     });
     return () => { current = false; };
   }, [mode, activeBusinessId, metaKey]);
 
-  // Página de la vista Lista.
+  // Clave de la consulta (modo|lista|etapa|búsqueda|página) y alcance (modo|lista|etapa): misma lista = se conserva la anterior al teclear o paginar.
+  const scopeKey = `${mode}|${list}|${stage}`;
+  const listKey = `${scopeKey}|${q}|${page}`;
+  const kanbanKey = `${mode}|${list}|${q}`;
+  const cached = cache.get(listKey);
+  const current = result?.key === listKey ? result : cached ? { key: listKey, scope: scopeKey, data: cached, error: false } : null;
+  const shown = current ?? (result?.scope === scopeKey && !result.error ? result : null);
+  const data = shown?.data ?? null;
+  const loading = view === "list" && !current;
+
+  // Página de la vista Lista: al cambiar la consulta se cancela la anterior; una respuesta tardía nunca pisa a la actual.
   useEffect(() => {
     if (view !== "list") return;
-    const token = ++requestRef.current;
-    void requestJson<CrmPage & { businessId: string }>(crmUrl({ mode, list, q }, { page: String(page), ...(stage ? { stage } : {}) })).then((result) => {
-      if (token !== requestRef.current) return;
-      if (result.ok) { setData(result.data); setStatus("ready"); } else setStatus("error");
+    const controller = new AbortController();
+    void requestJson<CrmPage & { businessId: string }>(crmUrl({ mode, list, q }, { page: String(page), ...(stage ? { stage } : {}) }), { signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
+      if (response.ok) {
+        cache.delete(listKey);
+        cache.set(listKey, response.data);
+        if (cache.size > LIST_CACHE_MAX) cache.delete(cache.keys().next().value as string);
+        setResult({ key: listKey, scope: scopeKey, data: response.data, error: false });
+      } else setResult({ key: listKey, scope: scopeKey, data: null, error: true });
     });
-  }, [view, mode, list, q, stage, page, reloadKey, activeBusinessId]);
+    return () => controller.abort();
+  }, [view, mode, list, q, stage, page, reloadKey, activeBusinessId, listKey, scopeKey, cache]);
 
   const onKanbanError = useCallback(() => setNotice(t("errSave")), [t]);
-  const onKanbanLoaded = useCallback((total: number) => { setKanbanTotal(total); setStatus("ready"); }, []);
+  const onKanbanLoaded = useCallback((total: number) => setKanbanTotal({ key: kanbanKey, total }), [kanbanKey]);
   const reload = useCallback(() => setReloadKey((value) => value + 1), []);
 
   const kanbanQuery = useMemo(() => ({ mode, list, q }), [mode, list, q]);
@@ -103,7 +122,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const noBusiness = meta !== null && !meta.businessId;
   const activeList = lists.find((item) => item.id === list);
   const businessName = withMemberBusinesses(businessList?.businesses ?? [], access.memberships).find((item) => item.id === activeBusinessId)?.name ?? "";
-  const total = view === "list" ? data?.totalItems : kanbanTotal;
+  const total = view === "list" ? data?.totalItems : kanbanTotal?.key === kanbanKey ? kanbanTotal.total : undefined;
   const items = data?.items ?? [];
 
   function openContact(contact: CrmContact) { setActiveId(contact.id); }
@@ -204,7 +223,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
       ) : null}
 
       {notice ? <div className="mt-4"><ErrorBanner message={notice} onRetry={() => { setNotice(""); reload(); }} /></div> : null}
-      {status === "error" && !notice && !noBusiness ? <div className="mt-4"><ErrorBanner message={t("errLoad")} onRetry={() => { setStatus("loading"); reload(); setMetaKey((value) => value + 1); }} /></div> : null}
+      {(metaFailed || (view === "list" && current?.error)) && !notice && !noBusiness ? <div className="mt-4"><ErrorBanner message={t("errLoad")} onRetry={() => { setMetaFailed(false); setResult(null); reload(); setMetaKey((value) => value + 1); }} /></div> : null}
 
       {showToolbar ? (
         <div className="mt-4 flex items-start gap-4">
@@ -216,8 +235,8 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
               </p>
             ) : null}
             {view === "kanban" ? (
-              <CrmKanban query={kanbanQuery} reloadKey={reloadKey} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onLoaded={onKanbanLoaded} onMoved={reload} />
-            ) : status === "loading" && !data ? (
+              <CrmKanban queryKey={kanbanKey} query={kanbanQuery} reloadKey={reloadKey} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onLoaded={onKanbanLoaded} onMoved={reload} />
+            ) : loading && !data ? (
               <LoadingState label={t("loading")} />
             ) : data && items.length === 0 ? (
               <ListEmpty filtered={Boolean(q || stage)} customList={list !== CRM_GENERAL_LIST} />
