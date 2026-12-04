@@ -147,6 +147,17 @@ function socialProfilesText(value: unknown): string {
     .join("\n");
 }
 
+/** Profile photo at 720p: googleusercontent sizes come from the URL suffix (=w204-h92-k-no). */
+export function profileImage720(url: string) {
+  if (!/^https:\/\/[\w.-]*googleusercontent\.com\//i.test(url)) return url;
+  return url.replace(/=[\w-]*$/, "") + "=w1280-h720-k-no";
+}
+
+function openingHoursText(value: unknown) {
+  if (!Array.isArray(value)) return "";
+  return value.map((item) => item && typeof item === "object" ? `${asText((item as Record<string, unknown>).day)}: ${asText((item as Record<string, unknown>).hours)}` : asText(item)).filter((line) => line.replace(/[: ]/g, "")).join("\n").slice(0, 600);
+}
+
 export function mapPlace(place: ActorPlace) {
   const placeId = asText(place.placeId);
   const mapsUrl = asText(place.mapsUrl) || asText(place.url) ||
@@ -174,6 +185,10 @@ export function mapPlace(place: ActorPlace) {
       rating_breakdown: place.ratingBreakdown && typeof place.ratingBreakdown === "object" ? place.ratingBreakdown : {},
       owner_description: asText(place.ownerDescription),
       details_status: asText(place.detailsStatus),
+      image_url: profileImage720(asText(place.imageUrl)),
+      description: asText(place.description).slice(0, 1000),
+      opening_hours: openingHoursText(place.openingHours),
+      photos_count: typeof place.photosCount === "number" ? place.photosCount : null,
     },
     pain_points: "",
     enrichment: "",

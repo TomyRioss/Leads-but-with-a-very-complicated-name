@@ -621,9 +621,11 @@ export async function findDuplicateContact(owner: Owner, input: RecordContactInp
 }
 
 export type LeadPainEvidence = { tag: string; detail: string; sources: { label: string; quote: string; url: string }[] };
+export type LeadProfile = { phone: string; website: string; address: string; socialProfiles: string; mapsUrl: string; imageUrl: string; description: string; openingHours: string };
 export type LeadPainBrief = {
   lead: LeadMatch;
   email: string;
+  profile: LeadProfile;
   tags: string[];
   report: string;
   proposals: { variant: string; service: string; message: string }[];
@@ -636,14 +638,17 @@ export type LeadPainBrief = {
 export async function getLeadPainBrief(owner: Owner, leadId: string): Promise<LeadPainBrief | null> {
   const lead = await getUserLead(owner, leadId);
   if (!lead) return null;
-  const row = await pocketBaseFetch<{ email?: string; pain_points?: string; pain_points_detail?: AnalysisDetail | null }>(
-    `${recordPath("leads", lead.id)}?fields=email,pain_points,pain_points_detail`,
+  const row = await pocketBaseFetch<{ email?: string; pain_points?: string; pain_points_detail?: AnalysisDetail | null; phone?: string; website?: string; address?: string; social_profiles?: string; maps_url?: string; source_context?: Record<string, unknown> | null }>(
+    `${recordPath("leads", lead.id)}?fields=email,pain_points,pain_points_detail,phone,website,address,social_profiles,maps_url,source_context`,
   );
+  const context = row.source_context ?? {};
+  const ctx = (key: string) => typeof context[key] === "string" ? context[key] as string : "";
   const detail = row.pain_points_detail;
   const tags = Array.isArray(detail?.tags) ? detail.tags.filter((tag): tag is string => typeof tag === "string").slice(0, 4) : [];
   return {
     lead,
     email: row.email ?? "",
+    profile: { phone: row.phone ?? "", website: row.website ?? "", address: row.address ?? "", socialProfiles: row.social_profiles ?? "", mapsUrl: row.maps_url ?? "", imageUrl: ctx("image_url"), description: ctx("description") || ctx("owner_description"), openingHours: ctx("opening_hours") },
     tags,
     report: (detail?.report || row.pain_points || "").slice(0, 1200),
     proposals: Array.isArray(detail?.proposals) ? detail.proposals.slice(0, 2).map((p) => ({ variant: p.variant, service: p.service, message: p.message.slice(0, 1200) })) : [],

@@ -970,7 +970,8 @@ export async function applyPendingChange(userId: string, payload: PendingPayload
 
 /** The card was already applied or the record changed since it was proposed. */
 export class CustomMcpSchemaError extends Error {
-  constructor(readonly servers: string[]) { super("custom_mcp_schema"); }
+  readonly servers: string[];
+  constructor(servers: string[]) { super("custom_mcp_schema"); this.servers = servers; }
 }
 
 export class StaleChangeError extends Error {
