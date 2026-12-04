@@ -138,6 +138,7 @@
     "customMessage": "Hola, quiero armar un plan Custom de Leadta.",
     "subscribe": "Suscribirme",
     "currentPlanLabel": "Tu plan actual",
+    "currentPlanBadge": "Plan actual",
     "paymentsNote": "Pagas con tarjeta o transferencia. Se renueva cada mes y la cancelas cuando quieras.",
     "subscribing": "Abriendo el pago…",
     "errorAlreadySubscribed": "Ya tienes un plan activo. Cancélalo desde tu cuenta antes de cambiar de plan.",

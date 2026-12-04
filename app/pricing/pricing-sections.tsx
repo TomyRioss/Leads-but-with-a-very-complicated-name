@@ -9,6 +9,7 @@ import { isArgentinaMarket } from "@/lib/market";
 import { isDevEnvironment } from "@/lib/env-features";
 import { CUSTOM_PLAN_WHATSAPP, LEADTA_WHATSAPP, publicPlans, subscriptionPlans } from "@/lib/plans";
 import { CREDITS_PER_LEAD } from "@/lib/server/credits";
+import { PlanBadge } from "./plan-badge";
 import { SubscribeButton } from "./subscribe-button";
 
 /** Título con el punto final en lime, como el logo "Leadta.". */
@@ -94,9 +95,9 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
                 <div className="price-plan-top">
                   {/* h2 con la métrica del h3 original (.price-plan h3): .lp-page h2 no debe cambiar el tamaño. */}
                   <h2 className="text-[20px]! font-[680]! leading-[1.3]! tracking-[-.03em]!">{plan.name}</h2>
-                  {plan.featured ? <span className="price-plan-badge">{t("featuredBadge")}</span> : null}
+                  {app ? <PlanBadge planId={plan.id} featured={Boolean(plan.featured)} /> : plan.featured ? <span className="price-plan-badge">{t("featuredBadge")}</span> : null}
                 </div>
-                <p className="price-plan-amount">
+                <p className={app ? "price-plan-amount [&>strong]:text-[clamp(24px,2.3vw,32px)]! [&>strong]:whitespace-nowrap" : "price-plan-amount"}>
                   <strong>{plan.price}</strong>
                   <span>{t("perMonth")}</span>
                   <span className="basis-full">{plan.usdPrice}</span>
