@@ -1,7 +1,6 @@
 {
   "leadSuite": {
     "title": "Lead Suite",
-    "subtitle": "Registra a quién le escribiste, mira quién respondió y mejora cada semana.",
     "range": "Rango",
     "rangeDays": "{days} días",
     "refresh": "Actualizar",

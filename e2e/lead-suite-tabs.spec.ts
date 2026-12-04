@@ -10,6 +10,8 @@ test("LEAD SUITE DASHBOARD: pestañas Resumen primero y Contactados", async ({ p
   await page.route("**/api/lead-suite/dashboard**", (route) => route.fulfill({ status: 503, json: { error: "x" } }));
 
   await page.goto("/lead-suite");
+  await expect(page.getByRole("heading", { level: 1, name: "Lead Suite" })).toHaveClass(/sr-only/);
+  await expect(page.getByText("Registra a quién le escribiste")).toHaveCount(0);
   const tabs = page.getByRole("tablist").getByRole("tab");
   await expect(tabs).toHaveText(["Resumen", "Contactados", "Mis leads", "Reporte semanal"]);
   // Sin ?tab sigue abriendo Contactados (antes "Resumen").
@@ -19,4 +21,5 @@ test("LEAD SUITE DASHBOARD: pestañas Resumen primero y Contactados", async ({ p
   await expect(page).toHaveURL(/[?&]tab=metrics/);
   await expect(page.getByRole("tab", { name: "Resumen" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Métricas" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/lead-suite-sin-titulo.png" });
 });

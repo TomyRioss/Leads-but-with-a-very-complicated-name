@@ -210,11 +210,8 @@ export function LeadSuiteDashboard() {
     <div className="ls-shell">
       <main className="ls-main">
         <header className="ls-header">
-          <div>
-            <h1>{t("title")}<span className="ls-dot" aria-hidden>.</span></h1>
-            <p className="ls-muted">{t("subtitle")}</p>
-          </div>
-          <div className="ls-controls">
+          <h1 className="sr-only">{t("title")}</h1>
+          <div className="ls-controls ml-auto">
             {showRange && (
               <div role="radiogroup" aria-label={t("range")} className="filter-segments">
                 {rangeOptions.map((option) => (
