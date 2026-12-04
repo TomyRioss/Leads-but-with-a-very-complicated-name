@@ -69,6 +69,7 @@
     "howVideo": {
       "title": "How it works",
       "description": "In less than 5 minutes you can contact your first potential customers and start selling your product.",
+      "gmailWarning": "Automatic sending via Gmail is temporarily disabled.",
       "videoLabel": "Leadta video showing how the app works"
     },
     "edge": {
