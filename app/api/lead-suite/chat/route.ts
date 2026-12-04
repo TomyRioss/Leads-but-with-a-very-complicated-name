@@ -4,7 +4,7 @@ import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { isClientId, isConversationInactive } from "@/lib/server/leadtita-conversations";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator, resolveLocale } from "@/lib/server/locale";
-import { DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
+import { CustomMcpSchemaError, DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
 import { ChatTurnResultError, claimChatTurn, finishChatTurn, type ChatTurnOutcome } from "@/lib/server/leadtita-chat-turns";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
@@ -113,12 +113,12 @@ export async function POST(request: Request) {
             console.error("Lead Suite chat failed", error);
           }
           const detail = error instanceof Error ? error.message : String(error);
-          const code = error instanceof ChatTurnResultError
+          const code = error instanceof CustomMcpSchemaError ? "mcp_schema" : error instanceof ChatTurnResultError
             ? error.issue === "result_too_large" || error.issue === "reply_too_long" || error.issue === "too_many_actions" ? "result_too_large" : "result_invalid"
             : CONTEXT_ERROR.test(detail) || detail === "context_full" ? CONTEXT_FULL : request.signal.aborted ? "aborted" : "chat_failed";
           const outcome: ChatTurnOutcome = { status: "failed", errorCode: code };
           await finishChatTurn(session.user.id, body.conversationId as string, body.turnId as string, outcome).catch(() => undefined);
-          send("failure", { code });
+          send("failure", { code, ...(error instanceof CustomMcpSchemaError ? { servers: error.servers.join(", ") } : {}) });
         } finally {
           try { controller.close(); } catch { /* stream already cancelled */ }
         }

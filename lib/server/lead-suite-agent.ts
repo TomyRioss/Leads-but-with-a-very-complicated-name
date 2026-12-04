@@ -763,7 +763,13 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
       // reported "conversation too long" (e.g. "a proposal for each lead" needs several tools per lead).
       const last = iteration === MAX_TOOL_ITERATIONS || toolCallsUsed >= MAX_TOOL_CALLS_PER_TURN;
       if (last) messages.push({ role: "system", content: "Tool budget for this turn is used up. Reply now in the user's language: say briefly what you already did and what is still pending, and offer to continue with the rest in the next message. Do not call tools." });
-      const { content, toolCalls } = await callModel(opts.apiKey, messages, mcp.tools, opts.signal, opts.userId, last);
+      const { content, toolCalls } = await callModel(opts.apiKey, messages, mcp.tools, opts.signal, opts.userId, last).catch((error: unknown) => {
+        // A third-party MCP with a schema the AI provider rejects: name the MCP instead of a generic Leadtita failure.
+        if (customMcp.tools.length && error instanceof Error && /^OpenRouter responded 400/.test(error.message) && /schema|tool|function|parameter/i.test(error.message)) {
+          throw new CustomMcpSchemaError([...new Set([...customMcp.byFunctionName.values()].map(({ connection }) => connection.name))]);
+        }
+        throw error;
+      });
       if (!toolCalls.length || last) return { reply: sanitizeReply(content, ctx.hiddenIds), actions: ctx.actions };
       if (!ctx.activeMessageModel && !ctx.messageModelChoiceMade && toolCalls.some((call) => ["suggest_messages", "suggest_batch_messages"].includes(call.function?.name ?? ""))) {
         ctx.actions.push({ type: "message_model_choice", models: ctx.messageModels.map(({ id, name }) => ({ id, name })) });
@@ -962,6 +968,10 @@ export async function applyPendingChange(userId: string, payload: PendingPayload
 }
 
 /** The card was already applied or the record changed since it was proposed. */
+export class CustomMcpSchemaError extends Error {
+  constructor(readonly servers: string[]) { super("custom_mcp_schema"); }
+}
+
 export class StaleChangeError extends Error {
   constructor() {
     super("This change was already applied or the contact changed.");

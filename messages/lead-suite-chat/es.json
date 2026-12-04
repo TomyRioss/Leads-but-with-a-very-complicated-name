@@ -628,6 +628,7 @@
     "salesMissing": "Hay canales sin conectar",
     "salesNeedsConnect": "{channel} todavía no está conectado. Conéctalo para que Leadtita pueda enviar por ahí.",
     "sendErrors": {
+      "mcp_schema": "Un MCP externo ({servers}) envió herramientas inválidas. Desconectalo en Integraciones o avisale a su proveedor.",
       "error": "No se pudo enviar el mensaje.",
       "session": "Tu sesión venció. Recarga la página e ingresa de nuevo.",
       "rate": "Muchos pedidos seguidos. Espera un momento y reintenta.",

@@ -628,6 +628,7 @@
     "salesMissing": "Some channels aren't connected",
     "salesNeedsConnect": "{channel} isn't connected yet. Connect it so Leadtita can send through it.",
     "sendErrors": {
+      "mcp_schema": "An external MCP ({servers}) sent invalid tools. Disconnect it in Integrations or contact its provider.",
       "error": "The message couldn't be sent.",
       "session": "Your session expired. Reload the page and sign in again.",
       "rate": "Too many requests in a row. Wait a moment and retry.",

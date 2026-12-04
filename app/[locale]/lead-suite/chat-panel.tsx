@@ -346,8 +346,8 @@ type AttachmentContext = { name: string; kind: AttachmentKind; size: number; tex
 type AttachmentChip = { id: number; name: string; size: number; status: "uploading" | "ready" | "error"; error?: string; context?: AttachmentContext };
 type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number; hidden?: boolean };
 type DraftReplacement = { messageId: number; actionIndex: number; draftIndex: number; leadId: string; channel: "whatsapp" | "email" };
-type SendFailure = "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
-type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure };
+type SendFailure = "mcp_schema" | "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
+type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure; servers?: string };
 const CONFIRM_ERRORS = ["memberCap", "session", "rate", "service", "creditBusy", "gmailQuota", "whatsappUnavailable", "invalid", "invalidSendAt", "scheduleLimit", "whatsappMonthlyLimit"] as const;
 /** Send cards that can go to "Programados" instead of out now. */
 const SCHEDULABLE_KINDS: PendingKind[] = ["send_email", "send_email_batch", "send_whatsapp_batch"];
@@ -1687,6 +1687,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     setAiLimit(null);
     progressRef.current = [];
     setProgress([]);
+    let failedServers = "";
     try {
       const response = await fetch("/api/lead-suite/chat", {
         method: "POST",
@@ -1749,6 +1750,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           completed = data as { reply?: string; actions?: ChatAction[] };
         } else if (event === "failure" && data && typeof data === "object" && "code" in data && typeof data.code === "string") {
           streamFailure = data.code === "member_cap_exceeded" ? "member_cap" : data.code;
+          if ("servers" in data && typeof data.servers === "string") failedServers = data.servers;
         }
       };
       while (true) {
@@ -1828,8 +1830,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       if (code === "context_full") setContextFull(true);
       progressRef.current = progressRef.current.map((item) => item.status === "running" ? { ...item, status: "failed" } : item);
       setProgress(progressRef.current);
-      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "member_cap" || code === "rate" || code === "service" || code === "result_too_large" || code === "result_invalid" || code === "invalid_request" ? code : "error";
-      setFailed({ history, turnId, reason });
+      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "member_cap" || code === "rate" || code === "service" || code === "result_too_large" || code === "result_invalid" || code === "invalid_request" || code === "mcp_schema" ? code : "error";
+      setFailed({ history, turnId, reason, servers: failedServers });
       focusComposer();
     } finally {
       if (requestController.current === controller) {
@@ -3196,7 +3198,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       ) : failed ? (
         <div className="ls-chat__error" role="alert">
           <CircleAlert aria-hidden="true" size={16} />
-          <span>{aiLimit === "ai_rate_limit" ? t("aiLimit.rate") : t(`sendErrors.${failed.reason}`)}</span>
+          <span>{aiLimit === "ai_rate_limit" ? t("aiLimit.rate") : t(`sendErrors.${failed.reason}`, { servers: failed.servers ?? "" })}</span>
           {failed.reason === "invalid_request" ? (
             <button type="button" className="ls-chat__error-primary" onClick={startNewChat}>
               <SquarePen aria-hidden="true" size={14} />{t("newChat")}

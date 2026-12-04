@@ -99,3 +99,26 @@ test("respuesta MCP marcada como error se muestra como error y no se reintenta",
   await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toHaveCount(0);
   await expect(card.locator("pre").last()).toHaveText("Remote validation failed");
 });
+
+test("MCP externo con esquema inválido muestra el error con el nombre del MCP", async ({ page }) => {
+  await page.addInitScript((userId) => {
+    localStorage.setItem("leadta:leadtita-history-owner", userId);
+    localStorage.setItem("leadta:channel-setup-hidden", "1");
+  }, user.id);
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const method = route.request().method();
+    if (pathname === "/api/lead-suite/chat" && method === "POST") {
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: `event: failure\ndata: ${JSON.stringify({ code: "mcp_schema", servers: "Loruppa" })}\n\n` });
+    }
+    if (pathname.startsWith("/api/leadtita/conversations")) return route.fulfill({ json: method === "GET" ? { conversations: [] } : { ok: true } });
+    if (pathname === "/api/auth/me") return route.fulfill({ json: { user } });
+    if (pathname === "/api/businesses") return route.fulfill({ json: { businesses: [{ id: "b12345678901234", name: "Mi negocio", domain: "example.com" }], activeId: "b12345678901234" } });
+    if (["/api/lead-suite/leads", "/api/lead-suite/chat/message-models", "/api/scheduled"].includes(pathname)) return route.fulfill({ json: { items: [] } });
+    return route.fulfill({ status: method === "GET" ? 404 : 403, json: {} });
+  });
+  await page.goto("/leadtita");
+  await page.getByRole("textbox", { name: "Mensaje" }).fill("Creá el catálogo en Loruppa");
+  await page.getByRole("textbox", { name: "Mensaje" }).press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Un MCP externo (Loruppa) envió herramientas inválidas" })).toBeVisible();
+});
