@@ -71,7 +71,7 @@ test("MCP PERSONALIZADO: sin plan bloquea agregar, permite desconectar y lleva a
   await page.goto("/integraciones");
   const card = page.locator(".custom-mcp-card");
   await expect(card.getByText("Necesitas un plan activo para conectar servidores MCP.")).toBeVisible();
-  await expect(card.getByRole("link", { name: "Ver planes" })).toHaveAttribute("href", "/pricing");
+  await expect(card.getByRole("link", { name: "Ver planes" })).toHaveAttribute("href", "/planes");
   await expect(card.getByRole("button", { name: "Conectar servidor" })).toHaveCount(0);
   await card.getByRole("button", { name: "Desconectar CRM" }).click();
   await card.getByRole("button", { name: "Sí, desconectar" }).click();
@@ -127,6 +127,8 @@ test("MCP PERSONALIZADO: OAuth puede recibir credenciales registradas por el pro
   await card.getByLabel("Nombre").fill("CRM OAuth manual");
   await card.getByLabel("URL del servidor").fill("https://mcp.example.com/mcp");
   await card.getByLabel("Autenticación").selectOption("oauth");
+  await expect(card.getByLabel("ID de cliente")).toBeHidden();
+  await card.getByText("Datos de OAuth (opcional)").click();
   await card.getByLabel("ID de cliente").fill("client-123");
   await card.getByLabel("Secreto de cliente").fill("secret-456");
   await card.getByRole("button", { name: "Conectar servidor" }).click();

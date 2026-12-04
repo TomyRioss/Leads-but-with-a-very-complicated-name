@@ -38,7 +38,7 @@
 .custom-mcp-form { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--ash-150); }
 .custom-mcp-scope { display: grid; max-width: 360px; gap: 6px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
 .custom-mcp-scope select { min-height: 42px; padding: 8px 11px; border: 1px solid var(--ash-300); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
-.custom-mcp-form > label, .custom-mcp-form fieldset > label { display: grid; gap: 6px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
+.custom-mcp-form > label, .custom-mcp-form fieldset > label, .custom-mcp-form details > div > label { display: grid; gap: 6px; color: var(--ash-700); font-size: 12px; font-weight: 650; }
 .custom-mcp-form input, .custom-mcp-form select { width: 100%; min-height: 42px; padding: 8px 11px; border: 1px solid var(--ash-300); border-radius: 9px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
 .custom-mcp-form input:focus-visible, .custom-mcp-form select:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
 .custom-mcp-form fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--ash-200); border-radius: 10px; }

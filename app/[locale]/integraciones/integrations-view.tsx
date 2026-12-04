@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
+import { Blocks, Check, ChevronDown, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
@@ -211,10 +211,16 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
           <option value="none">{t("modes.none")}</option><option value="token">{t("modes.token")}</option><option value="oauth">{t("modes.oauth")}</option>
         </select></label>
         {authMode === "token" && <label>{t("tokenLabel")}<input required type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="new-password" /></label>}
-        {authMode === "oauth" && <fieldset><legend>{t("oauthCredentials")}</legend><p className="gdrive-hint">{t("oauthAuto")}</p>
+        {authMode === "oauth" && <details className="group rounded-[10px] border border-(--ash-200) p-3" data-testid="oauth-details">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md text-xs font-semibold text-(--ash-700) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ash-950) [&::-webkit-details-marker]:hidden">
+            {t("oauthCredentials")}<ChevronDown size={16} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-2.5 grid gap-2.5">
+          <p className="gdrive-hint">{t("oauthAuto")}</p>
           <label>{t("clientIdLabel")}<input value={clientId} onChange={(event) => setClientId(event.target.value)} autoComplete="off" /></label>
           <label>{t("clientSecretLabel")}<input type="password" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} autoComplete="new-password" /></label>
-        </fieldset>}
+          </div>
+        </details>}
         <button type="submit" className="gdrive-primary" disabled={busy}>{busy ? t("saving") : t("add")}</button>
       </form>}
     </section>
