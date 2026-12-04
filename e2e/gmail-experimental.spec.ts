@@ -24,8 +24,8 @@ test("Gmail se marca como experimental en el medidor y en Canales de venta", asy
     return json({}, 404);
   });
   await page.goto("/leadtita");
-  const meter = page.getByTestId("gmail-experimental-meter");
-  await expect(meter).toHaveText("Experimental, todavía en desarrollo.");
+  await expect(page.locator(".ls-chat__quotas")).toBeVisible();
+  await expect(page.getByTestId("gmail-experimental-meter")).toHaveCount(0);
   if (SHOTS) await page.locator(".ls-chat__quotas").screenshot({ path: `${SHOTS}/gmail-meter.png` });
   await page.getByRole("button", { name: /Ventas/ }).click();
   const popover = page.getByTestId("gmail-experimental-popover");

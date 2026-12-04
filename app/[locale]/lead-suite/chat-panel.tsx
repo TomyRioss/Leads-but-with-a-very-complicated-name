@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { BrandMark } from "@/app/brand-logo";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
-import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, BrainCircuit, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarPlus, ChartNoAxesCombined, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, ClipboardPlus, Coins, ContactRound, Copy, Download, FilePlus2, FileSearch, FileText, FileUp, Filter, FolderOpen, Globe, History, Image as ImageIcon, Layers3, ListChecks, ListFilter, ListPlus, LoaderCircle, Mail, MailPlus, Mails, MessagesSquare, Maximize2, MessageCircle, MessageSquarePlus, MessageSquareText, PackagePlus, PencilLine, Plus, RotateCcw, ScanSearch, Search, Send, Sheet, Sparkles, Square, SquarePen, Star, StickyNote, Tag, Trash2, TriangleAlert, Upload, UserPen, UserPlus, UserRoundPen, UserRoundPlus, UserRoundX, UserSearch, X, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, BrainCircuit, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarPlus, ChartNoAxesCombined, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, ClipboardPlus, Coins, ContactRound, Copy, Download, FilePlus2, FileSearch, FileText, FileUp, Filter, FolderOpen, Globe, History, Image as ImageIcon, Layers3, ListChecks, ListFilter, ListPlus, LoaderCircle, Mail, MailPlus, Mails, MessagesSquare, Maximize2, MessageCircle, MessageSquarePlus, MessageSquareText, PackagePlus, PencilLine, Plus, RotateCcw, ScanSearch, Search, Send, Sheet, Sparkles, Square, SquarePen, Star, StickyNote, Tag, Trash2, Upload, UserPen, UserPlus, UserRoundPen, UserRoundPlus, UserRoundX, UserSearch, X, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ContactChannel, ContactStatus } from "@/lib/lead-suite";
 import { renderMarkdown } from "@/lib/markdown";
@@ -184,8 +184,8 @@ type MessageQuotaState = Record<QuotaChannel, { used: number; limit: number }> &
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
 type AiLimitCode = "ai_daily_limit" | "ai_rate_limit";
 
-function MessageQuotaMeter({ channel, used, limit, label, today, detail, description, warning, compact = false }: {
-  channel: QuotaChannel | "ai"; used: number; limit: number; label: string; today: ReactNode; detail?: string; description: string; warning?: string; compact?: boolean;
+function MessageQuotaMeter({ channel, used, limit, label, today, detail, description, compact = false }: {
+  channel: QuotaChannel | "ai"; used: number; limit: number; label: string; today: ReactNode; detail?: string; description: string; compact?: boolean;
 }) {
   const Icon = channel === "whatsapp" ? SiWhatsapp : channel === "gmail" ? SiGmail : Sparkles;
   const progress = limit > 0 ? Math.min(100, Math.max(0, used / limit * 100)) : 0;
@@ -202,7 +202,6 @@ function MessageQuotaMeter({ channel, used, limit, label, today, detail, descrip
         <span style={{ width: `${progress}%` }} />
       </div>
       {detail ? <small className="ls-chat__quota-detail">{detail}</small> : null}
-      {warning ? <p className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[10px] leading-tight text-red-600" data-testid="gmail-experimental-meter"><TriangleAlert aria-hidden="true" size={10} className="shrink-0" />{warning}</p> : null}
     </div>
   );
 }
@@ -2296,7 +2295,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
           <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
             <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} compact />
-            <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} warning={t("gmailExperimental")} compact />
+            <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div>
           <ScheduledButton />
