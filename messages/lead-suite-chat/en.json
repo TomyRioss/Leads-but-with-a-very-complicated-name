@@ -103,6 +103,7 @@
     "salesUnavailable": "Unavailable",
     "salesChecking": "Checking connection…",
     "salesStatusError": "Could not check connection status.",
+    "gmailExperimental": "Experimental, still in development.",
     "salesConnect": "Connect",
     "salesGmailConnectHint": "Connect Gmail to prepare and send emails from your account.",
     "salesClear": "No preferred channel",
