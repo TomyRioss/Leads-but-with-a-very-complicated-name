@@ -5,13 +5,16 @@ import { useLocale, useTranslations } from "next-intl";
 import { AtSign, ChevronRight, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { MESSAGE_MODEL_PRESETS } from "@/lib/message-model-presets";
 import { LEAD_DRAG_TYPE, requestLeadMention, type MentionLeadOption } from "@/app/[locale]/lead-suite/lead-mention-popover";
 
 type View = "saved" | "recent" | "contacted";
 type SidebarTab = "leads" | "messages";
-type MessageModel = { id: string; name: string; text: string; isDefault: boolean };
+type MessageModel = { id: string; name: string; text: string; isDefault: boolean; context?: string };
 type Lead = MentionLeadOption;
 const VIEWS: View[] = ["saved", "recent", "contacted"];
+// Predefinidos del sistema (solo lectura): se listan siempre junto a los del usuario.
+const PRESET_MODELS: MessageModel[] = MESSAGE_MODEL_PRESETS.map((preset) => ({ ...preset, isDefault: false }));
 
 // Open/closed survives reloads; starts closed (memory fallback when storage is blocked).
 const OPEN_KEY = "leadta:leadtita-leads-open";
@@ -39,8 +42,8 @@ export function LeadsSidebar() {
   const [view, setView] = useState<View>("saved");
   const [activeTab, setActiveTab] = useState<SidebarTab>("leads");
   const [query, setQuery] = useState("");
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // El resultado lleva la clave (sub-tab/búsqueda + negocio) con la que se pidió: solo se muestra si coincide con la actual.
+  const [result, setResult] = useState<{ key: string; items: Lead[]; error: boolean } | null>(null);
   const [reload, setReload] = useState(0);
   const [models, setModels] = useState<MessageModel[]>([]);
   const [modelsStatus, setModelsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -60,30 +63,32 @@ export function LeadsSidebar() {
   const [shownBusiness, setShownBusiness] = useState(businessId);
   if (shownBusiness !== businessId) {
     setShownBusiness(businessId);
-    setLeads([]);
+    setResult(null);
     setQuery("");
-    setStatus("loading");
   }
+  // Las búsquedas comparten clave: al teclear se conserva la lista previa; al cambiar de sub-tab nunca se muestra la de otra.
+  const listKey = `${businessId}|${term ? "search" : view}`;
+  const current = result?.key === listKey ? result : null;
+  const leads = current?.items ?? [];
+  const status: "loading" | "ready" | "error" = !current ? "loading" : current.error ? "error" : "ready";
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      setStatus("loading");
       try {
         const url = term ? `/api/lead-suite/leads?mention=1&limit=20&q=${encodeURIComponent(term)}` : `/api/lead-suite/leads?view=${view}`;
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(String(response.status));
         const payload = (await response.json()) as { items?: Lead[]; businessId?: string };
         if (controller.signal.aborted || !isForActiveBusiness(businessId, payload.businessId)) return;
-        setLeads(payload.items ?? []);
-        setStatus("ready");
+        setResult({ key: listKey, items: payload.items ?? [], error: false });
       } catch {
-        if (!controller.signal.aborted) setStatus("error");
+        if (!controller.signal.aborted) setResult({ key: listKey, items: [], error: true });
       }
     }, term ? 200 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [open, view, term, reload, businessId]);
+  }, [open, view, term, reload, businessId, listKey]);
 
   useEffect(() => {
     if (!open || activeTab !== "messages" || modelsStatus === "ready") return;
@@ -104,7 +109,7 @@ export function LeadsSidebar() {
 
   async function toggleSaved(lead: Lead) {
     const saved = !lead.saved;
-    const apply = (value: boolean) => setLeads((current) => current.flatMap((item) => item.id !== lead.id ? [item] : !value && view === "saved" && !term ? [] : [{ ...item, saved: value }]));
+    const apply = (value: boolean) => setResult((prev) => prev && prev.key === listKey ? { ...prev, items: prev.items.flatMap((item) => item.id !== lead.id ? [item] : !value && view === "saved" && !term ? [] : [{ ...item, saved: value }]) } : prev);
     apply(saved);
     try {
       const response = await fetch("/api/lead-suite/leads/saved", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: lead.id, saved }) });
@@ -180,7 +185,7 @@ export function LeadsSidebar() {
       <p className="leads-sidebar__hint">{t("hint")}</p>
       <div className="leads-sidebar__list" role={term ? undefined : "tabpanel"} aria-busy={status === "loading"}>
         {status === "loading" && !leads.length ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{ts("mentionLoading")}</p>
-          : status === "error" ? <p className="leads-sidebar__state" role="alert">{t("error")} <button type="button" onClick={() => setReload((value) => value + 1)}>{ts("retry")}</button></p>
+          : status === "error" ? <p className="leads-sidebar__state" role="alert">{t("error")} <button type="button" onClick={() => { setResult(null); setReload((value) => value + 1); }}>{ts("retry")}</button></p>
             : !leads.length ? <p className="leads-sidebar__state">{empty}</p>
               : (
                 <ul>
@@ -214,8 +219,9 @@ export function LeadsSidebar() {
       <Link className="leads-sidebar__all" href="/lead-suite">{t("viewAll")}<ChevronRight aria-hidden="true" size={15} /></Link>
       </div> : <div id="leads-sidebar-panel-messages" role="tabpanel" aria-labelledby="leads-sidebar-tab-messages" className="leads-sidebar__tab-panel leads-sidebar__models">
         {modelsStatus === "loading" || modelsStatus === "idle" ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{t("loadingModels")}</p>
-          : modelsStatus === "error" ? <p className="leads-sidebar__state" role="alert">{t("modelError")} <button type="button" onClick={() => { setModelsStatus("idle"); }}>{ts("retry")}</button></p>
-            : models.length ? <ul className="leads-sidebar__model-list">{models.map((model) => <li key={model.id} className="leads-sidebar__model">
+          : modelsStatus === "error" ? <p className="leads-sidebar__state" role="alert">{t("modelError")} <button type="button" onClick={() => { setModelsStatus("idle"); }}>{ts("retry")}</button></p> : null}
+        <ul className="leads-sidebar__model-list">
+          {(modelsStatus === "ready" ? models : []).map((model) => <li key={model.id} className="leads-sidebar__model">
                 <div className="leads-sidebar__model-heading"><strong>{model.name}</strong>{model.isDefault ? <span className="leads-sidebar__default">{t("defaultBadge")}</span> : null}</div>
                 <button type="button" className="leads-sidebar__model-preview" onClick={() => setExpandedModel(model)} aria-label={t("readFullMessage", { name: model.name })}>{model.text}</button>
                 <div className="leads-sidebar__model-actions">
@@ -227,7 +233,19 @@ export function LeadsSidebar() {
                   <label><span>{t("modelName")}</span><input value={editModelName} onChange={(event) => setEditModelName(event.target.value)} maxLength={80} required autoFocus /></label>
                   <div><button type="submit" disabled={modelsAction || !editModelName.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModelName")}</button><button type="button" onClick={() => setEditingModel(null)}>{t("cancel")}</button></div>
                 </form> : null}
-              </li>)}</ul> : <p className="leads-sidebar__state">{t("modelsEmpty")}</p>}
+              </li>)}
+          {PRESET_MODELS.map((model) => <li key={model.id} className="leads-sidebar__model" data-preset="">
+            <div className="leads-sidebar__model-heading"><strong>{model.name}</strong><span className="shrink-0 rounded-full bg-(--ash-150) px-[7px] py-[3px] text-[10px] font-bold text-(color:--ash-700)">{t("presetBadge")}</span></div>
+            <button type="button" className="leads-sidebar__model-preview" onClick={() => setExpandedModel(model)} aria-label={t("readFullMessage", { name: model.name })}>{model.text}</button>
+            {model.context ? <details className="mb-2 rounded-lg bg-(--ash-50) px-2.5 py-2 text-xs leading-normal text-(color:--ash-700)">
+              <summary className="cursor-pointer font-semibold text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--lime-dark)">{t("presetContext")}</summary>
+              <p className="mt-1.5 whitespace-pre-wrap">{model.context}</p>
+            </details> : null}
+            <div className="leads-sidebar__model-actions">
+              <button type="button" disabled={modelsAction || modelsStatus !== "ready"} onClick={() => void updateModel("POST", { name: model.name, text: model.text }, "modelError")}>{t("duplicateModel")}</button>
+            </div>
+          </li>)}
+        </ul>
         {modelError && modelsStatus === "ready" ? <p className="leads-sidebar__model-error" role="alert">{modelError}</p> : null}
         {addingModel ? <form className="leads-sidebar__model-form" onSubmit={(event) => void saveModel(event)}>
           <label>{t("modelText")}<textarea value={modelText} onChange={(event) => setModelText(event.target.value)} placeholder={t("textPlaceholder")} maxLength={4096} rows={5} required /></label>
@@ -241,6 +259,7 @@ export function LeadsSidebar() {
       {expandedModel ? <>
         <header><h2 id="expanded-message-model-title">{expandedModel.name}</h2><button type="button" onClick={() => expandedModelDialogRef.current?.close()} aria-label={t("closeFullMessage")}><X aria-hidden="true" size={18} /></button></header>
         <p>{expandedModel.text}</p>
+        {expandedModel.context ? <section className="mt-4 rounded-lg bg-(--ash-50) px-3 py-2.5"><h3 className="m-0 text-xs font-bold text-(color:--ink)">{t("presetContext")}</h3><p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-(color:--ash-700)">{expandedModel.context}</p></section> : null}
       </> : null}
     </dialog>
     </>
