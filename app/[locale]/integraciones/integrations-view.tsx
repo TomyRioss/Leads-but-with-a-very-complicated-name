@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug, Server } from "lucide-react";
+import { Blocks, Check, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
@@ -52,7 +52,7 @@ type CustomMcpStatus = "loading" | "ready" | "error";
 const CUSTOM_MCP_URL = "/api/integrations/custom-mcp";
 
 /** Administración de servidores MCP externos. El chat consume estas conexiones desde otra superficie. */
-export function CustomMcpCard({ businessId, businessName, fixedScope }: { businessId: string; businessName: string; fixedScope?: McpScope }) {
+export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibleForm }: { businessId: string; businessName: string; fixedScope?: McpScope; collapsibleForm?: boolean }) {
   const t = useTranslations("integrations.customMcp");
   const titleId = useId();
   const [status, setStatus] = useState<CustomMcpStatus>("loading");
@@ -72,6 +72,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope }: { busine
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmId, setConfirmId] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const requestSeq = useRef(0);
   const canAdd = scope === "account" ? hasActivePlan : Boolean(business?.canManage && business.hasActivePlan);
@@ -155,7 +156,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope }: { busine
       if (!data.connection) throw new Error("invalid_response");
       setConnections((current) => [data.connection!, ...current]);
       setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setAuthMode("none");
-      setNotice(t("added"));
+      setNotice(t("added")); setFormOpen(false);
     } catch (failure) {
       setError(failure instanceof Error && failure.message === "connection_limit" ? t("connectionLimit") : t("saveError"));
     } finally { setBusy(false); }
@@ -186,7 +187,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope }: { busine
         {business && <option value="business">{t("businessScope", { name: business.name || businessName || t("activeBusiness") })}</option>}
       </select></label>}
       {status === "ready" && !canAdd && <div className="custom-mcp-plan"><div className="custom-mcp-plan-copy">{(scope === "account" || business?.canManage) && <span className="custom-mcp-plan-status">{t("planInactive")}</span>}<p>{scope === "business" && !business?.canManage ? t("businessReadOnly") : t("planRequired")}</p></div>
-        {(scope === "account" || business?.canManage) && <Link className="gdrive-primary" href="/pricing">{t("viewPlans")}</Link>}
+        {(scope === "account" || business?.canManage) && <Link className="gdrive-primary" href="/planes">{t("viewPlans")}</Link>}
       </div>}
       {status === "ready" && connections.length === 0 && <p className="gdrive-state">{t("empty")}</p>}
       {status === "ready" && connections.length > 0 && <ul className="apps-list">
@@ -200,7 +201,8 @@ export function CustomMcpCard({ businessId, businessName, fixedScope }: { busine
             </div></div> : <button type="button" className="gdrive-link gdrive-disconnect" aria-label={t("disconnectTitle", { name: connection.name })} disabled={Boolean(busyId)} onClick={() => setConfirmId(connection.id)}><Unplug size={14} aria-hidden="true" /> {t("disconnect")}</button>}
         </li>)}
       </ul>}
-      {status === "ready" && canAdd && <form className="custom-mcp-form" onSubmit={(event) => void addConnection(event)}>
+      {status === "ready" && canAdd && collapsibleForm && <button type="button" className="gdrive-secondary inline-flex items-center gap-2" aria-expanded={formOpen} aria-controls={`${titleId}-form`} onClick={() => setFormOpen((open) => !open)}>{formOpen ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}{formOpen ? t("cancel") : t("addTitle")}</button>}
+      {status === "ready" && canAdd && (!collapsibleForm || formOpen) && <form id={`${titleId}-form`} className="custom-mcp-form" onSubmit={(event) => void addConnection(event)}>
         <h3>{t("addTitle")}</h3>
         <label>{t("nameLabel")}<input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" /></label>
         <label>{t("urlLabel")}<input required type="url" inputMode="url" placeholder="https://mcp.example.com/mcp" value={url} onChange={(event) => setUrl(event.target.value)} autoComplete="url" /></label>

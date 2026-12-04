@@ -3,9 +3,10 @@
     "metaTitle": "Conectores | Leadta",
     "title": "Conectores",
     "intro": "Conectá servidores MCP y conectores personalizados para que Leadtita los use con tu confirmación.",
+    "tabsLabel": "Conectores por cuenta o por negocio",
     "personalTitle": "Personales",
     "personalNote": "Solo para tu cuenta. Incluye los servidores MCP que agregás y las apps que se conectan a Leadta.",
-    "businessTitle": "De negocio",
+    "businessTitle": "Negocio",
     "businessNote": "Compartidos con el equipo de {name}. Los gestiona el dueño del negocio.",
     "businessNone": "Todavía no tenés un negocio activo. Creá o elegí uno para agregar conectores de negocio."
   }

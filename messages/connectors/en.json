@@ -3,6 +3,7 @@
     "metaTitle": "Connectors | Leadta",
     "title": "Connectors",
     "intro": "Connect MCP servers and custom connectors so Leadtita can use them with your confirmation.",
+    "tabsLabel": "Connectors by account or business",
     "personalTitle": "Personal",
     "personalNote": "Only for your account. Includes the MCP servers you add and the apps connected to Leadta.",
     "businessTitle": "Business",
