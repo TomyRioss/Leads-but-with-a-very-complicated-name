@@ -72,7 +72,8 @@ test("REPORTE SEMANAL: la predicción es una línea dentro de Próximo reporte y
   await mock(page, payload());
   await page.goto("/lead-suite?tab=report");
   const countdown = page.getByTestId("ls-weekly-countdown");
-  await expect(countdown.getByTestId("ls-weekly-prediction")).toHaveText("Predicción: Buenos");
+  await expect(countdown.getByTestId("ls-weekly-prediction")).toHaveText("Predicción Resultados: Buenos");
+  await expect(countdown.getByTestId("ls-weekly-prediction-value")).toHaveAttribute("data-rank", "good");
   await expect(page.getByText("Resultados posibles")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Escala de rangos, de peor a mejor" })).toHaveCount(0);
   await expect(page.locator("[aria-current='true']")).toHaveCount(0);

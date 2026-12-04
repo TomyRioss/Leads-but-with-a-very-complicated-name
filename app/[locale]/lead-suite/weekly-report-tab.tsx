@@ -6,13 +6,24 @@ import { CalendarClock, CircleAlert, Sparkles, Trophy } from "lucide-react";
 import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { useSwr } from "@/lib/client/use-swr";
-import { countdownParts, WEEKLY_RANKS } from "@/lib/lead-suite-weekly-rank";
+import { countdownParts, WEEKLY_RANKS, type WeeklyRankKey } from "@/lib/lead-suite-weekly-rank";
 import type { WeeklyView } from "@/lib/server/lead-suite-weekly-view";
 import { reportQuery } from "./lead-suite-queries";
 
 const TICK_MS = 30_000;
 const cardClass = "ls-card flex min-w-0 flex-col";
 const mutedClass = "text-sm leading-relaxed text-(color:--muted)";
+
+/** Color del valor de la predicción por rango, de peor (rojo) a mejor (verde lima de marca). Chip con fondo tenue y texto oscuro del mismo tono. */
+const PREDICTION_TONE: Record<WeeklyRankKey, string> = {
+  terrible: "bg-red-100 text-red-800",
+  bad: "bg-orange-100 text-orange-800",
+  regular: "bg-amber-100 text-amber-800",
+  good: "bg-yellow-100 text-yellow-800",
+  very_good: "bg-lime-100 text-lime-900",
+  incredible: "bg-(--lime)/45 text-(color:--ash-950)",
+  masterful: "bg-(--lime) text-(color:--ash-950) ring-1 ring-(--lime-dark)",
+};
 
 /** Cuenta regresiva al próximo reporte, con la predicción de la semana en curso (actividad proyectada a 7 días) en una línea. */
 function Countdown({ nextReportAt, now, predictedRank }: { nextReportAt: string; now: number; predictedRank: number | null }) {
@@ -30,7 +41,16 @@ function Countdown({ nextReportAt, now, predictedRank }: { nextReportAt: string;
         {t("nextAt", { date: format.dateTime(new Date(target), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) })}
       </p>
       <p className={`${mutedClass} m-0 pl-8`} data-testid="ls-weekly-prediction">
-        {predictedRank === null ? t("predictNone") : t("predictLine", { rank: t(`ranks.${WEEKLY_RANKS[predictedRank]}`) })}
+        {predictedRank === null ? (
+          t("predictNone")
+        ) : (
+          <>
+            {t("predictLabel")}:{" "}
+            <span className={`inline-block rounded-full px-2 py-0.5 font-semibold ${PREDICTION_TONE[WEEKLY_RANKS[predictedRank]]}`} data-testid="ls-weekly-prediction-value" data-rank={WEEKLY_RANKS[predictedRank]}>
+              {t(`ranks.${WEEKLY_RANKS[predictedRank]}`)}
+            </span>
+          </>
+        )}
       </p>
     </section>
   );
