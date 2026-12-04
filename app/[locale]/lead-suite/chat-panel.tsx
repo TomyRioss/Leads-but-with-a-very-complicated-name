@@ -1045,6 +1045,36 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     focusComposer();
   }
 
+  // Leadtita es por negocio: al cambiar el negocio activo (selector del sidebar) se abre un chat nuevo y vacío y se descarta
+  // lo del anterior (su turno en vuelo, lotes pedidos con el negocio viejo, modales y el historial abierto).
+  const lastBusinessId = useRef(businessId);
+  useEffect(() => {
+    const previous = lastBusinessId.current;
+    lastBusinessId.current = businessId;
+    if (!previous || !businessId || previous === businessId) return;
+    requestController.current?.abort();
+    requestController.current = null;
+    setSending(false);
+    setBatchLeads({});
+    batchLeadsRevision.current = {};
+    requestedBatches.current.clear();
+    refreshedBatches.current.clear();
+    setModal(null);
+    setProposalLead(null);
+    setFocusAsk(null);
+    progressRef.current = [];
+    setProgress([]);
+    setHistoryOpen(false);
+    setHistoryList({ items: [], now: 0 });
+    setSelectedConversations([]);
+    setConfirmDelete(null);
+    setConfirmDeleteSelected(false);
+    if (userId) setActiveConversation(userId, null);
+    hydrate(null, timestamp());
+  // hydrate solo usa setters y refs estables.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId]);
+
   function toggleHistory() {
     if (historyOpen) {
       setHistoryOpen(false);
