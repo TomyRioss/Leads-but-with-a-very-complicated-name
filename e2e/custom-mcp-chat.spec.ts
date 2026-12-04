@@ -24,7 +24,7 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (pathname === "/api/lead-suite/chat" && method === "POST") {
       calls.push(request.postDataJSON() as Record<string, unknown>);
-      const body = `event: complete\ndata: ${JSON.stringify({ reply: "Revisa la operación antes de enviarla.", actions: [remoteAction] })}\n\n`;
+      const body = `event: complete\ndata: ${JSON.stringify(calls.length === 1 ? { reply: "Revisa la operación antes de enviarla.", actions: [remoteAction] } : { reply: "Demo MCP confirmó el aviso." })}\n\n`;
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
     }
     if (pathname === "/api/lead-suite/chat/custom-mcp/confirm" && method === "POST") return confirmReply(route);
@@ -66,6 +66,14 @@ test("MCP externo siempre pide confirmación y muestra la respuesta como texto p
   await expect(card.getByText("El servidor respondió")).toBeVisible();
   await expect(card.locator("pre").last()).toHaveText("<img src=x onerror=alert(1)> completed");
   await expect(card.locator("img")).toHaveCount(0);
+  // Leadtita continues on its own with the result, sent as a hidden user turn.
+  await expect.poll(() => calls.length).toBe(2);
+  const sent = calls[1].messages as { role: string; content: string }[];
+  expect(sent.at(-1)?.role).toBe("user");
+  expect(sent.at(-1)?.content).toContain("[Resultado de Demo MCP.send_notice]");
+  expect(sent.at(-1)?.content).toContain("completed");
+  await expect(page.getByText("Demo MCP confirmó el aviso.")).toBeVisible();
+  await expect(page.getByText("[Resultado de Demo MCP.send_notice]")).toHaveCount(0);
 });
 
 test("cancelar no llama al MCP aunque Leadtita tenga permiso automático", async ({ page }) => {

@@ -344,7 +344,7 @@ type AttachmentKind = "image" | "pdf" | "text" | "csv";
 /** Extracted by /api/lead-suite/chat/attachments; sent back with the conversation (the server re-validates it). */
 type AttachmentContext = { name: string; kind: AttachmentKind; size: number; text: string; truncated: boolean; csv?: { totalRows: number; rows: unknown[] } & Record<string, unknown>; preview?: { headers: string[]; rows: string[][] }; restored?: boolean };
 type AttachmentChip = { id: number; name: string; size: number; status: "uploading" | "ready" | "error"; error?: string; context?: AttachmentContext };
-type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number };
+type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number; hidden?: boolean };
 type DraftReplacement = { messageId: number; actionIndex: number; draftIndex: number; leadId: string; channel: "whatsapp" | "email" };
 type SendFailure = "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
 type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure };
@@ -1476,12 +1476,19 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         setCards((current) => ({ ...current, [key]: ["expired", "disconnected", "alreadyUsed"].includes(error) ? "stale" : "error" }));
         return;
       }
-      setMessages((current) => current.map((message) => message.id !== messageId ? message : {
+      const updated = messages.map((message) => message.id !== messageId ? message : {
         ...message,
         actions: message.actions?.map((item) => item.type === "custom_mcp_proposal" && item.proposalId === action.proposalId ? { ...item, result: payload.result as string, resultError: payload.isError === true } : item),
-      }));
+      });
       setCards((current) => ({ ...current, [key]: payload.isError === true ? "stale" : "done" }));
       onActivity?.();
+      // Hidden turn: Leadtita reads the result and continues the user's task (the server only sees message text).
+      const header = `[Resultado de ${action.serverName}.${action.operation}${payload.isError === true ? " (error)" : ""}]\n`;
+      const footer = "\n\nInterpretá este resultado para el usuario y seguí con su tarea.";
+      const followUp: ChatMessage = { id: nextId.current++, role: "user", content: header + payload.result.slice(0, MAX_CHARS - header.length - footer.length) + footer, at: timestamp(), hidden: true };
+      const history = [...updated, followUp].slice(-MAX_STORED_MESSAGES);
+      setMessages(history);
+      void request(history);
     } catch {
       setCardErrors((current) => ({ ...current, [key]: t("customMcp.errors.generic") }));
       setCards((current) => ({ ...current, [key]: "error" }));
@@ -2418,6 +2425,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         </li>}
 
         {messages.map((message, messageIndex) => {
+          if (message.hidden) return null;
           const grouped = messageIndex > 0 && messages[messageIndex - 1].role === message.role;
           return (
           <li key={message.id} className={`ls-chat__msg ls-chat__msg--${message.role}${grouped ? " is-grouped" : ""}`}>
