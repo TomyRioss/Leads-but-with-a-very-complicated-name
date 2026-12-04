@@ -621,7 +621,7 @@ export async function findDuplicateContact(owner: Owner, input: RecordContactInp
 }
 
 export type LeadPainEvidence = { tag: string; detail: string; sources: { label: string; quote: string; url: string }[] };
-export type LeadProfile = { phone: string; website: string; address: string; socialProfiles: string; mapsUrl: string; imageUrl: string; description: string; openingHours: string };
+export type LeadProfile = { phone: string; website: string; address: string; socialProfiles: string; mapsUrl: string; imageUrl: string; description: string; openingHours: string; customerTopics: string };
 export type LeadPainBrief = {
   lead: LeadMatch;
   email: string;
@@ -633,6 +633,12 @@ export type LeadPainBrief = {
   analyzed: boolean;
   focus: string;
 };
+
+/** Most mentioned topics of the place's customers (dishes, products): a hint, never a catalog. */
+function customerTopics(value: unknown) {
+  if (!Array.isArray(value)) return "";
+  return value.flatMap((item) => item && typeof item === "object" && typeof (item as { topic?: unknown }).topic === "string" ? [(item as { topic: string }).topic.slice(0, 40)] : []).slice(0, 8).join(", ");
+}
 
 /** What Leadtita needs to draft a message: analyzed pains, proposals and contact data. */
 export async function getLeadPainBrief(owner: Owner, leadId: string): Promise<LeadPainBrief | null> {
@@ -648,7 +654,7 @@ export async function getLeadPainBrief(owner: Owner, leadId: string): Promise<Le
   return {
     lead,
     email: row.email ?? "",
-    profile: { phone: row.phone ?? "", website: row.website ?? "", address: row.address ?? "", socialProfiles: row.social_profiles ?? "", mapsUrl: row.maps_url ?? "", imageUrl: ctx("image_url"), description: ctx("description") || ctx("owner_description"), openingHours: ctx("opening_hours") },
+    profile: { phone: row.phone ?? "", website: row.website ?? "", address: row.address ?? "", socialProfiles: row.social_profiles ?? "", mapsUrl: row.maps_url ?? "", imageUrl: ctx("image_url"), description: ctx("description") || ctx("owner_description"), openingHours: ctx("opening_hours"), customerTopics: customerTopics(context.review_topics) },
     tags,
     report: (detail?.report || row.pain_points || "").slice(0, 1200),
     proposals: Array.isArray(detail?.proposals) ? detail.proposals.slice(0, 2).map((p) => ({ variant: p.variant, service: p.service, message: p.message.slice(0, 1200) })) : [],

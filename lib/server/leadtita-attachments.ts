@@ -193,7 +193,7 @@ export function driveToContext(content: { kind: "table"; name: string; rows: str
 const VISION_MODEL = process.env.LEADTITA_VISION_MODEL || "google/gemini-2.5-flash-lite";
 const VISION_TIMEOUT_MS = 45_000;
 
-async function describeImage(bytes: Uint8Array, mime: string, apiKey: string, signal?: AbortSignal, userId?: string) {
+export async function describeImage(bytes: Uint8Array, mime: string, apiKey: string, signal?: AbortSignal, userId?: string, prompt?: string) {
   const timeout = AbortSignal.timeout(VISION_TIMEOUT_MS);
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
@@ -210,7 +210,7 @@ async function describeImage(bytes: Uint8Array, mime: string, apiKey: string, si
         {
           role: "user",
           content: [
-            { type: "text", text: "Transcribe the visible text. If it is a chat or email screenshot, first write lines: Contact (who the user wrote to), Channel (whatsapp/email/instagram/other), Date/time as shown, Message the user sent (verbatim), Reply (if any). Then list any business or person names, phones, emails and websites. Keep the original language." },
+            { type: "text", text: prompt ?? "Transcribe the visible text. If it is a chat or email screenshot, first write lines: Contact (who the user wrote to), Channel (whatsapp/email/instagram/other), Date/time as shown, Message the user sent (verbatim), Reply (if any). Then list any business or person names, phones, emails and websites. Keep the original language." },
             { type: "image_url", image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString("base64")}` } },
           ],
         },
@@ -226,7 +226,7 @@ async function describeImage(bytes: Uint8Array, mime: string, apiKey: string, si
   return typeof content === "string" ? content : "";
 }
 
-async function pdfText(bytes: Uint8Array) {
+export async function pdfText(bytes: Uint8Array) {
   const { extractText, getDocumentProxy } = await import("unpdf");
   const document = await getDocumentProxy(new Uint8Array(bytes));
   const { text } = await extractText(document, { mergePages: true });

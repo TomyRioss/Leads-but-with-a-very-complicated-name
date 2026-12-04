@@ -135,7 +135,7 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 // ponytail: valida DNS antes del fetch; queda la ventana de DNS rebinding entre lookup y conexión. Si importa, fijar la IP con un Agent propio.
-async function assertPublicUrl(url: URL) {
+export async function assertPublicUrl(url: URL) {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Unsupported protocol");
   if (url.port && url.port !== "80" && url.port !== "443") throw new Error("Unsupported port");
   if (url.username || url.password) throw new Error("Credentials in URL");
