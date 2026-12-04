@@ -15,7 +15,6 @@
     "mentionRecent": "Recently contacted",
     "mentionKeys": "Enter picks · Esc closes",
     "mentionBatch": "Batch {date}",
-    "mentionButton": "Mention a lead",
     "leadsSidebar": {
       "title": "Lead Suite",
       "close": "Close Lead Suite",
@@ -62,7 +61,7 @@
     "modeLabel": "Mode",
     "modeTitle": "Choose how I can help",
     "modeHelp": "Choose the focus for this conversation.",
-    "salesLabel": "Sales",
+    "salesLabel": "Channels",
     "modes": { "seller": "Seller", "generator": "Generator", "planner": "Planner" },
     "modeHints": {
       "seller": "Offers, messages and objections.",

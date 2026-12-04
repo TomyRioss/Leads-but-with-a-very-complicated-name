@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChartNoAxesCombined, ChevronDown, CircleAlert, TriangleAlert } from "lucide-react";
+import { Check, Radio, CircleAlert, TriangleAlert } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
@@ -26,10 +26,10 @@ type Props = {
 /** Leadtita shortcuts ask the sales popover to open on a channel's connect step (detail: "whatsapp" | "gmail"). */
 export const OPEN_CHANNEL_CONNECT_EVENT = "leadta:open-channel-connect";
 
-export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTyping, onChannelsChange }: Props) {
+export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTyping, onChannelsChange }: Props) {
   const t = useTranslations("leadSuiteChat");
   const { canManageBusiness } = useTeamAccess();
-  const [open, setOpen] = useState<"mode" | "sales" | null>(null);
+  const [open, setOpen] = useState<"sales" | null>(null);
   const [connectView, setConnectView] = useState<"whatsapp" | "gmail" | null>(null);
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
@@ -136,13 +136,12 @@ export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTypin
   ) : null;
 
   return (
-    <div className="ls-chat__controls">
       <div className="ls-chat__control-wrap">
-        <button ref={salesAnchor} type="button" className={`ls-chat__control ls-chat__control--sales${open === "sales" ? " is-open" : ""}${salesChannel ? " has-selection" : ""}`} onClick={() => { setConnectView(null); setStatusErrors({ whatsapp: false, gmail: false }); if (open !== "sales") setStatusReload((value) => value + 1); setOpen((value) => value === "sales" ? null : "sales"); }} aria-haspopup="dialog" aria-expanded={open === "sales"}>
-          <ChartNoAxesCombined className="ls-chat__control-icon" size={16} aria-hidden="true" /><span>{t("salesLabel")}</span>{salesChannel ? <span className="ls-chat__control-current">{t(`channels.${salesChannel}`)}</span> : null}{channelsMissing ? <><CircleAlert className="ls-chat__control-alert" size={14} aria-hidden="true" /><span className="ls-chat__sr">{t("salesMissing")}</span></> : null}<ChevronDown size={13} aria-hidden="true" />
+        <button ref={salesAnchor} type="button" className={`ls-scheduled-button${open === "sales" ? " is-open" : ""}${salesChannel ? " has-selection" : ""}`} onClick={() => { setConnectView(null); setStatusErrors({ whatsapp: false, gmail: false }); if (open !== "sales") setStatusReload((value) => value + 1); setOpen((value) => value === "sales" ? null : "sales"); }} aria-haspopup="dialog" aria-expanded={open === "sales"}>
+          <Radio aria-hidden="true" size={14} /><span>{t("salesLabel")}</span>{salesChannel ? <span className="ls-chat__control-current">{t(`channels.${salesChannel}`)}</span> : null}{channelsMissing ? <><CircleAlert className="ls-chat__control-alert" size={14} aria-hidden="true" /><span className="ls-chat__sr">{t("salesMissing")}</span></> : null}
         </button>
         {open === "sales" && (
-          <Popover open onClose={() => { setOpen(null); setConnectView(null); setDisconnecting(null); }} anchorRef={salesAnchor} role="dialog" placement="top-start" offset={10} initialFocus="none" dismissOnBlur={!connectView} className="ls-chat__sales-menu" aria-label={t("salesLabel")}>
+          <Popover open onClose={() => { setOpen(null); setConnectView(null); setDisconnecting(null); }} anchorRef={salesAnchor} role="dialog" placement="bottom-start" offset={10} initialFocus="none" dismissOnBlur={!connectView} className="ls-chat__sales-menu" aria-label={t("salesLabel")}>
             <div className="ls-chat__sales-head">
               <strong>{t("salesTitle")}</strong>
               <span>{t("salesHint")}</span>
@@ -176,7 +175,12 @@ export function ChatControls({ salesChannel, onSalesChannelChange, onResumeTypin
           </Popover>
         )}
       </div>
+  );
+}
 
+export function ChatControls({ onResumeTyping }: { onResumeTyping: () => void }) {
+  return (
+    <div className="ls-chat__controls">
       <PermissionControl onResumeTyping={onResumeTyping} />
     </div>
   );

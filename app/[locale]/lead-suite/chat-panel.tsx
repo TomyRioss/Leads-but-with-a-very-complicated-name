@@ -25,7 +25,7 @@ import { Popover } from "@/app/ui/popover";
 import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 
-import { ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
+import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
 import { AttachIntegrations } from "./attach-integrations";
 import { SCHEDULED_EVENT, SchedulePicker, sendAtValid } from "./schedule-picker";
 import { ScheduledButton } from "./scheduled-dialog";
@@ -730,19 +730,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     draftRef.current = value;
     setDraftHasText(Boolean(value.trim()));
     updateMention(value, caret, spans);
-  };
-
-  /** "@" button: opens the lead picker at the caret, adding a space when glued to a word. */
-  const insertMentionTrigger = () => {
-    const input = inputRef.current;
-    if (!input) return;
-    const currentDraft = draftRef.current;
-    const at = input.selectionStart ?? currentDraft.length;
-    const insert = at > 0 && !/\s/.test(currentDraft[at - 1]) ? " @" : "@";
-    const caret = at + insert.length;
-    mentionDismissed.current = null;
-    updateDraft(`${currentDraft.slice(0, at)}${insert}${currentDraft.slice(input.selectionEnd ?? at)}`, caret);
-    requestAnimationFrame(() => { input.focus(); input.setSelectionRange(caret, caret); });
   };
 
   // Leadtita sidebar: clicking a lead appends "@Lead " to the draft as a real mention span.
@@ -2298,7 +2285,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
             <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div>
-          <ScheduledButton />
+          <ScheduledButton><ChannelsControl salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} /></ScheduledButton>
         </div>
       ) : null}
       <div className="ls-chat__dropzone" aria-hidden="true">
@@ -3296,10 +3283,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                 </Popover>
               ) : null}
             </div>
-            <button type="button" className="ls-chat__attach ls-chat__mention-trigger" onClick={insertMentionTrigger} disabled={sending} aria-label={t("mentionButton")} title={t("mentionButton")}>
-              <AtSign aria-hidden="true" size={18} />
-            </button>
-            <ChatControls salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} />
+            <ChatControls onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} />
             <button type={sending ? "button" : "submit"} className={`ls-chat__send${sending ? " is-stop" : ""}`} onClick={sending ? stopRequest : undefined} disabled={!sending && (chips.some((chip) => chip.status === "uploading") || (!draftHasText && !chips.some((chip) => chip.status === "ready")))} aria-label={sending ? t("stop") : t("send")} title={sending ? t("stop") : t("send")}>
               {sending ? <Square aria-hidden="true" size={14} fill="currentColor" /> : <ArrowUp aria-hidden="true" size={18} strokeWidth={2.4} />}
             </button>

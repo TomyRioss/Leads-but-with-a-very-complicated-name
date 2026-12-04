@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CalendarClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
@@ -17,7 +17,7 @@ const ERRORS = ["gmail_daily_limit", "needs_gmail", "needs_whatsapp", "invalid_n
 const editable = (item: Item) => item.status === "scheduled" || item.status === "failed";
 
 /** "Programados" button under the chat's daily counters: pending count + the management modal. */
-export function ScheduledButton() {
+export function ScheduledButton({ children }: { children?: ReactNode }) {
   const t = useTranslations("leadSuiteChat.scheduled");
   const [items, setItems] = useState<Item[] | null>(null);
   /** Free schedules left this month; null = unlimited (plan or owner). */
@@ -69,13 +69,14 @@ export function ScheduledButton() {
   const failed = items?.filter((item) => item.status === "failed").length ?? 0;
 
   return (
-    <div className="ls-scheduled-row">
+    <div className="ls-scheduled-row flex-wrap items-center gap-2">
       <button type="button" className="ls-scheduled-button" onClick={() => { setOpen(true); void load(); }} aria-haspopup="dialog">
         <CalendarClock aria-hidden="true" size={14} />
         <span>{t("button")}</span>
         {pending ? <span className="ls-scheduled-button__count">{pending}</span> : null}
         {failed ? <span className="ls-scheduled-button__failed">{t("failedCount", { count: failed })}</span> : null}
       </button>
+      {children}
       <ScheduledDialog key={businessId} open={open} onClose={() => setOpen(false)} items={items} freeLeft={freeLeft} loadError={loadError} onReload={load} onChange={(next) => setItems((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current)} />
     </div>
   );
