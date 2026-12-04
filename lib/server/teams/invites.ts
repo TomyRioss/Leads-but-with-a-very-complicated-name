@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { addMember, countActiveMembers, findMemberRow, isId } from "@/lib/server/teams/access";
 import { logTeamActivity } from "@/lib/server/teams/activity";
+import { getTeamMembersLimit } from "@/lib/server/usage-limits";
 import { INVITE_MAIL_DAILY_MAX, inviteExpiresAt, TEAM_MEMBERS_MAX, type InviteRole } from "@/lib/teams";
 import { setActiveBusiness } from "@/lib/server/workspace/active";
 
@@ -223,7 +224,7 @@ export async function acceptInvite(token: string, user: { id: string; email: str
   }
   // Quien fue quitado no vuelve con un link: solo el dueño o un admin lo reactivan desde /teams.
   if (existing && existing.active === false) return { ok: false, code: "removed" };
-  if ((await countActiveMembers(business.id)) >= TEAM_MEMBERS_MAX) return { ok: false, code: "team_full" };
+  if ((await countActiveMembers(business.id)) >= Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(business.user))) return { ok: false, code: "team_full" };
 
   const patch = (data: Record<string, unknown>) => pocketBaseFetch<InviteRow>(`/api/collections/team_invites/records/${encodeURIComponent(row.id)}?fields=id,uses`, { method: "PATCH", body: JSON.stringify(data) });
   if (invite.kind === "email") {

@@ -13,6 +13,7 @@ import {
 } from "../ui";
 import { Pager } from "./list-controls";
 import { SortableTh } from "./sortable-th";
+import MembershipManager from "./membership-manager";
 import UserActivity from "./user-activity";
 
 type SubscriptionSummary = { id: string; planId: string; status: string; priceArs: number; monthlyCredits: number };
@@ -459,6 +460,7 @@ function UserDrawer({ userId, initialMode, onClose, onChanged, onUnauthorized, o
                 ) : (
                   <p className={mutedText}>{t("noSubscription")}</p>
                 )}
+                {!isOwner && <MembershipManager userId={userId} onChanged={() => { void load(); onChanged(); }} onUnauthorized={onUnauthorized} onAction={onAction} />}
               </section>
 
               {pending && (

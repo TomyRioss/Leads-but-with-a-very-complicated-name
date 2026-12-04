@@ -5,6 +5,7 @@ import { countActiveMembers, isId } from "@/lib/server/teams/access";
 import { revokeInvitesCreatedBy } from "@/lib/server/teams/invites";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 import { spentThisMonthByUser } from "@/lib/server/teams/spend";
+import { getTeamMembersLimit } from "@/lib/server/usage-limits";
 import { canGrantRole, canManageTarget, isInviteRole, isTeamRole, normalizeCap, TEAM_MEMBERS_MAX, type InviteRole, type TeamRole } from "@/lib/teams";
 
 // Casos de uso de /api/teams: lectura del equipo del negocio activo y edición de miembros.
@@ -124,7 +125,7 @@ export async function updateMember(scope: BusinessScope, id: string, patch: Memb
   } else if (!canManageTarget(scope.role, row.role)) return fail(403, "forbidden");
   // El rol admin solo lo da el dueño.
   if (patch.role !== undefined && !canGrantRole(scope.role, patch.role)) return fail(403, "forbidden");
-  if (patch.active === true && row.active !== true && (await countActiveMembers(scope.businessId)) >= TEAM_MEMBERS_MAX) return fail(409, "team_full");
+  if (patch.active === true && row.active !== true && (await countActiveMembers(scope.businessId)) >= Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(scope.userId))) return fail(409, "team_full");
   // Quitar o degradar a quien creó links: sus invitaciones vigentes dejan de servir (antes de tocar al miembro: si falla, no se quita).
   if (row.user && (patch.active === false || (patch.role === "seller" && row.role === "admin"))) await revokeInvitesCreatedBy(scope.businessId, row.user);
   const data: Record<string, unknown> = {};
