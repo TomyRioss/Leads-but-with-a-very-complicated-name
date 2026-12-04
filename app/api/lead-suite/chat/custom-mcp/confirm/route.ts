@@ -42,7 +42,7 @@ export async function POST(request: Request) {
       return withRefreshedSession(NextResponse.json({ error: "business_changed" }, { status: 409, headers: { "Cache-Control": "no-store" } }), session.token);
     }
     const result = await confirmCustomMcpProposal({ actorId: session.user.id, conversationId: body.conversationId, businessId: scope.businessId, proposalId: body.proposalId }, request.signal);
-    return withRefreshedSession(NextResponse.json(result, { headers: { "Cache-Control": "no-store" } }), session.token);
+    return withRefreshedSession(NextResponse.json({ result: result.text, isError: result.isError }, { headers: { "Cache-Control": "no-store" } }), session.token);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "unavailable";
     const status = code === "already_used" ? 409 : code === "invalid" ? 400 : code === "expired" ? 410 : code === "disconnected" ? 409 : 503;
