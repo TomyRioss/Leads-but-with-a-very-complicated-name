@@ -145,6 +145,16 @@ Fuente de los valores: OSPECTO, app/globals.css.
 - Versioná cambios con migraciones revisables. Definí claves, restricciones, índices y borrados de acuerdo con reglas reales del dominio.
 - Antes de cualquier cambio en Postgres o Supabase, leé las skills supabase y supabase-postgres-best-practices. Revisá RLS, permisos, índices, integridad y seguridad.
 
+## Ruflo (memoria, hooks y swarm)
+
+Ruflo (`npx ruflo@latest`, MCP `claude-flow`) se inicializa por proyecto con `npx -y ruflo@latest init --minimal --no-global --no-signup --no-telemetry-prompt --no-skills-sh --no-plugin-install` (crea `.mcp.json`, `.claude/settings.json`, `.claude-flow/`; no pisa `CLAUDE.md` ni `AGENTS.md`). Verificá con `ruflo init check` y `claude mcp list` (aprobar `claude-flow` al abrir `claude`). Si el MCP no responde, seguir sin él.
+
+- **Antes de la tarea:** `memory_search` con el tema (patrones, decisiones y errores previos) y `hooks_route` (o `hooks_pre-task`) para sugerir tipo de agente. CLI: `ruflo memory search -q "<tema>"`, `ruflo route task "<tarea>"`.
+- **Tarea multi-archivo:** `swarm_init` + `agent_spawn` (o subagentes del Agent tool) y `task_create` para seguimiento. Cada subagente consulta `memory_search` antes de empezar. CLI: `ruflo swarm init`, `ruflo agent spawn -t coder`.
+- **Al terminar:** `hooks_post-task` (aprendizaje) y `memory_store` con tarea, archivos, hash y lección. `hooks_post-edit` registra ediciones. `hooks_pre-command` evalúa riesgo de comandos.
+- **Otros:** `neural_train` (entrenar patrones), `hooks_pretrain` (bootstrap desde el repo), `ruflo doctor` (diagnóstico), `ruflo memory stats`.
+- Nunca guardar credenciales ni datos de clientes en memoria. Ruflo no reemplaza FEATURE-MAP, gate ni validación empírica.
+
 ## Skills disponibles en el catálogo de esta sesión
 
 La lista está normalizada para quitar aliases duplicados. Elegí solo las skills pertinentes. El catálogo puede cambiar; si falta una skill, revisá el catálogo actual antes de asumir que no existe.
