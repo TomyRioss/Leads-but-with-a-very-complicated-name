@@ -127,8 +127,9 @@ function makePinnedLookup(address: string, family: number): NonNullable<RequestO
 }
 
 /** Fetch adapter for the MCP SDK. Every request independently validates and pins DNS to the socket. */
-export const safeMcpFetch: typeof fetch = async (input, init) => {
-  const request = new Request(input, init);
+const MAX_REDIRECTS = 5;
+
+async function safeMcpFetchHop(request: Request): Promise<Response> {
   const controller = new AbortController();
   const relayAbort = () => controller.abort(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
   request.signal.addEventListener("abort", relayAbort, { once: true });
@@ -137,8 +138,8 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
   const totalTimer = setTimeout(() => controller.abort(new Error("MCP request timed out.")), TOTAL_TIMEOUT_MS);
   const cleanup = () => { clearTimeout(totalTimer); request.signal.removeEventListener("abort", relayAbort); };
   const fail = (error: unknown): never => { cleanup(); throw error; };
-  // Node's https.request never follows redirects. We reject every 3xx below,
-  // regardless of the incoming Request's redirect mode (including OAuth fetches).
+  // Node's https.request never follows redirects. 3xx responses are returned as-is;
+  // safeMcpFetch re-validates (HTTPS, public DNS, pinned socket) every hop.
   const method = request.method.toUpperCase();
   if (!(["GET", "POST", "DELETE"] as const).includes(method as "GET" | "POST" | "DELETE")) return fail(new Error("Unsupported MCP HTTP method."));
   let normalized: string;
@@ -198,7 +199,9 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
       }
       if (status >= 300 && status < 400) {
         res.destroy();
-        finishReject(new Error("MCP server redirects are disabled."));
+        settled = true;
+        cleanup();
+        resolve(new Response(null, { status, statusText: res.statusMessage, headers: responseHeaders }));
         return;
       }
       const contentLength = Number(responseHeaders.get("content-length"));
@@ -245,6 +248,32 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
     if (body.length) req.write(body);
     req.end();
   });
+};
+
+/** Fetch adapter for the MCP SDK. Follows up to 5 redirects; each hop is fully re-validated and credentials never cross origins. */
+export const safeMcpFetch: typeof fetch = async (input, init) => {
+  let request = new Request(input, init);
+  for (let hop = 0; ; hop++) {
+    const response = await safeMcpFetchHop(request.clone());
+    const location = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || response.status === 304 || !location) return response;
+    if (hop >= MAX_REDIRECTS) throw new Error("MCP server redirected too many times.");
+    let next: URL;
+    try { next = new URL(location, request.url); } catch { throw new Error("MCP server returned an invalid redirect."); }
+    normalizeCustomMcpUrl(next.toString());
+    const keepBody = response.status === 307 || response.status === 308;
+    if (!keepBody && request.method !== "GET" && request.method !== "POST") throw new Error("MCP server redirects are disabled.");
+    const headers = new Headers(request.headers);
+    if (next.origin !== new URL(request.url).origin) { headers.delete("authorization"); headers.delete("cookie"); }
+    const toGet = !keepBody && request.method === "POST";
+    if (toGet) { headers.delete("content-type"); headers.delete("content-length"); }
+    request = new Request(next, {
+      method: toGet ? "GET" : request.method,
+      headers,
+      signal: request.signal,
+      ...(!toGet && request.method === "POST" ? { body: await request.arrayBuffer() } : {}),
+    });
+  }
 };
 
 export async function openCustomMcp(
