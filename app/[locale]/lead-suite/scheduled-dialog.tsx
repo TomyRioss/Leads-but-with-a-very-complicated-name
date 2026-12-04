@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CalendarClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { CalendarClock, Info, LoaderCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
+import { Popover } from "@/app/ui/popover";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { defaultSendAt, fromLocalInput, SCHEDULED_EVENT, sendAtValid, toLocalInput } from "./schedule-picker";
 import "@/app/modal-dialog.css";
@@ -76,9 +77,39 @@ export function ScheduledButton({ children }: { children?: ReactNode }) {
         {pending ? <span className="ls-scheduled-button__count">{pending}</span> : null}
         {failed ? <span className="ls-scheduled-button__failed">{t("failedCount", { count: failed })}</span> : null}
       </button>
+      <ScheduledInfo />
       {children}
       <ScheduledDialog key={businessId} open={open} onClose={() => setOpen(false)} items={items} freeLeft={freeLeft} loadError={loadError} onReload={load} onChange={(next) => setItems((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current)} />
     </div>
+  );
+}
+
+/** Info icon next to "Programados": hover shows the help, click/tap/Enter pins it, Esc or outside click closes. Never opens the dialog. */
+function ScheduledInfo() {
+  const t = useTranslations("leadSuiteChat.scheduled");
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const [mode, setMode] = useState<"closed" | "hover" | "pinned">("closed");
+  const id = useId();
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        data-testid="scheduled-info"
+        className="relative inline-flex size-5 items-center justify-center rounded-full text-(color:--muted) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(--ash-700) after:absolute after:-inset-2 after:content-['']"
+        aria-label={t("infoLabel")}
+        aria-expanded={mode !== "closed"}
+        aria-controls={mode !== "closed" ? id : undefined}
+        onClick={(event) => { event.stopPropagation(); setMode((current) => (current === "pinned" ? "closed" : "pinned")); }}
+        onMouseEnter={() => setMode((current) => (current === "closed" ? "hover" : current))}
+        onMouseLeave={() => setMode((current) => (current === "hover" ? "closed" : current))}
+      >
+        <Info aria-hidden="true" size={12} />
+      </button>
+      <Popover open={mode !== "closed"} onClose={() => setMode("closed")} anchorRef={anchorRef} id={id} role="dialog" placement="bottom-start" offset={6} initialFocus="none" aria-label={t("infoLabel")} className="w-64 rounded-lg border border-(--line) bg-(--paper) p-2.5 text-xs leading-snug text-(color:--ink) shadow-lg">
+        <p data-testid="scheduled-info-text">{t("info")}</p>
+      </Popover>
+    </>
   );
 }
 

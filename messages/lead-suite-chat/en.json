@@ -714,6 +714,8 @@
     },
     "scheduled": {
       "button": "Scheduled",
+      "infoLabel": "What scheduled messages are",
+      "info": "WhatsApp and email messages Leadtita left scheduled to send later. From here you can view, edit or cancel them.",
       "failedCount": "{count, plural, one {# failed} other {# failed}}",
       "title": "Scheduled",
       "intro": "Emails and WhatsApp messages Leadtita sends on the date you chose. You can edit, reschedule or cancel them before they go out.",

@@ -714,6 +714,8 @@
     },
     "scheduled": {
       "button": "Programados",
+      "infoLabel": "Qué son los programados",
+      "info": "Mensajes de WhatsApp y correo que Leadtita dejó programados para enviarse más tarde. Desde aquí los ves, editas o cancelas.",
       "failedCount": "{count, plural, one {# falló} other {# fallaron}}",
       "title": "Programados",
       "intro": "Correos y WhatsApp que Leadtita envía en la fecha que elegiste. Puedes editarlos, reprogramarlos o cancelarlos antes de que salgan.",
