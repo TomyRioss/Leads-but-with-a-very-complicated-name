@@ -50,8 +50,8 @@
 .leads-sidebar__tab svg { flex: none; }
 .leads-sidebar__tab:hover { background: var(--lime-dark); }
 .leads-sidebar__tab:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
-/* Open: la pestaña no desaparece; queda pegada al borde izquierdo del cajón y se mueve con él (sirve de asa para cerrar). */
-.leads-sidebar__tab.is-open { transform: translate(calc(var(--leads-w) * -1), -50%); }
+/* Open: la pestaña no desaparece; queda pegada a la franja lima del cajón (por encima de su sombra, sin sombra propia) y se mueve con él (sirve de asa para cerrar). */
+.leads-sidebar__tab.is-open { z-index: 5; transform: translate(calc(var(--leads-w) * -1), -50%); box-shadow: none; }
 /* Móvil: solo el icono (40×46) para no tapar botones de las tarjetas; el nombre queda en aria-label. */
 @media (max-width: 640px) {
   .leads-sidebar__tab { gap: 0; padding: 12px 9px; border-radius: 12px 0 0 12px; }
@@ -63,7 +63,7 @@
 .leadtita-main > .ls-chat { min-width: 0; }
 .leads-sidebar { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: var(--leads-w); overflow: hidden; border-radius: 14px 0 0 14px; background: var(--paper); box-shadow: -12px 0 32px rgb(23 25 24 / 0.12); transform: translateX(100%); visibility: hidden; transition: transform 280ms var(--leads-ease), visibility 0s linear 280ms; }
 .leads-sidebar.is-open { transform: none; visibility: visible; transition: transform 280ms var(--leads-ease); }
-.leads-sidebar__panel { display: flex; flex-direction: column; width: 100%; height: 100%; border-left: 4px solid var(--lime); }
+.leads-sidebar__panel { display: flex; flex-direction: column; width: 100%; height: 100%; border-left: 8px solid var(--lime); }
 .leads-sidebar__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 12px 10px 16px; }
 .leads-sidebar__head h2 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 680; letter-spacing: -0.02em; }
 .leads-sidebar__section-tabs { display: flex; gap: 4px; margin: 0 12px 8px; padding: 3px; border-radius: 10px; background: var(--ash-100); }
@@ -130,6 +130,7 @@
   /* Angosto: el cajón cubre toda la altura de la pantalla (incluida la barra superior). */
   .leadtita-main { --leads-w: min(340px, calc(100vw - 32px)); }
   .leads-sidebar { position: fixed; z-index: 40; }
+  .leads-sidebar__tab.is-open { z-index: 41; }
   /* Táctil: objetivos de al menos 40px. */
   .leads-sidebar__close { width: 40px; height: 40px; }
   .leads-sidebar__section-tabs button, .leads-sidebar__view, .leads-sidebar__search input, .leads-sidebar__model-actions button { min-height: 40px; }
