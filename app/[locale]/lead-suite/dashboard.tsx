@@ -9,10 +9,10 @@ import { BrandMark } from "@/app/brand-logo";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { useActiveBusinessId } from "@/app/active-business";
 import { invalidateLeadSuite, prefetch, useSwr } from "@/lib/client/use-swr";
-import type { LeadContact, LeadMatch } from "@/lib/lead-suite";
-import { CardPager, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
+import { CONTACTED_LEADS_LIMIT, type ContactedLead, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
+import { CardPager, CONTACTED_PAGE_SIZE, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
 import { AutoUpdateToggle } from "./auto-update-toggle";
-import { ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
+import { channelIcons, ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
 import { ReplyThreadDialog } from "./reply-thread";
@@ -75,6 +75,42 @@ function PendingCard({ leads, formatDateTime }: { leads: LeadMatch[]; formatDate
         </ul>
       ) : <p className="ls-muted">{t("pendingEmpty")}</p>}
       <CardPager section={t("pending")} page={page} total={total} onPage={setPage} />
+    </section>
+  );
+}
+
+/** Leads contactados en el rango elegido (más reciente primero): canal y fecha del último contacto, y estado actual. */
+function ContactedCard({ leads, total, formatDateTime }: { leads: ContactedLead[]; total: number; formatDateTime: (value: string) => string }) {
+  const t = useTranslations("leadSuite");
+  const { page, total: pages, setPage, pageItems } = usePagedItems(leads, CONTACTED_PAGE_SIZE);
+  return (
+    <section className="ls-card flex flex-col" aria-label={t("contacted")} data-testid="ls-contacted-card">
+      <h2 className="ls-card-title">{t("contacted")}</h2>
+      {leads.length ? (
+        <ul className="ls-list mb-3">
+          {pageItems.map((lead) => {
+            const Icon = channelIcons[lead.channel];
+            return (
+              <li key={lead.leadId}>
+                <div className="ls-list-head">
+                  <strong>{lead.name}</strong>
+                  <span className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                    {lead.category && <span className="ls-chip">{lead.category}</span>}
+                    <span className="ls-chip" data-status={lead.status}>{t(`statuses.${lead.status}`)}</span>
+                  </span>
+                </div>
+                <span className="ls-muted inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="inline-flex items-center gap-1"><Icon size={13} aria-hidden />{t(`channels.${lead.channel}`)}</span>
+                  <span>{formatDateTime(lead.contactedAt)}</span>
+                  <span>{t("contactedCount", { count: lead.contactsInRange })}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="ls-muted">{t("contactedEmpty")}</p>}
+      {leads.length >= CONTACTED_LEADS_LIMIT && total > leads.length && <p className="ls-muted mb-3">{t("contactedMore", { shown: leads.length, total })}</p>}
+      <CardPager section={t("contacted")} page={page} total={pages} onPage={setPage} />
     </section>
   );
 }
@@ -183,6 +219,7 @@ export function LeadSuiteDashboard() {
   let summary: ReactNode = dataState;
   if (data && hasActivity) {
     const { metrics, recentContacts } = data;
+    const contactedLeads = data.contactedLeads ?? [];
     summary = (
       <>
         <div className="ls-kpis">
@@ -191,6 +228,7 @@ export function LeadSuiteDashboard() {
           <Kpi icon={TrendingUp} label={t("kpiReplyRate")} value={format.number(metrics.replyRate, { style: "percent", maximumFractionDigits: 0 })} />
           <Kpi icon={CalendarClock} label={t("kpiPending")} value={format.number(metrics.pendingFollowUps.length)} />
         </div>
+        <ContactedCard leads={contactedLeads} total={metrics.leadsContactedInRange} formatDateTime={formatDateTime} />
         <div className="ls-grid">
           <PendingCard leads={metrics.pendingFollowUps} formatDateTime={formatDateTime} />
           <RecentRepliesCard

@@ -229,6 +229,49 @@ export function computeLeadSuiteMetrics(
   };
 }
 
+/** Leads contactados que viajan a la tarjeta "Contactados" (se paginan en el cliente). */
+export const CONTACTED_LEADS_LIMIT = 50;
+export interface ContactedLead {
+  leadId: string;
+  name: string;
+  category: string;
+  /** Canal y fecha del último contacto dentro del rango. */
+  channel: ContactChannel;
+  contactedAt: string;
+  /** Contactos registrados a este lead dentro del rango. */
+  contactsInRange: number;
+  /** Estado efectivo del lead (misma regla que "Por estado"). */
+  status: LeadContactStatus;
+}
+
+/** Leads con al menos un contacto en el rango, el más reciente primero. Mismo conjunto que `leadsContactedInRange`, salvo leads que ya no existen. */
+export function selectContactedInRange(
+  contacts: MetricsContactRow[],
+  leads: Map<string, LeadMatch>,
+  range: { from: string; to: string },
+  limit: number = CONTACTED_LEADS_LIMIT,
+): ContactedLead[] {
+  const from = new Date(range.from).getTime();
+  const to = new Date(range.to).getTime();
+  const replies = summarizeReplies(contacts);
+  const byLead = new Map<string, ContactedLead>();
+  for (const contact of contacts) {
+    const time = new Date(contact.contactedAt).getTime();
+    if (time < from || time > to) continue;
+    const lead = leads.get(contact.leadId);
+    if (!lead) continue;
+    const entry = byLead.get(contact.leadId);
+    if (!entry) {
+      const status = effectiveLeadStatus(contact.leadId, lead.contactStatus, replies);
+      byLead.set(contact.leadId, { leadId: contact.leadId, name: lead.name, category: lead.category, channel: contact.channel, contactedAt: contact.contactedAt, contactsInRange: 1, status: status === "not_contacted" ? "contacted" : status });
+      continue;
+    }
+    entry.contactsInRange++;
+    if (time > new Date(entry.contactedAt).getTime()) { entry.channel = contact.channel; entry.contactedAt = contact.contactedAt; }
+  }
+  return [...byLead.values()].sort((a, b) => Date.parse(b.contactedAt) - Date.parse(a.contactedAt)).slice(0, limit);
+}
+
 const NAME_STOPWORDS = new Set(["llc", "inc", "sa", "srl", "sas", "ltd", "co", "the", "de", "del", "la", "las", "el", "los", "y", "and", "&"]);
 
 /** Lowercase, no accents, alphanumerics separated by single spaces. */

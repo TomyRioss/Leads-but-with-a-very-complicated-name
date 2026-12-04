@@ -1,5 +1,5 @@
 import { fetchJson, type Query } from "@/lib/client/use-swr";
-import type { LeadContact, LeadContactStatus, LeadMatch, LeadSuiteMetrics } from "@/lib/lead-suite";
+import type { ContactedLead, LeadContact, LeadContactStatus, LeadMatch, LeadSuiteMetrics } from "@/lib/lead-suite";
 import type { DailyAnalysis, InsightMetrics } from "@/lib/server/lead-suite-insights";
 import type { WeeklyView } from "@/lib/server/lead-suite-weekly-view";
 
@@ -9,7 +9,7 @@ import type { WeeklyView } from "@/lib/server/lead-suite-weekly-view";
 
 const DAY_MS = 86_400_000;
 
-export type DashboardData = { businessId?: string; metrics: LeadSuiteMetrics; recentContacts: LeadContact[] };
+export type DashboardData = { businessId?: string; metrics: LeadSuiteMetrics; /** Ausente en respuestas viejas o simuladas. */ contactedLeads?: ContactedLead[]; recentContacts: LeadContact[] };
 export type InsightsData = { businessId?: string; metrics: InsightMetrics; analysis: DailyAnalysis; refreshesLeft: number };
 // registeredIn: nombre del otro negocio de la cuenta donde el lead ya estaba registrado (se agregó a este sin cobrar).
 export type LeadRow = LeadMatch & { registeredIn?: string };

@@ -3,12 +3,14 @@ import {
   fromPbDate,
   isContactStatus,
   REPLY_STATUSES,
+  selectContactedInRange,
   selectRecentReplies,
   normalizeChannel,
   normalizeForMatch,
   normalizeLeadStatus,
   toPbDate,
   weekStartIso,
+  type ContactedLead,
   type ContactStatus,
   type LeadContact,
   type LeadContactStatus,
@@ -501,11 +503,8 @@ async function recentReplies(contactFilter: string, limit: number): Promise<Lead
   return selectRecentReplies([...replies, ...sent], size);
 }
 
-export async function getLeadSuiteMetrics(scope: BusinessScope, range: { from: string; to: string }): Promise<LeadSuiteMetrics> {
-  const from = validIso(range.from);
-  const to = validIso(range.to);
-  if (!from || !to) throw new Error("Invalid range.");
-  // Two independent queries in parallel: all contacts (light fields) and all contacted leads.
+/** Contactos (campos livianos) y leads contactados del negocio: base común de las métricas y de la lista "Contactados". */
+async function loadMetricsInputs(scope: BusinessScope) {
   const [contactRows, leadRows] = await withScope(scope, (f) => Promise.all([
     fetchAllPages<{ id: string; lead: string; channel: string; status: string; contacted_at: string }>("lead_contacts", {
       filter: f.contact,
@@ -526,8 +525,28 @@ export async function getLeadSuiteMetrics(scope: BusinessScope, range: { from: s
     status: row.status,
     contactedAt: fromPbDate(row.contacted_at) ?? row.contacted_at,
   }));
-  const leads = new Map(leadRows.map((row) => [row.id, toLead(row)]));
-  return computeLeadSuiteMetrics(contacts, leads, { from, to });
+  return { contacts, leads: new Map(leadRows.map((row) => [row.id, toLead(row)])) };
+}
+
+function validRange(range: { from: string; to: string }) {
+  const from = validIso(range.from);
+  const to = validIso(range.to);
+  if (!from || !to) throw new Error("Invalid range.");
+  return { from, to };
+}
+
+export async function getLeadSuiteMetrics(scope: BusinessScope, range: { from: string; to: string }): Promise<LeadSuiteMetrics> {
+  const checked = validRange(range);
+  // Two independent queries in parallel: all contacts (light fields) and all contacted leads.
+  const { contacts, leads } = await loadMetricsInputs(scope);
+  return computeLeadSuiteMetrics(contacts, leads, checked);
+}
+
+/** Métricas y lista de leads contactados del rango con una sola carga de datos (pestaña "Contactados"). */
+export async function getLeadSuiteDashboard(scope: BusinessScope, range: { from: string; to: string }): Promise<{ metrics: LeadSuiteMetrics; contactedLeads: ContactedLead[] }> {
+  const checked = validRange(range);
+  const { contacts, leads } = await loadMetricsInputs(scope);
+  return { metrics: computeLeadSuiteMetrics(contacts, leads, checked), contactedLeads: selectContactedInRange(contacts, leads, checked) };
 }
 
 export async function listWeeklyReportUsers(page: number): Promise<{ items: { id: string; email: string; name: string; locale: string }[]; totalPages: number }> {

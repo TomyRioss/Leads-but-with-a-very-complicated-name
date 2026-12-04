@@ -6,6 +6,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 // Ítems por página: cada tarjeta con una página llena no pasa de ~730px a 1440 de ancho (sin scroll interno).
 export const PENDING_PAGE_SIZE = 9;
+/** Lista "Contactados": filas de dos líneas, como los seguimientos pendientes. */
+export const CONTACTED_PAGE_SIZE = 9;
 /** Las filas de respuesta son más altas (acciones de 32px) y la tarjeta suma la barra "Seleccionar todos". */
 export const REPLIES_PAGE_SIZE = 7;
 
