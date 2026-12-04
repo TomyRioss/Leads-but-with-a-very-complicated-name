@@ -1,0 +1,12 @@
+{
+  "Connectors": {
+    "metaTitle": "Connectors | Leadta",
+    "title": "Connectors",
+    "intro": "Connect MCP servers and custom connectors so Leadtita can use them with your confirmation.",
+    "personalTitle": "Personal",
+    "personalNote": "Only for your account. Includes the MCP servers you add and the apps connected to Leadta.",
+    "businessTitle": "Business",
+    "businessNote": "Shared with the {name} team. The business owner manages them.",
+    "businessNone": "You have no active business yet. Create or pick one to add business connectors."
+  }
+}

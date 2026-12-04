@@ -17,7 +17,7 @@ test("IR A EQUIPOS: menú de la cuenta sin Integraciones y con Equipos hacia /te
   await page.goto("/negocios");
   await page.getByRole("button", { name: user.email }).click();
   const menu = page.getByRole("menu", { name: user.email });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Equipos", "Soporte de ventas"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Equipos", "Conectores", "Soporte de ventas"]);
   await expect(menu.getByRole("menuitem", { name: "Integraciones" })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: "Equipos" })).toHaveAttribute("href", "/teams");
   if (process.env.MENU_SHOT) await page.screenshot({ path: process.env.MENU_SHOT });

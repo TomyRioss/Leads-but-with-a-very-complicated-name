@@ -52,14 +52,15 @@ type CustomMcpStatus = "loading" | "ready" | "error";
 const CUSTOM_MCP_URL = "/api/integrations/custom-mcp";
 
 /** Administración de servidores MCP externos. El chat consume estas conexiones desde otra superficie. */
-function CustomMcpCard({ businessId, businessName }: { businessId: string; businessName: string }) {
+export function CustomMcpCard({ businessId, businessName, fixedScope }: { businessId: string; businessName: string; fixedScope?: McpScope }) {
   const t = useTranslations("integrations.customMcp");
   const titleId = useId();
   const [status, setStatus] = useState<CustomMcpStatus>("loading");
   const [hasActivePlan, setHasActivePlan] = useState(false);
   const [business, setBusiness] = useState<{ id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null>(null);
   const [connections, setConnections] = useState<CustomMcpConnection[]>([]);
-  const [scope, setScope] = useState<McpScope>("account");
+  const [pickedScope, setScope] = useState<McpScope>("account");
+  const scope = fixedScope ?? pickedScope;
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [authMode, setAuthMode] = useState<"none" | "token" | "oauth">("none");
@@ -180,7 +181,7 @@ function CustomMcpCard({ businessId, businessName }: { businessId: string; busin
       {status === "loading" && <p className="gdrive-state" role="status">{t("loading")}</p>}
       {error && <p className="gdrive-error" role="alert">{error}{status === "error" && <button type="button" className="gdrive-link" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" /> {t("retry")}</button>}</p>}
       {notice && <p className="apps-notice" role="status">{notice}</p>}
-      {status === "ready" && <label className="custom-mcp-scope">{t("scopeLabel")}<select value={scope} onChange={(event) => { setScope(event.target.value as McpScope); setToken(""); setClientId(""); setClientSecret(""); setError(""); }}>
+      {status === "ready" && !fixedScope && <label className="custom-mcp-scope">{t("scopeLabel")}<select value={scope} onChange={(event) => { setScope(event.target.value as McpScope); setToken(""); setClientId(""); setClientSecret(""); setError(""); }}>
         <option value="account">{t("accountScope")}</option>
         {business && <option value="business">{t("businessScope", { name: business.name || businessName || t("activeBusiness") })}</option>}
       </select></label>}
@@ -219,7 +220,7 @@ function CustomMcpCard({ businessId, businessName }: { businessId: string; busin
 }
 
 /** Negocio activo (GET /api/businesses); se vuelve a pedir con ACTIVE_BUSINESS_EVENT. `generation` sube solo cuando cambia. Los errores se ignoran. */
-function useActiveBusiness() {
+export function useActiveBusiness() {
   const [state, setState] = useState<{ business: Business | null; generation: number }>({ business: null, generation: 0 });
   useEffect(() => {
     let seq = 0;
@@ -251,7 +252,7 @@ const GRANTS_URL = "/api/oauth/grants";
 const SCOPE_ORDER = ["read", "write", "credits", "send"] as const;
 
 /** Apps conectadas por OAuth (claude.ai, ChatGPT…): lista, desconectar con confirmación inline y cómo conectar. Solo con sesión. */
-function ConnectedAppsCard() {
+export function ConnectedAppsCard() {
   const t = useTranslations("integrations.apps");
   const { canManageBusiness } = useTeamAccess();
   const format = useFormatter();

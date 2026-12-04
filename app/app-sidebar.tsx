@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeDollarSign, Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { BadgeDollarSign, Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -19,7 +19,7 @@ import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, rea
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams";
+  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -323,6 +323,10 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
                     <span>{s("navTeams")}</span>
                   </Link>
                 ) : null}
+                <Link role="menuitem" className="side-nav-item" href="/conectores" aria-current={active === "connectors" ? "page" : undefined} onClick={close}>
+                  <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{s("navConnectors")}</span>
+                </Link>
                 <a role="menuitem" className="side-nav-item" href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
                   <Headset className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s("salesSupport")}</span>
