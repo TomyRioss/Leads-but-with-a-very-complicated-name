@@ -55,6 +55,15 @@ export function useActiveBusinessId(): string {
   return useSyncExternalStore(subscribeBusinesses, readActiveId, serverActiveId);
 }
 
+/**
+ * El servidor respondió con otro negocio activo que el de la caché (p. ej. /explorar lo cambió al reclamar y la caché quedó vieja):
+ * vuelve a pedir la lista. true = la caché ya apunta a ese negocio (los suscriptores se recargan solos con el id nuevo).
+ */
+export async function syncActiveBusiness(payloadBusinessId: string): Promise<boolean> {
+  await loadBusinesses();
+  return readBusinessCache()?.activeId === payloadBusinessId;
+}
+
 /** ¿La respuesta es del negocio activo? Sin id activo conocido o sin businessId en el payload no hay con qué descartarla. */
 export function isForActiveBusiness(activeId: string, payloadBusinessId: unknown): boolean {
   return !activeId || typeof payloadBusinessId !== "string" || !payloadBusinessId || payloadBusinessId === activeId;

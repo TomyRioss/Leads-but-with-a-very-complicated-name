@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { isForActiveBusiness, syncActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { useFormatter, useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
@@ -103,7 +103,13 @@ export function ProposalsView() {
       requestJson<Partial<ProposalFeedPage>>(feedUrl()),
       campaignId ? requestJson<{ campaigns: SalesCampaign[] }>("/api/sales-campaigns") : Promise.resolve(null),
     ]);
-    if (request !== requestRef.current || (result.ok && !isForActiveBusiness(businessId, result.data.businessId))) return;
+    if (request !== requestRef.current) return;
+    if (result.ok && !isForActiveBusiness(businessId, result.data.businessId)) {
+      // Otro negocio activo que el de la caché (el reclamo de /explorar lo cambia en el servidor): se refresca la caché y el cambio de id recarga.
+      // Si no se pudo alinear y esta sigue siendo la última petición, error con reintento en vez de cargar para siempre.
+      if (!(await syncActiveBusiness(String(result.data.businessId))) && request === requestRef.current) setError(t("errLoad"));
+      return;
+    }
     if (campaigns?.ok) setCampaignName(campaigns.data.campaigns?.find((item) => item.id === campaignId)?.name ?? "");
     if (!result.ok) {
       if (result.status === 401) return router.replace("/");
