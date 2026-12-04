@@ -385,6 +385,8 @@ body {
   0% { box-shadow: 0 0 0 0 rgb(201 233 79 / 0.8); }
   70%, 100% { box-shadow: 0 0 0 0.45em rgb(201 233 79 / 0); }
 }
+/* Pantalla de carga de rutas (app/ui/loading-screen.tsx): fade-in corto; el retraso va en la clase de animación. */
+@keyframes loading-screen-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .brand-mark-loading, .brand-mark-loading .brand-mark-dot { animation: none; } }
 
 .brand-mark-dot {

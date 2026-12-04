@@ -178,5 +178,8 @@
     "resetIntro": "Recibimos un pedido para restablecer la contraseña de tu cuenta de Leadta. Toca el botón para elegir una nueva.",
     "resetButton": "Elegir contraseña nueva",
     "resetExpiration": "Este enlace vence en 1 hora y sirve una sola vez. Si no lo pediste, ignora este correo: tu contraseña no cambia."
+  },
+  "LoadingScreen": {
+    "label": "Cargando"
   }
 }

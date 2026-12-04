@@ -104,3 +104,4 @@ GENERAR LINK CON UTM | "/owner?s=analiticas" > "Generador de links con UTM" > Re
 ENVIAR FEEDBACK | Sidebar > Botón "Comentarios (+25 créditos)" > POST "/api/feedback"
 ESTADO DEL SERVICIO | GET "/api/status"
 PÁGINA 404 | Ruta inexistente > Not found
+PANTALLA DE CARGA | Cualquier ruta de "/[locale]/..." mientras carga > "app/[locale]/loading.tsx" > <LoadingScreen> (app/ui/loading-screen.tsx): fondo oscuro fijo, wordmark "Leadta." con punto lime, spinner fino lime, aparece con 200 ms de retraso y fade de 180 ms, sin giro con prefers-reduced-motion, role="status" con texto sr-only traducido (messages/errors "LoadingScreen") · e2e/loading-screen.spec.ts
