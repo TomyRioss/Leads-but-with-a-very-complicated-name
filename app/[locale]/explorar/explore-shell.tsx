@@ -10,6 +10,7 @@ import { CampaignsStep, CompetitorsStep, Favicon, LeadsStep, ProposalsStep, Rese
 import { SignupDialog } from "./signup-dialog";
 import { ProductSummary } from "./product-edit";
 import { getSession } from "@/lib/client/session";
+import { loadBusinesses } from "@/app/active-business";
 
 const FIELD = {
   research: "product",
@@ -104,7 +105,11 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ edits }),
-    }).then((response) => response.status, () => 0));
+    }).then((response) => response.status, () => 0)).then(async (status) => {
+      // El claim deja el negocio nuevo activo en el servidor: refrescar la caché del selector antes de seguir (sidebar y vistas lo leen de ahí).
+      if (status === 200) await loadBusinesses();
+      return status;
+    });
     const tracked: Promise<number> = request.then((status) => {
       if (status !== 200 && claimRef.current === tracked) claimRef.current = null;
       return status;
