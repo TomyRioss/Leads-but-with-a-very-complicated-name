@@ -137,7 +137,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
     <div className="side-nav-business grid grid-cols-1 gap-1.5">
       {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
       <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
-      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--line) bg-(--paper)">
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--lime) bg-(--lime)! text-(color:--ink) hover:bg-(--lime-dark)!">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
         <span className="min-w-0 flex-1 truncate">{active.name}</span>
         <RoleBadge role={activeRole} />
@@ -148,12 +148,12 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
           const isActive = item.id === active.id;
           return (
             <div key={item.id} className="flex min-w-0 items-center gap-1 pr-1">
-              <button type="button" role="menuitem" className={`${SWITCHER_ITEM} flex-1`} aria-current={isActive ? "true" : undefined} disabled={Boolean(switching)} onClick={() => void select(item.id)}>
+              <button type="button" role="menuitem" className={`${SWITCHER_ITEM} flex-1${isActive ? " bg-(--lime) hover:bg-(--lime-dark)" : ""}`} aria-current={isActive ? "true" : undefined} disabled={Boolean(switching)} onClick={() => void select(item.id)}>
                 <Favicon domain={item.domain} size={20} plain />
                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
                 <RoleBadge role={roleIn(access, item.id)} />
                 {switching === item.id ? <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-(color:--ash-300) border-t-(color:--ink) motion-reduce:animate-none" aria-hidden="true" />
-                  : isActive ? <Check size={16} strokeWidth={2.2} className="shrink-0 text-(color:--lime-dark)" aria-label={t("active")} /> : null}
+                  : isActive ? <Check size={16} strokeWidth={2.2} className="shrink-0 text-(color:--ink)" aria-label={t("active")} /> : null}
               </button>
             </div>
           );
