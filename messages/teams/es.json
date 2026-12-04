@@ -123,10 +123,120 @@
       "goHome": "Ir al inicio",
       "context": "Te estás uniendo a {business} como {role}."
     },
+    "metrics": {
+      "title": "Métricas del equipo",
+      "intro": "Cómo trabaja cada persona y el equipo en este negocio. Solo lo ven el dueño y los administradores.",
+      "loading": "Cargando las métricas…",
+      "errLoad": "No pudimos cargar las métricas.",
+      "truncated": "Hay mucha actividad en este período: los números pueden estar incompletos. Probá con un período más corto.",
+      "unavailable": "Falta una fuente de datos del equipo: algunas métricas aparecen en cero.",
+      "emptyTitle": "Sin datos en este período",
+      "emptyText": "Cuando el equipo cree lotes, contacte leads o cambie etapas, vas a ver las métricas acá.",
+      "filters": {
+        "label": "Filtros de métricas",
+        "period": "Período",
+        "days": "Últimos {days} días",
+        "member": "Vendedor",
+        "allMembers": "Todo el equipo"
+      },
+      "kpi": {
+        "leads": "Leads asignados",
+        "leadsHint": "En lotes creados en el período",
+        "activity": "Actividad",
+        "activityHint": "Acciones de trabajo registradas",
+        "answered": "Leads contestados",
+        "answeredHint": "Pasaron a respondió, reunión o ganado",
+        "progress": "Avance en el flujo",
+        "progressHint": "Etapas avanzadas en el CRM",
+        "firstContact": "Tiempo al primer contacto",
+        "firstContactHint": "Mediana desde que entra el lead",
+        "reply": "Tiempo de respuesta del lead",
+        "replyHint": "Mediana desde el contacto hasta su respuesta",
+        "none": "Sin datos"
+      },
+      "ranking": {
+        "title": "Ranking de vendedores",
+        "intro": "Los 5 mejores del período en cada categoría.",
+        "filtered": "Quitá el filtro de vendedor para ver el ranking del equipo.",
+        "empty": "Sin datos todavía",
+        "position": "Puesto {position}",
+        "leads": "Leads",
+        "activity": "Actividad",
+        "answered": "Contestados",
+        "progress": "Progreso del flujo"
+      },
+      "chart": {
+        "kindLabel": "Tipo de gráfico",
+        "bar": "Barras",
+        "pie": "Torta",
+        "line": "Líneas",
+        "metric": "Métrica",
+        "others": "Otros",
+        "noData": "Sin datos para graficar",
+        "byMember": "Comparativa por vendedor",
+        "byType": "Actividad por tipo",
+        "byDay": "Evolución por día",
+        "funnel": "Embudo del flujo CRM",
+        "funnelHint": "Leads que alcanzaron cada etapa y % sobre la etapa anterior."
+      },
+      "metric": {
+        "leads": "Leads asignados",
+        "activity": "Actividad",
+        "messages": "Mensajes enviados",
+        "statusChanges": "Cambios de etapa",
+        "answered": "Contestados",
+        "progress": "Avance en el flujo"
+      },
+      "type": {
+        "searches": "Búsquedas",
+        "notes": "Notas",
+        "calls": "Llamadas",
+        "whatsapp": "WhatsApp",
+        "emails": "Emails",
+        "scheduled": "Programados",
+        "statusChanges": "Cambios de etapa"
+      },
+      "series": {
+        "activity": "Actividad",
+        "answered": "Contestados",
+        "progress": "Avance",
+        "messages": "Mensajes"
+      },
+      "stage": {
+        "assigned": "Asignados",
+        "contacted": "Contactados",
+        "replied": "Respondieron",
+        "meeting": "Reunión",
+        "won": "Ganados"
+      },
+      "table": {
+        "title": "Detalle por vendedor",
+        "caption": "Métricas por vendedor",
+        "member": "Vendedor",
+        "leads": "Leads",
+        "activity": "Actividad",
+        "messages": "Mensajes",
+        "notes": "Notas",
+        "calls": "Llamadas",
+        "stages": "Cambios de etapa",
+        "answered": "Contestados",
+        "progress": "Avance",
+        "answerRate": "% contestados",
+        "firstContact": "Primer contacto",
+        "reply": "Respuesta del lead",
+        "total": "Equipo"
+      },
+      "duration": {
+        "minutes": "{value} min",
+        "hours": "{value} h",
+        "days": "{value} d"
+      }
+    },
     "tabs": {
       "label": "Secciones del equipo",
       "members": "Miembros",
-      "activity": "Actividad"
+      "activity": "Actividad",
+      "metrics": "Métricas"
     },
     "activity": {
       "title": "Actividad del equipo",

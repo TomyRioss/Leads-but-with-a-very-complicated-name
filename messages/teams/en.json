@@ -123,10 +123,120 @@
       "goHome": "Go to home",
       "context": "You are joining {business} as {role}."
     },
+    "metrics": {
+      "title": "Team metrics",
+      "intro": "How each person and the team work in this business. Only the owner and admins see this.",
+      "loading": "Loading metrics…",
+      "errLoad": "We could not load the metrics.",
+      "truncated": "This period has a lot of activity: the numbers can be incomplete. Try a shorter period.",
+      "unavailable": "A team data source is missing: some metrics show zero.",
+      "emptyTitle": "No data in this period",
+      "emptyText": "When the team creates batches, contacts leads or changes stages, the metrics show here.",
+      "filters": {
+        "label": "Metrics filters",
+        "period": "Period",
+        "days": "Last {days} days",
+        "member": "Seller",
+        "allMembers": "Whole team"
+      },
+      "kpi": {
+        "leads": "Assigned leads",
+        "leadsHint": "In batches created in the period",
+        "activity": "Activity",
+        "activityHint": "Work actions recorded",
+        "answered": "Answered leads",
+        "answeredHint": "Moved to replied, meeting or won",
+        "progress": "Flow progress",
+        "progressHint": "CRM stages advanced",
+        "firstContact": "Time to first contact",
+        "firstContactHint": "Median from when the lead enters",
+        "reply": "Lead reply time",
+        "replyHint": "Median from contact to the lead reply",
+        "none": "No data"
+      },
+      "ranking": {
+        "title": "Seller ranking",
+        "intro": "The top 5 of the period in each category.",
+        "filtered": "Remove the seller filter to see the team ranking.",
+        "empty": "No data yet",
+        "position": "Place {position}",
+        "leads": "Leads",
+        "activity": "Activity",
+        "answered": "Answered",
+        "progress": "Flow progress"
+      },
+      "chart": {
+        "kindLabel": "Chart type",
+        "bar": "Bars",
+        "pie": "Pie",
+        "line": "Lines",
+        "metric": "Metric",
+        "others": "Others",
+        "noData": "No data to chart",
+        "byMember": "Comparison by seller",
+        "byType": "Activity by type",
+        "byDay": "Trend by day",
+        "funnel": "CRM flow funnel",
+        "funnelHint": "Leads that reached each stage and % of the previous stage."
+      },
+      "metric": {
+        "leads": "Assigned leads",
+        "activity": "Activity",
+        "messages": "Messages sent",
+        "statusChanges": "Stage changes",
+        "answered": "Answered",
+        "progress": "Flow progress"
+      },
+      "type": {
+        "searches": "Searches",
+        "notes": "Notes",
+        "calls": "Calls",
+        "whatsapp": "WhatsApp",
+        "emails": "Emails",
+        "scheduled": "Scheduled",
+        "statusChanges": "Stage changes"
+      },
+      "series": {
+        "activity": "Activity",
+        "answered": "Answered",
+        "progress": "Progress",
+        "messages": "Messages"
+      },
+      "stage": {
+        "assigned": "Assigned",
+        "contacted": "Contacted",
+        "replied": "Replied",
+        "meeting": "Meeting",
+        "won": "Won"
+      },
+      "table": {
+        "title": "Detail by seller",
+        "caption": "Metrics by seller",
+        "member": "Seller",
+        "leads": "Leads",
+        "activity": "Activity",
+        "messages": "Messages",
+        "notes": "Notes",
+        "calls": "Calls",
+        "stages": "Stage changes",
+        "answered": "Answered",
+        "progress": "Progress",
+        "answerRate": "% answered",
+        "firstContact": "First contact",
+        "reply": "Lead reply",
+        "total": "Team"
+      },
+      "duration": {
+        "minutes": "{value} min",
+        "hours": "{value} h",
+        "days": "{value} d"
+      }
+    },
     "tabs": {
       "label": "Team sections",
       "members": "Members",
-      "activity": "Activity"
+      "activity": "Activity",
+      "metrics": "Metrics"
     },
     "activity": {
       "title": "Team activity",

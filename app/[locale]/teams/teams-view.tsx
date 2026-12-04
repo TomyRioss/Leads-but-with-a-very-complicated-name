@@ -2,18 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Activity, ShieldOff, Users } from "lucide-react";
+import { Activity, ChartColumn, ShieldOff, Users } from "lucide-react";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/active-business";
 import { useRouter } from "@/i18n/navigation";
 import { EmptyState, ErrorBanner, LoadingState, PageHeader, FOCUS, requestJson } from "@/app/workspace/workspace-ui";
 import { ActivityPanel } from "./activity-panel";
 import { InviteForm, InvitesList } from "./invite-panel";
 import { MembersList } from "./members-list";
+import { MetricsPanel } from "./metrics-panel";
 import { useTeamError } from "./team-ui";
 import type { TeamInvite, TeamMember, TeamPayload } from "./teams-types";
 
-type Tab = "members" | "activity";
-const TABS = ["members", "activity"] as const;
+type Tab = "members" | "activity" | "metrics";
+const TABS = ["members", "activity", "metrics"] as const;
+const TAB_ICON = { members: Users, activity: Activity, metrics: ChartColumn } as const;
 
 /** Shell estático: la sesión y los datos (/api/teams) se piden en el cliente. 403 = sin permiso, sin mostrar datos. */
 export function TeamsView() {
@@ -25,7 +27,7 @@ export function TeamsView() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [tab, setTab] = useState<Tab>("members");
-  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ members: null, activity: null });
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ members: null, activity: null, metrics: null });
 
   const load = useCallback(async () => {
     setError("");
@@ -80,7 +82,7 @@ export function TeamsView() {
         <>
           <div role="tablist" aria-label={t("tabs.label")} className="mb-5 inline-flex rounded-xl border border-(color:--line) bg-(--ash-50) p-1">
             {TABS.map((id) => {
-              const Icon = id === "members" ? Users : Activity;
+              const Icon = TAB_ICON[id];
               return (
                 <button key={id} ref={(node) => { tabRefs.current[id] = node; }} type="button" role="tab" id={`teams-tab-${id}`} aria-selected={tab === id} aria-controls={`teams-panel-${id}`} tabIndex={tab === id ? 0 : -1}
                   onClick={() => setTab(id)} onKeyDown={onTabKey}
@@ -97,6 +99,9 @@ export function TeamsView() {
           </div>
           <div role="tabpanel" id="teams-panel-activity" aria-labelledby="teams-tab-activity" hidden={tab !== "activity"}>
             {tab === "activity" ? <ActivityPanel members={members} /> : null}
+          </div>
+          <div role="tabpanel" id="teams-panel-metrics" aria-labelledby="teams-tab-metrics" hidden={tab !== "metrics"}>
+            {tab === "metrics" ? <MetricsPanel members={members.filter((member) => member.active)} /> : null}
           </div>
         </>
       ) : null}
