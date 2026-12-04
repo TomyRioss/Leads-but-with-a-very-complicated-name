@@ -2477,6 +2477,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       <ol className={`ls-chat__log${messages.length === 0 && !sending ? " ls-chat__log--empty" : ""}`} ref={listRef} aria-live="polite" aria-relevant="additions" aria-busy={sending}>
         {variant === "page" ? (pageEmpty ? <li className="ls-chat__intro" data-onboarding="leadtita-intro" ref={introRef}>
           <h1 id="ls-chat-title" className="ls-chat__sr">{t("pageTitle")}</h1>
+          {/* Same markup as BrandLogo without its home link: here it's a centered mark, not navigation. */}
+          <span className="brand ls-chat__hero-logo" aria-hidden="true">Leadta<span className="brand-period">.</span></span>
           <p className="ls-chat__greeting">{greeting}</p>
           <ul className="ls-chat__shortcuts" aria-label={t("examplesLabel")}>
             {examples.map(({ text, channel, Icon, shortcut }) => (

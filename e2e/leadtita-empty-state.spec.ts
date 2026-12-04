@@ -46,6 +46,12 @@ test.describe("ESTADO VACÍO DE LEADTITA", () => {
     await open(page);
     await expect(page.locator(".ls-chat__greeting")).toHaveText("Hola Lucía, ¿cómo te ayudo?");
     await expect(chips(page)).toHaveText(["Contactar por correo", "Contactar por WhatsApp", "Buscar leads", "¿Qué puedo hacer hoy?"]);
+    const logo = page.locator(".ls-chat__hero-logo");
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveText("Leadta.");
+    const logoBox = (await logo.boundingBox())!;
+    expect(logoBox.height).toBeGreaterThanOrEqual(56);
+    expect((await page.locator(".ls-chat__greeting").boundingBox())!.y).toBeGreaterThan(logoBox.y + logoBox.height - 1);
     await expect(page.getByText("Prueba con", { exact: false })).toBeHidden();
     await expect(page.locator(".ls-chat__examples")).toHaveCount(0);
     // Grupo saludo + chips + compositor centrado en el área del chat (entre la barra de cuotas y el borde inferior).
@@ -80,6 +86,22 @@ test.describe("ESTADO VACÍO DE LEADTITA", () => {
     expect(composer.y + composer.height).toBeLessThanOrEqual(780);
     await expect(page.getByRole("textbox", { name: "Mensaje" })).toBeVisible();
   });
+
+  for (const width of [420, 600, 720, 820, 1000, 1060, 1100]) {
+    test(`ancho ${width}px: los chips no se cortan ni desbordan`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page);
+      await expect(chips(page)).toHaveCount(4);
+      await expect(page.locator(".ls-chat__hero-logo")).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      const area = (await page.locator(".ls-chat").boundingBox())!;
+      for (const box of await chips(page).evaluateAll((nodes) => nodes.map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; }))) {
+        expect(box.left).toBeGreaterThanOrEqual(area.x);
+        expect(box.right).toBeLessThanOrEqual(area.x + area.width);
+        expect(box.right).toBeLessThanOrEqual(width - 54); // la pestaña Lead Suite sobresale 54px del borde derecho
+      }
+    });
+  }
 
   test("clic en un chip envía el mismo prompt que la tarjeta", async ({ page }) => {
     const { chatRequests } = await open(page);
@@ -123,6 +145,7 @@ test.describe("COMPOSITOR BAJA AL ENVIAR EL PRIMER MENSAJE", () => {
     expect(new Set(animation[0].props)).toEqual(new Set(["transform"]));
     // El saludo y los chips desaparecen (la copia que se desvanece se retira al terminar).
     await expect(page.locator(".ls-chat__greeting")).toHaveCount(0);
+    await expect(page.locator(".ls-chat__hero-logo")).toHaveCount(0);
     await expect(chips(page)).toHaveCount(0);
     await expect.poll(() => form(page).evaluate((node) => node.getAnimations().length)).toBe(0);
     const after = (await form(page).boundingBox())!;

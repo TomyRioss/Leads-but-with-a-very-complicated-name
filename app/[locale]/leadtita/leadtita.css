@@ -16,8 +16,11 @@
 .leadtita-main .ls-chat { background: var(--ash-50); }
 .leadtita-main .ls-chat--page.is-empty .ls-chat__log { flex: 0 1 auto; min-height: 0; margin-top: auto; padding-top: 0; padding-bottom: 4px; }
 .leadtita-main .ls-chat--page.is-empty .ls-chat__form { margin-bottom: auto; }
+/* La pestaña Lead Suite (54px) sobresale del borde derecho: margen simétrico de 64px para que los chips envuelvan en vez de quedar bajo ella. */
+@media (min-width: 641px) { .leadtita-main .ls-chat--page.is-empty .ls-chat__log { padding-inline: max(64px, calc((100% - 760px) / 2)); } }
 .leadtita-main .ls-chat--page.is-booting .ls-chat__form { visibility: hidden; }
 .leadtita-main .ls-chat__intro { display: flex; flex-direction: column; align-items: center; max-width: 760px; padding: 0; text-align: center; }
+.ls-chat__hero-logo { min-height: 0; margin-bottom: 20px; font-size: 64px; line-height: 1; }
 .ls-chat__greeting { max-width: 100%; margin: 0; color: var(--ink); font-size: clamp(1.75rem, 4.2vw, 2.5rem); font-weight: 650; letter-spacing: -0.04em; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 .ls-chat__shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 20px 0 0; padding: 0; list-style: none; }
 .ls-chat__shortcut { display: inline-flex; min-height: 40px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
@@ -27,6 +30,7 @@
 .ls-chat__shortcut:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
 .ls-chat__shortcut:active svg, .ls-chat__shortcut:focus-visible svg { color: var(--ink); }
 @media (max-width: 640px) {
+  .ls-chat__hero-logo { margin-bottom: 14px; font-size: 40px; }
   /* 300px: deja libre el borde derecho donde sobresale la pestaña Lead Suite (40px). */
   .ls-chat__shortcuts { max-width: 300px; gap: 6px; margin-top: 16px; }
   .ls-chat__shortcut { min-height: 44px; padding: 0 10px; font-size: 13px; }
