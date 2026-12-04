@@ -15,7 +15,7 @@
 .feedback-sent svg { color: var(--lime-dark); }
 .feedback-sent p { margin: 0; font-size: 14px; line-height: 1.5; }
 .side-nav-feedback .menu-icon { color: var(--lime-dark); }
-.side-nav-bottom { display: grid; gap: 8px; margin-top: auto; }
+.side-nav-bottom { display: grid; gap: 4px; margin-top: auto; }
 @media (max-width: 420px) { .feedback-kind { grid-template-columns: 1fr; } }
 
 .error-report-button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--ash-50); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
