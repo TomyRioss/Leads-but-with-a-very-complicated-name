@@ -42,7 +42,7 @@ test("sin plan en el tope: Nuevo negocio deshabilitado con Starter (página y si
   const button = page.getByRole("button", { name: /Nuevo negocio/ });
   await expect(button).toBeDisabled();
   await expect(button.getByText("Starter")).toBeVisible();
-  await page.getByRole("button", { name: /Negocio activo:/ }).click();
+  await page.getByRole("button", { name: /Espacio de Trabajo:/ }).click();
   const item = page.getByRole("menuitem", { name: /Nuevo negocio/ });
   await expect(item).toHaveAttribute("aria-disabled", "true");
   await expect(item.getByText("Starter")).toBeVisible();

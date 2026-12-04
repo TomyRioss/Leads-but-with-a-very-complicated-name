@@ -188,7 +188,7 @@ test("CAMBIAR NEGOCIO ACTIVO: Mis campañas recarga con las campañas del negoci
   expect(calls.some((call) => call.path.startsWith("/api/sales-campaigns?business="))).toBe(false);
 
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await nav.getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  await nav.getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "PymeRocket" }).click();
   await expect(page.getByRole("button", { name: /Gimnasios/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Cafeterías/ })).toHaveCount(0);

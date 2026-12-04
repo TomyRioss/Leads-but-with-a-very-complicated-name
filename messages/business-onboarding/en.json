@@ -1,6 +1,6 @@
 {
   "BusinessSwitcher": {
-    "label": "Active business",
+    "label": "Workspace",
     "menuLabel": "Your businesses",
     "active": "Active",
     "newBusiness": "New business",

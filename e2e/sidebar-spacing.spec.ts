@@ -40,7 +40,7 @@ test("SIDEBAR: menos espacio negocio activo → usuario, más gap entre ítems y
   await mockSession(page);
   await page.goto("/negocios");
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await expect(nav.getByRole("button", { name: "Negocio activo: saas de reservas", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Espacio de Trabajo: saas de reservas", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Panel owner" })).toBeVisible();
   const m = await measure(page);
 

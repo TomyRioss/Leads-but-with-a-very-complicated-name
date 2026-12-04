@@ -205,7 +205,7 @@ test("MCP PERSONALIZADO: al cambiar de negocio recarga y limpia credenciales pen
   await card.getByLabel("URL del servidor").fill("https://private.example.com/mcp");
   await card.getByLabel("Autenticación").selectOption("token");
   await card.getByLabel("Token de acceso").fill("secret-value");
-  await page.getByRole("button", { name: /Negocio activo: Demo/ }).click();
+  await page.getByRole("button", { name: /Espacio de Trabajo: Demo/ }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "Second Demo" }).click();
   await expect(page.getByTestId("integrations-business")).toHaveText("Canales de Second Demo");
   await expect(card.getByLabel("Dónde usarlo")).toHaveValue("account");

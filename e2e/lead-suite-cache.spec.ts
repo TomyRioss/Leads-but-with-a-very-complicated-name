@@ -180,7 +180,7 @@ test("CACHÉ LEAD SUITE: cambiar de negocio no muestra datos del anterior y al v
 
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
   const switchTo = async (from: string, to: string) => {
-    await nav.getByRole("button", { name: `Negocio activo: ${from}`, exact: true }).click();
+    await nav.getByRole("button", { name: `Espacio de Trabajo: ${from}`, exact: true }).click();
     await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: to }).click();
   };
 

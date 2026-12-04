@@ -33,7 +33,7 @@ const nav = (page: Page) => page.getByRole("navigation", { name: "Navegación pr
 test("CREAR NEGOCIO: el '+ Nuevo negocio' del selector lleva a /negocios?nuevo=1 con el input abierto", async ({ page }) => {
   await mockApi(page);
   await page.goto("/campanas");
-  await nav(page).getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  await nav(page).getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "Nuevo negocio" }).click();
   await expect(page).toHaveURL(/\/negocios\?nuevo=1$/);
   const box = page.locator("#explore-business");
@@ -45,7 +45,7 @@ test("CREAR NEGOCIO: el '+ Nuevo negocio' del selector lleva a /negocios?nuevo=1
 test("CREAR NEGOCIO: el selector no muestra el chip 'Completar'", async ({ page }) => {
   await mockApi(page, { businesses: [{ ...business, onboardingStep: "customers" }] });
   await page.goto("/negocios");
-  await nav(page).getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  await nav(page).getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Tus negocios" });
   await expect(menu.getByRole("menuitem", { name: "Nuevo negocio" })).toHaveAttribute("href", "/negocios?nuevo=1");
   await expect(menu.getByRole("menuitem", { name: /Completar/ })).toHaveCount(0);

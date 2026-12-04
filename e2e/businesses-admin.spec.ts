@@ -162,7 +162,7 @@ test("CAMBIAR NEGOCIO ACTIVO: desde Mis negocios, el chip Activo pasa al elegido
   expect(patch?.body).toEqual({ businessId: B2 });
   await expect.poll(() => page.evaluate(() => (window as unknown as { __activeBusinessEvents: number }).__activeBusinessEvents)).toBeGreaterThanOrEqual(1);
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await expect(nav.getByRole("button", { name: "Negocio activo: Ferretería Sur", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Espacio de Trabajo: Ferretería Sur", exact: true })).toBeVisible();
 });
 
 test("VER MIS NEGOCIOS: Eliminar pide confirmación; Cancelar no borra y confirmar borra", async ({ page }) => {
@@ -236,7 +236,7 @@ test("BORRAR NEGOCIO: el negocio eliminado no vuelve tras recargar y tampoco est
   await expect(card(page, "Ferretería Sur")).toHaveCount(0);
 
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await nav.getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+  await nav.getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
   const switcher = page.getByRole("menu", { name: /negocio/i });
   await expect(switcher.getByRole("menuitem", { name: "Loruppa" })).toBeVisible();
   await expect(switcher.getByRole("menuitem", { name: "Ferretería Sur" })).toHaveCount(0);

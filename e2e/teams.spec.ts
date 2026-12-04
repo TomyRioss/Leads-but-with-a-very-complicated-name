@@ -254,7 +254,7 @@ test.describe("desktop", () => {
   test("NEGOCIOS COMO MIEMBRO: el selector muestra el ícono del rol en los negocios ajenos", async ({ page }) => {
     await mockApi(page, { memberships: [{ businessId: "b2", businessName: "Panadería Sol", role: "seller" }, { businessId: "b3", businessName: "Taller Norte", role: "admin" }] });
     await page.goto("/negocios");
-    await nav(page).getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+    await nav(page).getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
     const menu = page.getByRole("menu", { name: "Tus negocios" });
     await expect(menu.getByRole("menuitem", { name: /Loruppa/ }).getByRole("img", { name: /Vendedor|Administrador/ })).toHaveCount(0);
     await expect(menu.getByRole("menuitem", { name: /Panadería Sol/ }).getByRole("img", { name: "Vendedor" })).toBeVisible();
@@ -265,7 +265,7 @@ test.describe("desktop", () => {
   test("NEGOCIOS COMO MIEMBRO: un vendedor no ve Equipos, planes ni crear negocio", async ({ page }) => {
     await mockApi(page, { kind: "member", memberships: [{ businessId: "b2", businessName: "Panadería Sol", role: "seller" }] });
     await page.goto("/negocios");
-    await nav(page).getByRole("button", { name: /Negocio activo: Panadería Sol/ }).click();
+    await nav(page).getByRole("button", { name: /Espacio de Trabajo: Panadería Sol/ }).click();
     const menu = page.getByRole("menu", { name: "Tus negocios" });
     await expect(menu.getByRole("menuitem", { name: /Panadería Sol/ }).getByRole("img", { name: "Vendedor" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Nuevo negocio" })).toHaveCount(0);
@@ -301,7 +301,7 @@ test.describe("mobile", () => {
     await mockApi(page, { memberships: [{ businessId: "b2", businessName: "Panadería Sol", role: "seller" }, { businessId: "b3", businessName: "Taller Norte", role: "admin" }] });
     await page.goto("/negocios");
     await page.getByRole("button", { name: "Abrir menú" }).click();
-    await nav(page).getByRole("button", { name: "Negocio activo: Loruppa", exact: true }).click();
+    await nav(page).getByRole("button", { name: "Espacio de Trabajo: Loruppa", exact: true }).click();
     const menu = page.getByRole("menu", { name: "Tus negocios" });
     await expect(menu.getByRole("menuitem", { name: /Panadería Sol/ }).getByRole("img", { name: "Vendedor" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /Taller Norte/ }).getByRole("img", { name: "Administrador" })).toBeVisible();

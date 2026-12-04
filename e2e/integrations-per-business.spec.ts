@@ -65,7 +65,7 @@ test("CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP): muestra los canales del negoci
   await expect.poll(() => calls.whatsapp).toBeGreaterThan(0);
   const before = { ...calls };
 
-  await page.getByRole("button", { name: /Negocio activo: Platorest/ }).click();
+  await page.getByRole("button", { name: /Espacio de Trabajo: Platorest/ }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "Cafetal", exact: true }).click();
   await expect(heading).toHaveText("Canales de Cafetal");
   // Las tarjetas se vuelven a montar: estado de Google y WhatsApp pedido de nuevo para el negocio nuevo.

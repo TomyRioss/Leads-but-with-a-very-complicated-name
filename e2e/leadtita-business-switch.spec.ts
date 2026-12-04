@@ -72,7 +72,7 @@ test("CAMBIAR DE NEGOCIO EN LEADTITA: abre un chat nuevo y vacío del negocio el
   await expect.poll(() => state.batchRequests.length).toBeGreaterThan(0);
   const firstConversation = state.chats[0].conversationId;
 
-  await nav(page).getByRole("button", { name: "Negocio activo: Alfa", exact: true }).click();
+  await nav(page).getByRole("button", { name: "Espacio de Trabajo: Alfa", exact: true }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: "Beta" }).click();
 
   // Chat vacío: ni el mensaje ni la respuesta ni la tarjeta del lote del negocio anterior.
