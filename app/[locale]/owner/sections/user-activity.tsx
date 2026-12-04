@@ -476,7 +476,7 @@ function ContentDialog({ userId, target, onClose, onUnauthorized }: { userId: st
   ));
 
   return (
-    <div className="fixed inset-0 z-60 flex items-end justify-center bg-(--ash-950)/45 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-60 flex items-end justify-center bg-black/45 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={dialogRef} onKeyDown={onKeyDown} className="grid max-h-[92dvh] w-full grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-hidden rounded-t-[14px] border border-(color:--line) bg-(--ash-100) p-4 sm:max-w-170 sm:rounded-[14px] sm:p-5" role="dialog" aria-modal="true" aria-labelledby="activity-dialog-title" aria-describedby="activity-dialog-audit">
         <header className="flex items-start justify-between gap-3">
           <div className="grid min-w-0 gap-0.5">

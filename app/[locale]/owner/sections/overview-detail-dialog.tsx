@@ -23,7 +23,7 @@ export function DetailDialog({ title, subtitle, rows, chips, excerpts, closeLabe
   useEffect(() => { closeRef.current?.focus(); }, []);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-(--ash-950)/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className="grid max-h-[calc(100dvh-32px)] w-full max-w-xl content-start gap-4 overflow-y-auto rounded-[10px] border border-(color:--line) bg-(--paper) p-5 max-sm:p-4">
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">

@@ -218,7 +218,7 @@ function ConversationDialog({ id, onClose, onUnauthorized }: { id: string; onClo
   const kindLabel = (kind: string) => (t.has(`kinds.${kind}`) ? t(`kinds.${kind}`) : kind);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-(--ash-950)/45 p-4 max-sm:p-2" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 max-sm:p-2" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={conversation?.title || t("title")} className="grid max-h-[calc(100dvh-32px)] w-full max-w-2xl grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-[10px] border border-(color:--line) bg-(--paper)">
         <header className="flex items-start justify-between gap-3 border-b border-(color:--line) p-4">
           <div className="min-w-0">

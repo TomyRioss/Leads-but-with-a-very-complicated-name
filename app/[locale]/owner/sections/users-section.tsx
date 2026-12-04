@@ -375,7 +375,7 @@ function UserDrawer({ userId, initialMode, onClose, onChanged, onUnauthorized, o
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-(--ash-950)/45" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <aside ref={drawerRef} className="grid h-full w-full content-start gap-3.5 overflow-y-auto border-l border-(color:--line) bg-(--ash-100) p-5 md:w-130" role="dialog" aria-modal="true" aria-label={t("drawerLabel")}>
         <header className="flex items-start justify-between gap-3">
           <div>
