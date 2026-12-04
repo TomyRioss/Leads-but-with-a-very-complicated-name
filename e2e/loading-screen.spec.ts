@@ -11,7 +11,9 @@ for (const [route, label] of [["/pricing", "Cargando"], ["/en/pricing", "Loading
     const screen = page.getByRole("status").filter({ hasText: label });
     await expect(screen).toBeVisible();
     await expect(screen).toContainText("Leadta.");
-    await expect(screen).toHaveCSS("opacity", "1");
+    // Retraso de 600 ms: las cargas cortas nunca la muestran; tras el retraso y el fade queda opaca.
+    await expect(screen).toHaveCSS("animation-delay", "0.6s");
+    await expect(screen).toHaveCSS("opacity", "1", { timeout: 5000 });
     expect(await screen.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(23, 25, 24)");
     await page.screenshot({ path: `test-results/loading-screen${route.replace(/\//g, "-")}.png` });
   });
