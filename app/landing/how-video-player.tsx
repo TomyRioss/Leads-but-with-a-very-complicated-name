@@ -24,7 +24,7 @@ export function HowVideoPlayer({ label }: { label: string }) {
   return (
     <video
       ref={ref}
-      className="block aspect-[9/16] w-full max-w-[min(100%,420px)] bg-(--ash-100) object-cover lg:max-w-[480px] lg:justify-self-start"
+      className="mt-8 lg:mt-16 block aspect-[9/16] w-full max-w-[min(100%,420px)] bg-(--ash-100) object-cover lg:max-w-[480px] lg:justify-self-start"
       src="/landing/leadta-reel-app.mp4"
       poster="/landing/leadta-reel-app-poster.webp"
       aria-label={label}
