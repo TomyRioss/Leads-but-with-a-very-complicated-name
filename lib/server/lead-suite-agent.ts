@@ -837,6 +837,7 @@ function toolProgressLabel(name: string, locale: "es" | "en") {
     list_saved_leads: ["Revisando tus leads guardados…", "Checking your saved leads…"],
     propose_unsave_saved_leads: ["Preparando sacar leads de guardados…", "Preparing to remove saved leads…"],
     read_external_link: ["Leyendo el link…", "Reading the link…"],
+    web_search: ["Buscando en la web…", "Searching the web…"],
     analyze_batch_pains: ["Analizando dolores del lote…", "Analyzing batch pain points…"],
     suggest_batch_messages: ["Preparando un mensaje por lead…", "Preparing one message per lead…"],
     offer_lead_choices: ["Preparando opciones de lead…", "Preparing lead choices…"],
