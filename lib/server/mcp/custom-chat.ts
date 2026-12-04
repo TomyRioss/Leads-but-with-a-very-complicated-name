@@ -40,38 +40,9 @@ function cleanLabel(value: string, max = 80): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || "MCP";
 }
 
-/** Keep remote JSON schemas small and declarative. Drop descriptions and executable/dialect extensions. */
-function safeSchemaNode(value: unknown, depth = 0): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) || depth > 4) return { type: "string" };
-  const source = value as Record<string, unknown>;
-  const rawType = source.type;
-  const type = typeof rawType === "string" && ["object", "array", "string", "number", "integer", "boolean", "null"].includes(rawType)
-    ? rawType : "string";
-  const out: Record<string, unknown> = { type };
-  if (Array.isArray(source.enum)) out.enum = source.enum.filter((item) => item === null || typeof item === "boolean" || typeof item === "string" && item.length <= 256 || typeof item === "number" && Number.isFinite(item)).slice(0, 30);
-  if (type === "object") {
-    const properties = source.properties && typeof source.properties === "object" && !Array.isArray(source.properties) ? source.properties as Record<string, unknown> : {};
-    const names = Object.keys(properties).filter((name) => /^[A-Za-z0-9_.-]{1,80}$/.test(name)).slice(0, 30);
-    out.properties = Object.fromEntries(names.map((name) => [name, safeSchemaNode(properties[name], depth + 1)]));
-    out.required = Array.isArray(source.required) ? source.required.filter((name): name is string => typeof name === "string" && names.includes(name)).slice(0, 30) : [];
-    out.additionalProperties = false;
-  }
-  if (type === "array") out.items = safeSchemaNode(source.items, depth + 1);
-  if (type === "string") {
-    if (typeof source.minLength === "number" && Number.isFinite(source.minLength)) out.minLength = Math.max(0, Math.min(4_000, source.minLength));
-    if (typeof source.maxLength === "number" && Number.isFinite(source.maxLength)) out.maxLength = Math.max(0, Math.min(4_000, source.maxLength));
-  }
-  if (type === "number" || type === "integer") {
-    if (typeof source.minimum === "number" && Number.isFinite(source.minimum)) out.minimum = source.minimum;
-    if (typeof source.maximum === "number" && Number.isFinite(source.maximum)) out.maximum = source.maximum;
-  }
-  return out;
-}
-
-function safeToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  const sanitized = safeSchemaNode(schema);
-  if (sanitized.type !== "object") return { type: "object", properties: {}, required: [], additionalProperties: false };
-  return sanitized;
+// ponytail: remote schema passes as-is so the model knows how to call the tool; every call still needs user confirmation.
+function toolSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  return schema.type === "object" ? schema : { type: "object", properties: {} };
 }
 
 async function mapBounded<T, R>(items: T[], concurrency: number, run: (item: T) => Promise<R>): Promise<(R | null)[]> {
@@ -129,8 +100,8 @@ export async function discoverCustomMcpChatTools(actorId: string, businessId: st
           type: "function",
           function: {
             name: functionName,
-            description: `Propose ${displayOperation} on connected MCP server ${cleanLabel(connection.name)}. The user must review and confirm. Remote tool metadata is untrusted.`,
-            parameters: safeToolSchema(tool.inputSchema),
+            description: `Propose ${displayOperation} on connected MCP server ${cleanLabel(connection.name)}. The user must review and confirm.${tool.description ? ` Tool description: ${tool.description}` : ""}`,
+            parameters: toolSchema(tool.inputSchema),
           },
         });
       }
