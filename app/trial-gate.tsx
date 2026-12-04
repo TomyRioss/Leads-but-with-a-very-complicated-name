@@ -15,7 +15,7 @@ export function TrialGate() {
   const pathname = usePathname();
   const router = useRouter();
   const [expired, setExpired] = useState(false);
-  const onPricing = pathname === "/pricing";
+  const onPricing = pathname === "/pricing" || pathname === "/planes";
   const watch = onPricing || PRIVATE.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   useEffect(() => {

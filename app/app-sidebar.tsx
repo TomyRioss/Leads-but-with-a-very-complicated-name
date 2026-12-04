@@ -19,7 +19,7 @@ import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, rea
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors";
+  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors" | "plans";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -280,7 +280,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
           {/* Mobile-only credits pill in the top bar; desktop shows it inside the sidebar list. */}
           {user ? (
             access.canBilling ? (
-              <Link className="ml-auto mr-2 inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-(--lime) px-3 text-sm text-(--ash-950) no-underline hover:bg-(--lime-dark) min-[901px]:hidden" href="/pricing" aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
+              <Link className="ml-auto mr-2 inline-flex h-11 items-center gap-1.5 rounded-[10px] bg-(--lime) px-3 text-sm text-(--ash-950) no-underline hover:bg-(--lime-dark) min-[901px]:hidden" href="/planes" aria-current={active === "plans" ? "page" : undefined} aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
                 <Stars size={16} strokeWidth={1.8} aria-hidden="true" />
                 <span className="capitalize">{t("t_bcc0da40b3")}</span>
                 <strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong>
@@ -342,7 +342,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
                 <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>
               </span>
               ) : user ? (
-              <Link className="side-nav-item side-nav-credits" href="/pricing" aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
+              <Link className="side-nav-item side-nav-credits" href="/planes" aria-current={active === "plans" ? "page" : undefined} aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                 <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>
                 {planName ? <span className="shrink-0 rounded-full bg-(--ash-950) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--lime)">{planName}</span> : null}

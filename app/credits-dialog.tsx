@@ -116,7 +116,7 @@ export function CreditsDialog({ open, onClose }: { open: boolean; onClose: () =>
                 <li><Check size={14} aria-hidden="true" />{pricing("planEmail", { count: number.format(plan.limits.emailMonthly) })}</li>
                 <li><Check size={14} aria-hidden="true" />{pricing("agentUsage", { plan: plan.id })}</li>
               </ul>
-              <Link className="price-button price-button-subscribe" href="/pricing">
+              <Link className="price-button price-button-subscribe" href="/planes">
                 {pricing("subscribe")}<ArrowRight size={16} aria-hidden="true" />
               </Link>
             </article>
