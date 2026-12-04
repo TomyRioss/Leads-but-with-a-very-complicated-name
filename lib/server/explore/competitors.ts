@@ -13,9 +13,11 @@ const RETRY_BELOW = 6;
 const RETRY_BELOW_LOCAL = 2;
 const MIN_LOCAL = 4; // asked for in the prompt
 const SCOPES: readonly CompetitorScope[] = ["local", "international"];
+const SUMMARY_MAX = 240; // what the competitor does: 1-2 short sentences
+const ITEM_DIFFERENTIATORS_MAX = 3; // product vs that competitor
 
-/** Bumped when the cached shape changes: v5 = adds differentiators; v2 = competitors tagged local / international; v3 = 10-16 instead of 8; v4 = at least one local (v3 cached some all-international results). */
-export const COMPETITORS_CACHE_VERSION = "v5";
+/** Bumped when the cached shape changes: v6 = per-competitor summary + differentiators; v5 = adds differentiators; v2 = competitors tagged local / international; v3 = 10-16 instead of 8; v4 = at least one local (v3 cached some all-international results). */
+export const COMPETITORS_CACHE_VERSION = "v6";
 export const competitorsKey = (product: Parameters<typeof competitorsCacheKey>[0], locale: string) =>
   `${COMPETITORS_CACHE_VERSION}:${competitorsCacheKey(product, locale)}`;
 
@@ -36,6 +38,8 @@ const schema = objectSchema({
       name: { type: "string", maxLength: 80 },
       domain: { type: "string", maxLength: 120 },
       scope: { type: "string", enum: [...SCOPES] },
+      summary: { type: "string", maxLength: SUMMARY_MAX },
+      differentiators: { type: "array", maxItems: ITEM_DIFFERENTIATORS_MAX, items: { type: "string", maxLength: 140 } },
     }),
   },
 });
@@ -86,6 +90,7 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
     `and ${MIN_LOCAL} to 8 international competitors (scope \"international\"): companies from other countries or global players.`,
     `At least ${MIN_LOCAL} competitors must have scope \"local\"; never return only international ones. Search again for local players (local language, local directories) before settling for fewer.`,
     "Only real companies you found in search results, with the domain you saw there; never invent a company or a domain; never the product itself; no marketplaces or review sites.",
+    `For each competitor also give summary (1-2 short sentences on what that company does, from what you saw on its site) and differentiators (2 to ${ITEM_DIFFERENTIATORS_MAX} short sentences on how the given product differs from THAT competitor: what the product does that the competitor does not, or does better, or a different target customer; based only on the product summary and what you saw on the competitor's site; no generic claims; an empty list when you cannot tell).`,
     "differentiators: 3 to 5 concrete differences between the product and those competitors (what the product does that they do not, or does better), one short sentence each, based on the product summary and on what you saw in the competitors' sites; no generic claims such as \"better quality\" or \"best price\".",
     UNTRUSTED_RULE,
     languageRule(locale),
@@ -103,7 +108,9 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
       const name = str(record.name, 80) || nameOf(domain);
       if (!name || !domain || seen.has(domain)) return [];
       seen.add(domain);
-      return [isScope(record.scope) ? { name, domain, scope: record.scope } : { name, domain }];
+      const summary = str(record.summary, SUMMARY_MAX);
+      const differentiators = strList(record.differentiators, ITEM_DIFFERENTIATORS_MAX, 140);
+      return [{ name, domain, ...(isScope(record.scope) ? { scope: record.scope } : {}), ...(summary ? { summary } : {}), ...(differentiators.length ? { differentiators } : {}) }];
     }).sort((a, b) => scopeRank(a) - scopeRank(b)).slice(0, MAX_COMPETITORS); // Array sort is stable.
     return {
       headline: str(result.headline, 80),

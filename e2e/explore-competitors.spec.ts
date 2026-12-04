@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 // Competidores locales / internacionales en /explorar (paso 2) y en /negocios, y el botón "Regenerar" (solo desarrollo).
 // Todo /api/* se simula en el navegador: ningún request llega a PocketBase (producción) ni corre IA.
 
-type Competitor = { name: string; domain: string; scope?: "local" | "international" };
+type Competitor = { name: string; domain: string; scope?: "local" | "international"; summary?: string; differentiators?: string[] };
 
 const LOCAL: Competitor[] = [
   { name: "Tiendanube", domain: "tiendanube.com", scope: "local" },
@@ -87,6 +87,47 @@ test("DIFERENCIALES: /explorar paso 2 muestra la lista de diferenciales y la ocu
   const legacyBlock = await openCompetitorsStep(legacy);
   await expect(legacyBlock.getByRole("heading", { name: "Competidores", exact: true })).toBeVisible();
   await expect(legacyBlock.getByRole("heading", { name: "Diferenciales", exact: true })).toHaveCount(0);
+});
+
+const DETAILED: Competitor[] = [{
+  name: "Tiendanube", domain: "tiendanube.com", scope: "local",
+  summary: "Plataforma para armar una tienda online propia.",
+  differentiators: ["Catálogo listo en 5 minutos", "Pedidos directo al WhatsApp", "Sin comisión por venta"],
+}];
+
+test("DETALLE DE COMPETIDOR: la tarjeta abre un modal con link a la web, resumen y diferenciales", async ({ page }) => {
+  await mockExplore(page, fullRun([...DETAILED, ...INTERNATIONAL]));
+  const block = await openCompetitorsStep(page);
+  const card = block.getByRole("button", { name: "Ver detalle de Tiendanube" });
+  await card.focus();
+  await page.keyboard.press("Enter"); // La tarjeta es un botón: abre con teclado.
+  const dialog = page.getByRole("dialog", { name: "Tiendanube" });
+  await expect(dialog).toBeVisible();
+  const link = dialog.getByRole("link", { name: "Visitar sitio web" });
+  await expect(link).toHaveAttribute("href", "https://tiendanube.com");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+  await expect(link).toHaveAttribute("rel", /noreferrer/);
+  await expect(dialog.getByText("Plataforma para armar una tienda online propia.", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Cómo te diferencias" })).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveCount(3);
+  await expect(dialog.getByText("Sin comisión por venta", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/competitor-modal.png" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(card).toBeFocused();
+});
+
+test("DETALLE DE COMPETIDOR: datos viejos sin resumen ni diferenciales muestran solo el link", async ({ page }) => {
+  await mockExplore(page, fullRun([...LOCAL, ...INTERNATIONAL]));
+  const block = await openCompetitorsStep(page);
+  await block.getByRole("button", { name: "Ver detalle de Shopify" }).click();
+  const dialog = page.getByRole("dialog", { name: "Shopify" });
+  await expect(dialog.getByRole("link", { name: "Visitar sitio web" })).toHaveAttribute("href", "https://shopify.com");
+  await expect(dialog.getByRole("heading", { name: "Qué hace" })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Cómo te diferencias" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 // ORQ-1-0192: el paso pide entre 10 y 16; con el máximo (8 + 8) la grilla no se desborda a 390 ni a 1440.
@@ -194,4 +235,13 @@ test("COMPETIDORES LOCALES E INTERNACIONALES: /negocios agrupa por alcance y ocu
   await expect(localOnly.getByRole("heading", { name: "Locales", exact: true })).toBeVisible();
   await expect(localOnly.getByRole("region", { name: "Locales", exact: true }).getByRole("listitem")).toHaveCount(2);
   await expect(localOnly.getByRole("heading", { name: "Internacionales", exact: true })).toHaveCount(0);
+});
+
+test("DETALLE DE COMPETIDOR: /negocios abre el mismo modal desde la tarjeta", async ({ page }) => {
+  await mockWorkspace(page, [business("b1", "Loruppa", [...DETAILED, ...INTERNATIONAL])]);
+  await page.goto("/negocios");
+  await page.getByRole("article", { name: "Loruppa" }).getByRole("button", { name: "Ver detalle de Tiendanube" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tiendanube" });
+  await expect(dialog.getByRole("link", { name: "Visitar sitio web" })).toHaveAttribute("href", "https://tiendanube.com");
+  await expect(dialog.getByText("Sin comisión por venta", { exact: true })).toBeVisible();
 });

@@ -1,39 +1,21 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { LoaderCircle } from "lucide-react";
 import type { Business } from "@/lib/workspace/types";
+import { DIALOG, useModalDialog } from "@/app/ui/use-modal-dialog";
 import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
 
 // Límites del servidor (PATCH /api/businesses/<id>).
 const LIST_MAX_ITEMS = 20;
 const LIST_ITEM_MAX = 300;
 
-export const DIALOG = "fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] max-w-[calc(100vw-32px)] overflow-auto rounded-2xl border border-(color:--line) bg-(--paper) p-0 text-(color:--ink) shadow-[0_28px_56px_-28px_rgb(23_25_24/0.38)] backdrop:bg-(--ash-950)/40";
+export { DIALOG, useModalDialog };
 export const DIALOG_ERROR = "rounded-lg border border-[#f1c7c2] bg-[#fff6f5] px-3 py-2 text-sm text-[#8a1c12]";
 const FIELD = `w-full rounded-lg border border-(color:--line) bg-(--paper) px-3 py-2.5 text-sm text-(color:--ink) disabled:opacity-60 ${FOCUS}`;
 const FIELD_LABEL = "text-xs font-semibold text-(color:--ash-800)";
 
-/** Modal nativo montado solo mientras está abierto: showModal al montar, close al desmontar. El navegador devuelve el foco al disparador. */
-export function useModalDialog(onClose: () => void) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const onCloseRef = useRef(onClose);
-  useLayoutEffect(() => { onCloseRef.current = onClose; });
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    // StrictMode (dev) monta, cierra y reabre: el "close" de ese cierre llega async con el modal ya abierto de nuevo; se ignora.
-    const handleClose = () => { if (!dialog.open) onCloseRef.current(); };
-    dialog.addEventListener("close", handleClose);
-    if (!dialog.open) dialog.showModal();
-    return () => {
-      dialog.removeEventListener("close", handleClose);
-      if (dialog.open) dialog.close();
-    };
-  }, []);
-  return ref;
-}
 
 function toLines(value: string) {
   return value.split("\n").map((line) => line.trim()).filter(Boolean);

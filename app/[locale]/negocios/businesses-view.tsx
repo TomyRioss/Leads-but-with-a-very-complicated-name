@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Building2, Check, CircleCheck, LoaderCircle, MapPin, MoreHorizontal, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
-import { Favicon } from "@/app/[locale]/explorar/explore-steps";
+import { CompetitorCard, Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
 import { ACTIVE_BUSINESS_EVENT, StarterPill } from "@/app/app-sidebar";
 import { Popover, usePopover } from "@/app/ui/popover";
@@ -28,15 +28,7 @@ type Competitor = Business["competitors"][number];
 function CompetitorList({ items }: { items: readonly Competitor[] }) {
   return (
     <ul className="mt-3 grid grid-cols-1 gap-3 @md:grid-cols-2 @4xl:grid-cols-4">
-      {items.map((item) => (
-        <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
-          <Favicon domain={item.domain} size={32} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{item.name}</p>
-            {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
-          </div>
-        </li>
-      ))}
+      {items.map((item) => <CompetitorCard key={item.domain || item.name} item={item} />)}
     </ul>
   );
 }

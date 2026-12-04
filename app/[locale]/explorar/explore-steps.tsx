@@ -1,16 +1,17 @@
 "use client";
 
-import { Fragment, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, useId, useState, type ComponentType, type ReactNode } from "react";
 import { preconnect } from "react-dom";
 import { useTranslations } from "next-intl";
 import {
-  ArrowRight, Briefcase, Building, Building2, Check, Gift, GraduationCap, Handshake, HeartPulse, Loader2, Lock, Mail, MapPin, MessagesSquare, Search,
-  Send, ShoppingCart, Sparkles, Store, Utensils, Wrench, type LucideProps,
+  ArrowRight, Briefcase, Building, Building2, Check, ExternalLink, Gift, GraduationCap, Handshake, HeartPulse, Loader2, Lock, Mail, MapPin, MessagesSquare, Search,
+  Send, ShoppingCart, Sparkles, Store, Utensils, Wrench, X, type LucideProps,
 } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { LeadsTable } from "./leads-table";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import "@/app/[locale]/lead-suite/chat-panel.css";
+import { DIALOG, useModalDialog } from "@/app/ui/use-modal-dialog";
 import { FREE_LIMITS } from "@/lib/plans";
 import { TRIAL_DAYS } from "@/lib/trial";
 import {
@@ -146,18 +147,84 @@ export function CompetitorsStep({ data }: { data: ExploreCompetitors }) {
   );
 }
 
+/** Solo hosts simples: el dominio viene de datos guardados y se usa en un href. */
+const SAFE_HOST = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
+
+function CompetitorDialog({ item, onClose }: { item: ExploreCompetitor; onClose: () => void }) {
+  const t = useTranslations("Explore");
+  const titleId = useId();
+  const dialogRef = useModalDialog(onClose);
+  const host = cleanDomain(item.domain);
+  const close = () => dialogRef.current?.close();
+  return (
+    <dialog ref={dialogRef} aria-labelledby={titleId} className={DIALOG} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div className="grid grid-cols-1 gap-4 p-5 sm:p-6">
+        <div className="flex items-center gap-3">
+          <Favicon domain={item.domain} size={40} />
+          <div className="min-w-0 flex-1">
+            <h2 id={titleId} className="truncate text-xl font-semibold tracking-tight">{item.name}</h2>
+            {host ? <p className="truncate text-xs text-(color:--muted)">{host}</p> : null}
+          </div>
+          <button type="button" aria-label={t("competitorClose")} onClick={close} className={`grid size-10 shrink-0 place-items-center rounded-lg text-(color:--muted) hover:bg-(--ash-100) hover:text-(color:--ink) ${FOCUS}`}>
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {host && SAFE_HOST.test(host) ? (
+          <a href={`https://${host}`} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-(color:--line) bg-(--paper) px-4 text-sm font-semibold text-(color:--ink) hover:bg-(--ash-50) ${FOCUS}`}>
+            {t("competitorVisit")}<ExternalLink size={15} aria-hidden="true" />
+          </a>
+        ) : null}
+        {item.summary ? (
+          <div>
+            <h3 className={LABEL}>{t("competitorSummary")}</h3>
+            <p className="mt-2 text-sm text-(color:--ash-800)">{item.summary}</p>
+          </div>
+        ) : null}
+        {item.differentiators?.length ? (
+          <div>
+            <h3 className={LABEL}>{t("competitorDifferentiators")}</h3>
+            <ul className="mt-2 space-y-2">
+              {item.differentiators.map((text) => (
+                <li key={text} className="flex items-start gap-2 text-sm text-(color:--ash-800)">
+                  <Check size={16} className="mt-0.5 shrink-0 text-(color:--lime-dark)" aria-hidden="true" />{text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </dialog>
+  );
+}
+
+/** Tarjeta de competidor: botón que abre un modal con la web, qué hace y cómo se diferencia el producto (datos viejos: solo el link). */
+export function CompetitorCard({ item }: { item: ExploreCompetitor }) {
+  const t = useTranslations("Explore");
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={t("competitorOpen", { name: item.name })}
+        onClick={() => setOpen(true)}
+        className={`flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3 text-left hover:border-(--ash-300) hover:bg-(--ash-100) ${FOCUS}`}
+      >
+        <Favicon domain={item.domain} size={32} />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">{item.name}</span>
+          {item.domain ? <span className="block truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</span> : null}
+        </span>
+      </button>
+      {open ? <CompetitorDialog item={item} onClose={() => setOpen(false)} /> : null}
+    </li>
+  );
+}
+
 export function CompetitorList({ items }: { items: readonly ExploreCompetitor[] }) {
   return (
     <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(12rem,100%),1fr))] gap-3">
-      {items.map((item) => (
-        <li key={item.domain || item.name} className="flex min-w-0 items-center gap-3 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
-          <Favicon domain={item.domain} size={32} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{item.name}</p>
-            {item.domain ? <p className="truncate text-xs text-(color:--muted)">{cleanDomain(item.domain)}</p> : null}
-          </div>
-        </li>
-      ))}
+      {items.map((item) => <CompetitorCard key={item.domain || item.name} item={item} />)}
     </ul>
   );
 }

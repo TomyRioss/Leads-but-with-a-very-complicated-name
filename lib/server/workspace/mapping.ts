@@ -33,8 +33,10 @@ const competitorList = (value: unknown): ExploreCompetitor[] =>
   Array.isArray(value)
     ? value.flatMap((item) => {
         if (!item || typeof item !== "object") return [];
-        const record = item as { name?: unknown; domain?: unknown; scope?: unknown };
-        return [{ name: text(record.name, 200), domain: text(record.domain, 255), ...scopeOf(record.scope) }];
+        const record = item as { name?: unknown; domain?: unknown; scope?: unknown; summary?: unknown; differentiators?: unknown };
+        const summary = text(record.summary, 240).trim();
+        const differentiators = strings(record.differentiators, 3, 140);
+        return [{ name: text(record.name, 200), domain: text(record.domain, 255), ...scopeOf(record.scope), ...(summary ? { summary } : {}), ...(differentiators.length ? { differentiators } : {}) }];
       }).slice(0, 20)
     : [];
 

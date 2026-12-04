@@ -21,8 +21,11 @@ export type ExploreProduct = {
 /** Alcance de un competidor: mismo país/mercado del producto o de otros países / global. */
 export type CompetitorScope = "local" | "international";
 
-/** Competidor. `scope` opcional: los datos guardados antes del cambio no lo tienen. */
-export type ExploreCompetitor = { name: string; domain: string; scope?: CompetitorScope };
+/**
+ * Competidor. `scope`, `summary` y `differentiators` son opcionales: los datos guardados antes del cambio no los tienen
+ * (el modal de la tarjeta muestra entonces solo el link). `differentiators`: 2–3 diferencias del producto del usuario frente a este competidor.
+ */
+export type ExploreCompetitor = { name: string; domain: string; scope?: CompetitorScope; summary?: string; differentiators?: string[] };
 
 /** Paso 2: competidores. */
 export type ExploreCompetitors = {
