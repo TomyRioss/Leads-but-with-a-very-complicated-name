@@ -71,13 +71,15 @@ export function ScheduledButton({ children }: { children?: ReactNode }) {
 
   return (
     <div className="ls-scheduled-row flex-wrap items-center gap-2">
-      <button type="button" className="ls-scheduled-button" onClick={() => { setOpen(true); void load(); }} aria-haspopup="dialog">
-        <CalendarClock aria-hidden="true" size={14} />
-        <span>{t("button")}</span>
-        {pending ? <span className="ls-scheduled-button__count">{pending}</span> : null}
-        {failed ? <span className="ls-scheduled-button__failed">{t("failedCount", { count: failed })}</span> : null}
-      </button>
-      <ScheduledInfo />
+      <div className="relative inline-flex min-h-7 items-center rounded-full border border-(--line) bg-(--paper) text-xs font-semibold text-(color:--ash-800) hover:border-(--ash-300) hover:bg-(--ash-50) hover:text-(color:--ink) max-sm:min-h-[26px]">
+        <button type="button" className="inline-flex min-h-[26px] cursor-pointer items-center gap-1.5 rounded-l-full bg-transparent py-0 pr-1 pl-2.5 font-[inherit] text-[length:inherit] font-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ash-950)" onClick={() => { setOpen(true); void load(); }} aria-haspopup="dialog">
+          <CalendarClock aria-hidden="true" size={14} />
+          <span>{t("button")}</span>
+          {pending ? <span className="ls-scheduled-button__count">{pending}</span> : null}
+          {failed ? <span className="ls-scheduled-button__failed">{t("failedCount", { count: failed })}</span> : null}
+        </button>
+        <ScheduledInfo />
+      </div>
       {children}
       <ScheduledDialog key={businessId} open={open} onClose={() => setOpen(false)} items={items} freeLeft={freeLeft} loadError={loadError} onReload={load} onChange={(next) => setItems((current) => current?.map((item) => (item.id === next.id ? next : item)) ?? current)} />
     </div>
@@ -96,7 +98,7 @@ function ScheduledInfo() {
         ref={anchorRef}
         type="button"
         data-testid="scheduled-info"
-        className="relative inline-flex size-5 items-center justify-center rounded-full text-(color:--muted) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(--ash-700) after:absolute after:-inset-2 after:content-['']"
+        className="relative mr-1.5 ml-0.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-(color:--muted) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(--ash-700) after:absolute after:-inset-2 after:content-['']"
         aria-label={t("infoLabel")}
         aria-expanded={mode !== "closed"}
         aria-controls={mode !== "closed" ? id : undefined}
