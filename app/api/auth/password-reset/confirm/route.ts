@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { getEmailUser, readPasswordResetToken, updateEmailUser } from "@/lib/server/email";
 import { errorTranslator } from "@/lib/server/locale";
 import { PocketBaseRequestError } from "@/lib/server/pocketbase";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const invalid = () => NextResponse.json({ result: "invalid" }, { status: 400 });
 
 /** Sets the new password from a reset link. PocketBase rotates the tokenKey, so old sessions end too. */
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   let body: { token?: unknown; password?: unknown; passwordConfirm?: unknown; locale?: unknown };
   try {
     body = await request.json();

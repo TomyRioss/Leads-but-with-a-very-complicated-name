@@ -7,6 +7,7 @@ import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { googleSigninTakeoverPatch } from "@/lib/server/google-signin-takeover";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimOnSignIn } from "@/lib/server/explore/store";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const stateCookie = "leadta_google_state";
 const verifierCookie = "leadta_google_verifier";
@@ -59,6 +60,8 @@ function errorRedirect(locale: string, inviteError = "") {
 }
 
 export async function GET(request: NextRequest) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   const origin = appOrigin();
   const locale = request.cookies.get(localeCookie)?.value === "en" ? "en" : "es";
   const code = request.nextUrl.searchParams.get("code") || "";

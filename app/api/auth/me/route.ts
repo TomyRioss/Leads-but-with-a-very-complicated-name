@@ -4,6 +4,8 @@ import { errorTranslator } from "@/lib/server/locale";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { listMemberships, type Membership } from "@/lib/server/teams/access";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { clearSupportOnly, leaveSupportCookies, logSupport, readSupportOwner, supportModeActive } from "@/lib/server/support-mode";
+import { supportSecondsLeft, tokenExpiry } from "@/lib/support-mode";
 
 type MeMembership = { businessId: string; businessName: string; role: Membership["role"] };
 
@@ -39,6 +41,22 @@ export async function GET(request: Request) {
   await connection();
   try {
     const session = await getCurrentUser(request);
+    const inSupport = Boolean(session) && session?.user.role !== "owner" && supportModeActive(request);
+    const staleSupport = session?.user.role === "owner" && supportModeActive(request);
+    if (!session && supportModeActive(request)) {
+      // Venció el token de apoyo: el owner vuelve a su propia sesión sin tener que iniciar sesión de nuevo.
+      const owner = await readSupportOwner(request).catch(() => null);
+      if (owner) {
+        const response = NextResponse.json({ user: owner.user, memberships: [], supportExpired: true });
+        leaveSupportCookies(response, owner.token);
+        logSupport("expired", { id: owner.user.id, email: owner.user.email }, { id: "", email: "" });
+        return response;
+      }
+      const response = NextResponse.json({ user: null });
+      clearSessionCookie(response);
+      clearSupportOnly(response);
+      return response;
+    }
     if (!session) {
       const response = NextResponse.json({ user: null });
       clearSessionCookie(response);
@@ -47,7 +65,16 @@ export async function GET(request: Request) {
     const memberships = await safeMemberships(session.user.id);
     const credits = await sharedCredits(session.user, memberships);
     const list: MeMembership[] = memberships.map(({ businessId, businessName, role }) => ({ businessId, businessName, role }));
-    return withRefreshedSession(NextResponse.json({ user: { ...session.user, credits }, memberships: list }), session.token);
+    let support: { expiresAt: string; ownerEmail: string } | null = null;
+    if (inSupport) {
+      // Banner de Modo Apoyo: solo se muestra si la cookie guardada es de un owner válido.
+      const owner = await readSupportOwner(request).catch(() => null);
+      const left = supportSecondsLeft(tokenExpiry(session.token), Date.now());
+      if (owner && left > 0) support = { expiresAt: new Date(Date.now() + left * 1000).toISOString(), ownerEmail: owner.user.email };
+    }
+    const response = withRefreshedSession(NextResponse.json({ user: { ...session.user, credits }, memberships: list, ...(support ? { support } : {}) }), session.token);
+    if (staleSupport) clearSupportOnly(response); // un owner con su propia sesión no está en Modo Apoyo: sin bloqueos huérfanos
+    return response;
   } catch {
     return NextResponse.json({ error: t("accountService") }, { status: 503 });
   }

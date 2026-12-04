@@ -216,6 +216,10 @@
       "noPlan": "Sin plan",
       "manage": "Administrar",
       "manageAria": "Administrar a {email}",
+      "supportMode": "Modo Apoyo",
+      "supportModeAria": "Entrar a la cuenta de {email} en Modo Apoyo",
+      "supportModeStarting": "Entrando…",
+      "supportModeError": "No se pudo iniciar el Modo Apoyo.",
       "contacted": "Contactado",
       "notContacted": "No contactado",
       "markContacted": "Marcar a {email} como contactado",
@@ -384,7 +388,9 @@
       "campaign_update": "Campaña editada",
       "campaign_delete": "Campaña eliminada",
       "user_view_conversation": "Conversación consultada",
-      "user_view_message": "Mensaje consultado"
+      "user_view_message": "Mensaje consultado",
+      "support_start": "Modo Apoyo iniciado",
+      "support_end": "Modo Apoyo finalizado"
     },
     "activity": {
       "tabsLabel": "Secciones del usuario",

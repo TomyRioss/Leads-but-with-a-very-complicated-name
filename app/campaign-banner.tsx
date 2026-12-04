@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { LiveCampaigns } from "@/lib/campaigns";
+import { SUPPORT_FLAG_COOKIE, hasCookie } from "@/lib/support-mode";
 import "./campaign-banner.css";
 
 type Banner = NonNullable<LiveCampaigns["banner"]>;
@@ -34,6 +35,8 @@ export function CampaignBanner() {
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    // En Modo Apoyo la franja fija es la del apoyo (comparten la variable de altura).
+    if (hasCookie(document.cookie, SUPPORT_FLAG_COOKIE)) return;
     let current = true;
     void loadBanner().then((next) => { if (current && next && !isOver(next)) setBanner(next); });
     return () => { current = false; };

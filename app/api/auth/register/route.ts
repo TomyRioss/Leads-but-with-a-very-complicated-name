@@ -11,6 +11,7 @@ import { PocketBaseAuthError, PocketBaseRequestError, isPocketBaseConfigured, po
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimOnSignIn } from "@/lib/server/explore/store";
 import { acceptInvite, peekInvite } from "@/lib/server/teams/invites";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const signupCredits = 50;
 const REGISTER_RATE = { max: 5, windowMs: 10 * 60_000 } as const;
@@ -52,6 +53,8 @@ function pocketBaseFieldErrors(detail: string): Record<string, string | undefine
 }
 
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   let t = errorTranslator(request);
   if (rateLimited(`register:${clientIp(request)}`, REGISTER_RATE.max, REGISTER_RATE.windowMs)) {
     return NextResponse.json({ error: t("authRateLimited") }, { status: 429 });

@@ -46,7 +46,7 @@ export const statusPill = (status: string) =>
 export type OnAction = (message: string) => void;
 
 /** Audit action ids, in the order shown by the audit filter. Message keys replace "." with "_". */
-export const auditActions = ["user.credits_set", "user.credits_add", "user.update", "user.delete", "subscription.assign", "subscription.status", "subscription.plan", "batch.delete", "campaign.create", "campaign.update", "campaign.delete", "user.view_conversation", "user.view_message"];
+export const auditActions = ["user.credits_set", "user.credits_add", "user.update", "user.delete", "subscription.assign", "subscription.status", "subscription.plan", "batch.delete", "campaign.create", "campaign.update", "campaign.delete", "user.view_conversation", "user.view_message", "support.start", "support.end"];
 
 /** Sentinel returned by ownerFetch when the request never reached the server; callers show a localized message. */
 const NETWORK_ERROR = "__network__";

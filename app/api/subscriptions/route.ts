@@ -4,6 +4,7 @@ import { sameOrigin } from "@/lib/server/leadtita-conversations";
 import { cancelUserSubscriptions, getCurrentSubscription, startCheckout } from "@/lib/server/subscriptions";
 import { billingAllowed } from "@/lib/server/teams/guard";
 import { fail, session } from "./_shared";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 // The session user's paid plan: GET current, POST starts a Mercado Pago checkout ({ url } to redirect to), DELETE cancels it.
 
@@ -23,6 +24,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   if (!sameOrigin(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const current = await session(request);
   if (current === undefined) return NextResponse.json({ error: "service" }, { status: 503 });
@@ -38,6 +41,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   if (!sameOrigin(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const current = await session(request);
   if (current === undefined) return NextResponse.json({ error: "service" }, { status: 503 });

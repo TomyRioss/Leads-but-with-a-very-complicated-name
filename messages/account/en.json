@@ -58,5 +58,13 @@
     "errAnalysisFailed": "Couldn't complete the analysis for this lead. It was marked as No data.",
     "errXlsxCreate": "Couldn't create the XLSX file.",
     "errXlsxDownload": "Couldn't download the XLSX."
+  },
+  "SupportMode": {
+    "banner": "Support Mode: you are in the account of {name}",
+    "timeLeft": "{minutes, plural, one {# minute left} other {# minutes left}}",
+    "exit": "Exit Support Mode",
+    "exiting": "Exiting…",
+    "exitError": "Couldn't exit Support Mode. Try again.",
+    "region": "Support Mode"
   }
 }

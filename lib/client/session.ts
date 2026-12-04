@@ -7,7 +7,9 @@ import { clearAll, setOwner } from "@/lib/client/swr-cache";
 export type SessionUser = { id: string; email: string; credits: number; role?: string; [key: string]: unknown };
 /** Negocio ajeno al que el usuario fue invitado (GET /api/auth/me). */
 export type Membership = { businessId: string; businessName: string; role: "admin" | "seller" };
-export type SessionResult = { ok: boolean; user: SessionUser | null; memberships: Membership[]; error?: string };
+/** Modo Apoyo activo (GET /api/auth/me): el owner opera dentro de la cuenta de `user`. */
+export type SupportInfo = { expiresAt: string; ownerEmail: string };
+export type SessionResult = { ok: boolean; user: SessionUser | null; memberships: Membership[]; support?: SupportInfo | null; error?: string };
 
 function readMemberships(payload: { memberships?: unknown; user?: { memberships?: unknown } | null }): Membership[] {
   const raw = payload.memberships ?? payload.user?.memberships;
@@ -29,7 +31,7 @@ async function fetchSession(): Promise<SessionResult> {
     syncHistoryOwner(user ? String(user.id) : null);
     setOwner(user ? String(user.id) : null); // caché SWR de Lead Suite: aislada por usuario
   }
-  return { ok: response.ok, user, memberships: user ? readMemberships(payload) : [], error: payload.error };
+  return { ok: response.ok, user, memberships: user ? readMemberships(payload) : [], support: user && payload.support ? (payload.support as SupportInfo) : null, error: payload.error };
 }
 
 /** Single shared /api/auth/me per tab: concurrent callers share one request; result reused for 15 s. */

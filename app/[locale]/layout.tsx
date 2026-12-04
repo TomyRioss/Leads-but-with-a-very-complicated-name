@@ -7,6 +7,7 @@ import { getMessages, getTranslations, setRequestLocale } from "next-intl/server
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { CampaignBanner } from "@/app/campaign-banner";
+import { SupportBanner } from "@/app/support-banner";
 import { TrialGate } from "@/app/trial-gate";
 import { THEME_SCRIPT } from "@/app/theme-toggle";
 import "react-phone-number-input/style.css";
@@ -62,6 +63,7 @@ export default async function RootLayout({ children, params }: { children: React
           now={new Date("2026-01-01T00:00:00.000Z")}
           timeZone="UTC"
         >
+          <SupportBanner />
           <CampaignBanner />
           <TrialGate />
           {children}

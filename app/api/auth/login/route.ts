@@ -10,6 +10,7 @@ import { findEmailUser } from "@/lib/server/email";
 import { errorTranslator } from "@/lib/server/locale";
 import { clientIp, rateLimited } from "@/lib/server/rate-limit";
 import { verifyTurnstile } from "@/lib/server/turnstile";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const LOGIN_RATE = { max: 10, windowMs: 10 * 60_000 } as const;
 const LOGIN_EMAIL_RATE = { max: 10, windowMs: 10 * 60_000 } as const;
@@ -28,6 +29,8 @@ async function isBotRequest() {
 type AuthResponse = { token: string; record: { id: string; email: string; name?: string; credits?: number; role?: unknown; kind?: unknown; verified?: boolean } };
 
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   const t = errorTranslator(request);
   if (rateLimited(`login:${clientIp(request)}`, LOGIN_RATE.max, LOGIN_RATE.windowMs)) {
     return NextResponse.json({ error: t("authRateLimited") }, { status: 429 });

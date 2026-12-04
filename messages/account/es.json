@@ -58,5 +58,13 @@
     "errAnalysisFailed": "No se pudo completar el análisis de este lead. Quedó marcado como Sin dato.",
     "errXlsxCreate": "No se pudo crear el archivo XLSX.",
     "errXlsxDownload": "No se pudo descargar el XLSX."
+  },
+  "SupportMode": {
+    "banner": "Modo Apoyo: estás en la cuenta de {name}",
+    "timeLeft": "{minutes, plural, one {Queda # minuto} other {Quedan # minutos}}",
+    "exit": "Salir del Modo Apoyo",
+    "exiting": "Saliendo…",
+    "exitError": "No se pudo salir del Modo Apoyo. Reintentá.",
+    "region": "Modo Apoyo"
   }
 }

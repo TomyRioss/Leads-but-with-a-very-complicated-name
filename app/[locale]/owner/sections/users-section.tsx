@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { parsePhoneNumberFromString } from "libphonenumber-js/min";
 import { flagUrl } from "@/lib/country-flag";
-import { Activity, Check, Minus, Plus, Search, Settings2, Trash2, X } from "lucide-react";
+import { Activity, Check, LifeBuoy, Minus, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import {
   blockClass, confirmBox, controlClass, exclusivePill, countBadge, dangerButton, errorBox, ghostButton,
   hintText, iconButton, isUnauthorized, mutedText, okBox, ownerFetch, primaryButton, rightCell, sectionHead, smallButton,
@@ -71,6 +71,22 @@ export default function UsersSection({ onUnauthorized, onAction }: { onUnauthori
   const [bulkError, setBulkError] = useState("");
   const [contactBusyIds, setContactBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [contactError, setContactError] = useState("");
+  // Modo Apoyo: el servidor valida owner y emite la sesión; acá solo se pide y se recarga dentro de la cuenta del usuario.
+  const locale = useLocale();
+  const [supportBusyId, setSupportBusyId] = useState("");
+  const [supportError, setSupportError] = useState("");
+  async function startSupport(userId: string) {
+    setSupportBusyId(userId);
+    setSupportError("");
+    const result = await ownerFetch<{ ok?: boolean }>("/api/owner/support/start", { method: "POST", body: { userId } });
+    if (result.ok) {
+      window.location.assign(`${locale === "en" ? "/en" : ""}/leadtita`);
+      return;
+    }
+    setSupportBusyId("");
+    if (isUnauthorized(result.status)) onUnauthorized();
+    else setSupportError(result.data.error || t("supportModeError"));
+  }
   const confirmWord = t("bulkConfirmWord");
   const deletable = data?.items.filter((user) => user.role !== "owner") ?? [];
   const pageAllPicked = deletable.length > 0 && deletable.every((user) => picked.has(user.id));
@@ -140,6 +156,7 @@ export default function UsersSection({ onUnauthorized, onAction }: { onUnauthori
       {error && <p className={errorBox} role="alert">{error}</p>}
       {bulkError && <p className={errorBox} role="alert">{bulkError}</p>}
       {contactError && <p className={errorBox} role="alert">{contactError}</p>}
+      {supportError && <p className={errorBox} role="alert">{supportError}</p>}
       {picked.size > 0 && (
         <div className={`${confirmBox} mb-3`} role="region" aria-label={t("bulkRegion")}>
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -217,6 +234,11 @@ export default function UsersSection({ onUnauthorized, onAction }: { onUnauthori
                   </button>
                 </td>
                 <td className={`${tdClass} max-md:justify-end`} data-label={common("actions")}>
+                  {user.role !== "owner" && (
+                    <button type="button" className={`${ghostButton} ${smallButton} mr-1.5 whitespace-nowrap`} disabled={supportBusyId !== ""} onClick={() => void startSupport(user.id)} aria-label={t("supportModeAria", { email: user.email })}>
+                      <LifeBuoy size={14} aria-hidden="true" /> {supportBusyId === user.id ? t("supportModeStarting") : t("supportMode")}
+                    </button>
+                  )}
                   <button type="button" className={`${primaryButton} ${smallButton}`} onClick={(event) => open(event.currentTarget, user.id)} aria-label={t("manageAria", { email: user.email })}><Settings2 size={14} aria-hidden="true" /> {t("manage")}</button>
                 </td>
               </tr>

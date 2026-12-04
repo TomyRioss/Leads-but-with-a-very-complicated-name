@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const stateCookie = "leadta_google_state";
 const verifierCookie = "leadta_google_verifier";
@@ -31,6 +32,8 @@ function setOauthCookie(response: NextResponse, name: string, value: string, sec
 }
 
 export async function GET(request: NextRequest) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   const origin = appOrigin();
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) return NextResponse.redirect(new URL("/login?authError=google", origin));

@@ -15,6 +15,8 @@ export const ownerAuditActions = [
   "campaign.delete",
   "user.view_conversation",
   "user.view_message",
+  "support.start",
+  "support.end",
 ] as const;
 export type OwnerAuditAction = (typeof ownerAuditActions)[number];
 

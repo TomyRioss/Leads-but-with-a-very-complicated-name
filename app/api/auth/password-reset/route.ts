@@ -2,11 +2,14 @@ import { after, NextResponse } from "next/server";
 import { findEmailUser, sendPasswordResetEmail } from "@/lib/server/email";
 import { errorTranslator, localeFrom } from "@/lib/server/locale";
 import { clientIp, rateLimited } from "@/lib/server/rate-limit";
+import { supportBlocked } from "@/lib/server/support-mode";
 
 const IP_RATE = { max: 5, windowMs: 10 * 60_000 } as const;
 
 /** Sends a reset link. Always 202 for a valid email so the response never reveals whether an account exists. */
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   let t = errorTranslator(request);
   if (rateLimited(`password-reset:${clientIp(request)}`, IP_RATE.max, IP_RATE.windowMs)) {
     return NextResponse.json({ error: t("authRateLimited") }, { status: 429 });

@@ -216,6 +216,10 @@
       "noPlan": "No plan",
       "manage": "Manage",
       "manageAria": "Manage {email}",
+      "supportMode": "Support Mode",
+      "supportModeAria": "Enter the account of {email} in Support Mode",
+      "supportModeStarting": "Entering…",
+      "supportModeError": "Couldn't start Support Mode.",
       "contacted": "Contacted",
       "notContacted": "Not contacted",
       "markContacted": "Mark {email} as contacted",
@@ -384,7 +388,9 @@
       "campaign_update": "Campaign edited",
       "campaign_delete": "Campaign deleted",
       "user_view_conversation": "Conversation viewed",
-      "user_view_message": "Message viewed"
+      "user_view_message": "Message viewed",
+      "support_start": "Support Mode started",
+      "support_end": "Support Mode ended"
     },
     "activity": {
       "tabsLabel": "User sections",
