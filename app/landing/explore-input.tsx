@@ -21,7 +21,7 @@ function toDomain(value: string) {
   return host.length <= 253 && DOMAIN_RE.test(host) ? host : "";
 }
 
-type ErrorKind = "" | "quota" | "account" | "failed";
+type ErrorKind = "" | "quota" | "account" | "limit" | "failed";
 
 /**
  * Favicon del dominio; globo neutro hasta que carga (montar con key={domain} para no mostrar el de otro dominio).
@@ -101,8 +101,8 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
         router.push("/explorar");
         return;
       }
-      const code = response.status === 429 ? String(((await response.json().catch(() => null)) as { error?: unknown } | null)?.error ?? "") : "";
-      setError(code === "account_quota" ? "account" : response.status === 429 ? "quota" : "failed");
+      const code = response.status === 429 || response.status === 403 ? String(((await response.json().catch(() => null)) as { error?: unknown } | null)?.error ?? "") : "";
+      setError(code === "business_limit" ? "limit" : code === "account_quota" ? "account" : response.status === 429 ? "quota" : "failed");
     } catch {
       setError("failed");
     }
@@ -138,6 +138,7 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
   const errorNode = error === "quota"
     ? t.rich("quota", { link: (chunks) => <Link href="/register" className="font-semibold text-(color:--ink) underline decoration-(--lime-dark) decoration-2 underline-offset-2">{chunks}</Link> })
     : error === "account" ? t("accountQuota")
+    : error === "limit" ? t("businessLimit")
     : error === "failed" ? t("failed") : null;
 
   const toggleClass = (on: boolean) =>

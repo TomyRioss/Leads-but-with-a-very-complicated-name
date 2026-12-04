@@ -31,6 +31,7 @@
       "emptyTitle": "Todavía no tenés negocios",
       "emptyText": "Explorá tu producto o servicio y Leadta arma su ficha, sus competidores y sus campañas de venta.",
       "newBusiness": "Nuevo negocio",
+      "limitReached": "Alcanzaste el máximo de {max, plural, one {# negocio} other {# negocios}} de tu plan.",
       "location": "Ubicación",
       "noLocation": "Sin ubicación",
       "valueProps": "Propuesta de valor",

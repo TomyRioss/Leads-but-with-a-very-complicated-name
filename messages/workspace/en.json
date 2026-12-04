@@ -31,6 +31,7 @@
       "emptyTitle": "You have no businesses yet",
       "emptyText": "Explore your product or service and Leadta builds its profile, competitors and sales campaigns.",
       "newBusiness": "New business",
+      "limitReached": "You reached the maximum of {max, plural, one {# business} other {# businesses}} of your plan.",
       "location": "Location",
       "noLocation": "No location",
       "valueProps": "Value proposition",

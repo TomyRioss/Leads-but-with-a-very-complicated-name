@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { activateLatestBusiness, getActiveBusinessId, listBusinessesWithProfile } from "@/lib/server/workspace/active";
 import { listBusinesses } from "@/lib/server/workspace/repository";
+import { getBusinessQuota } from "@/lib/server/workspace/business-limit";
 import { json, withUser } from "@/lib/server/workspace/http";
 
 export async function GET(request: Request) {
@@ -12,6 +13,8 @@ export async function GET(request: Request) {
     let activeId = await getActiveBusinessId(user.id);
     // El activo se borró (o nunca hubo): se activa el más reciente que quede; solo se escribe cuando hace falta.
     if (!activeId && businesses.length > 0) activeId = await activateLatestBusiness(user.id);
-    return json({ businesses, activeId });
+    // Tope de negocios del plan; si falla, no se bloquea la lista (el servidor igual lo impone al crear).
+    const quota = user.kind === "member" ? null : await getBusinessQuota(user.id).catch(() => null);
+    return json({ businesses, activeId, businessLimit: quota?.limit ?? null, canCreateBusiness: quota?.canCreate ?? true });
   });
 }

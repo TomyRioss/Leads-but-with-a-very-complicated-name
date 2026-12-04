@@ -35,6 +35,7 @@
         "quota": "Llegaste al límite de pruebas de hoy. <link>Crea una cuenta</link> para seguir.",
         "failed": "No pudimos empezar. Intenta de nuevo.",
         "accountQuota": "Ya has analizado muchos negocios, intenta de nuevo más tarde.",
+        "businessLimit": "Alcanzaste el máximo de negocios de tu plan.",
         "dialog": {
           "title": "Cuéntanos sobre tu negocio",
           "subtitle": "Armamos tus campañas con tus respuestas",

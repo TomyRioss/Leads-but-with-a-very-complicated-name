@@ -228,6 +228,9 @@ function BusinessesContent() {
   // Propios + los de equipos a los que se unió (con su rol).
   const businesses = ownBusinesses && withMemberBusinesses(ownBusinesses, access.memberships);
   const [activeId, setActiveId] = useState("");
+  // Tope de negocios del plan (lo calcula el servidor); null = sin tope.
+  const [businessLimit, setBusinessLimit] = useState<number | null>(null);
+  const [atLimit, setAtLimit] = useState(false);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [activating, setActivating] = useState("");
@@ -244,8 +247,10 @@ function BusinessesContent() {
 
   const load = useCallback(async () => {
     setError("");
-    const result = await requestJson<{ businesses: Business[]; activeId?: string }>("/api/businesses");
+    const result = await requestJson<{ businesses: Business[]; activeId?: string; businessLimit?: number | null; canCreateBusiness?: boolean }>("/api/businesses");
     if (result.ok) {
+      setBusinessLimit(result.data.businessLimit ?? null);
+      setAtLimit(result.data.canCreateBusiness === false);
       setBusinesses(result.data.businesses ?? []);
       setActiveId(result.data.activeId ?? "");
     } else if (result.status === 401) router.replace("/");
@@ -295,9 +300,10 @@ function BusinessesContent() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length && access.canCreateBusiness ? <button type="button" className={PRIMARY_BUTTON} aria-expanded={exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
+        {businesses?.length && access.canCreateBusiness ? <button type="button" className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`} disabled={atLimit} aria-describedby={atLimit ? "business-limit-note" : undefined} aria-expanded={atLimit ? undefined : exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
       </PageHeader>
-      {exploreOpen && businesses?.length && access.canCreateBusiness ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
+      {atLimit && businessLimit !== null && businesses?.length && access.canCreateBusiness ? <p id="business-limit-note" role="status" className="mb-5 text-sm text-(color:--ash-700)">{t("limitReached", { max: businessLimit })}</p> : null}
+      {exploreOpen && !atLimit && businesses?.length && access.canCreateBusiness ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {actionError ? <ErrorBanner message={actionError} /> : null}
       {!businesses && !error ? <LoadingState label={t("loading")} /> : null}

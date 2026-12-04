@@ -4,6 +4,7 @@ import { restoreLeadText } from "@/lib/explore/mask";
 import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { bodyLimit, businessRecord, campaignRecord, proposalRecord } from "@/lib/server/workspace/mapping";
 import { createBusinessForRun, createCampaign, createProposal, findBusinessIdForRun, listProposals, patchProposal } from "@/lib/server/workspace/repository";
+import { getBusinessQuota } from "@/lib/server/workspace/business-limit";
 import { parseLeaseTime } from "@/lib/server/explore/dedupe";
 import { ensureActiveBusiness, setActiveBusiness } from "@/lib/server/workspace/active";
 import { logTeamActivity } from "@/lib/server/teams/activity";
@@ -235,7 +236,7 @@ export async function saveProposalEdits(token: string, edits: ProposalEdits): Pr
  * claimed: el workspace se creó ahora. already: ya estaba en esta cuenta. pending: corrida sin terminar (queda ligada a la
  * cuenta; el workspace se crea al terminar). foreign: es de otra cuenta. missing: no existe.
  */
-export type ClaimResult = "claimed" | "already" | "pending" | "foreign" | "missing";
+export type ClaimResult = "claimed" | "already" | "pending" | "foreign" | "missing" | "limit";
 
 /** Cuerpos editados aplicados a las propuestas (solo las que cambian). */
 function withEdits(proposals: ExploreRun["proposals"] | undefined, edits: ProposalEdits): NonNullable<ExploreRun["proposals"]> {
@@ -297,6 +298,8 @@ async function claimOnce(token: string, userId: string, rawEdits: ProposalEdits)
     if (edits.size) await editClaimedProposals(record, userId, edits);
     return "already";
   }
+  // Tope de negocios del plan: un reintento de esta misma corrida (negocio ya creado) no cuenta como uno nuevo.
+  if (record.product && !(await findBusinessIdForRun(userId, record.id)) && !(await getBusinessQuota(userId)).canCreate) return "limit";
   const runPath = recordPath(record.id);
   const proposals = record.proposals ? withEdits(record.proposals, edits) : null;
   if (!record.product || !proposals) {

@@ -55,6 +55,13 @@ export const subscriptionPlans: readonly Plan[] = [
 export const FREE_LIMITS: PlanLimits = { whatsappMonthly: 100, emailMonthly: Infinity, scheduledMonthly: 10 };
 /** ponytail: an active subscription whose plan isn't in this catalog (legacy or Custom) gets Growth caps. Add Custom caps to the catalog when one is agreed. */
 export const UNKNOWN_PLAN_LIMITS = growthLimits;
+/** Max owned businesses without an active plan. */
+export const FREE_BUSINESS_LIMIT = 1;
+/** Max owned businesses per plan id. A plan not listed here (legacy, Custom) is unlimited. */
+export const PLAN_BUSINESS_LIMITS: Readonly<Record<string, number>> = { starter: 3, growth: 5 };
+/** planId null = no active plan. Infinity = no cap. */
+export const businessLimitForPlan = (planId: string | null): number =>
+  planId === null ? FREE_BUSINESS_LIMIT : (PLAN_BUSINESS_LIMITS[planId] ?? Infinity);
 /** WhatsApp de Leadta: todo contacto por WhatsApp (ventas, soporte, plan Custom) va a este número. */
 export const LEADTA_WHATSAPP = "541171410652";
 /** Custom plan: agreed directly over WhatsApp. */

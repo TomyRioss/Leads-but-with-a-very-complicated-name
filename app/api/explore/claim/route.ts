@@ -9,6 +9,7 @@ const STATUS: Record<ClaimResult, [number, string]> = {
   pending: [409, "not_ready"],
   foreign: [403, "foreign"],
   missing: [404, "not_found"],
+  limit: [403, "business_limit"],
 };
 
 /**
