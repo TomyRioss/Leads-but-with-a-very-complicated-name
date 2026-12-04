@@ -49,6 +49,7 @@ function liveCompetitors(raw: Record<string, unknown>): ExploreCompetitors | nul
     headline,
     valueProps: texts(raw.valueProps),
     buyerSearches: texts(raw.buyerSearches),
+    differentiators: texts(raw.differentiators),
     // Dominio a medio escribir ("wix.c"): no se muestra hasta que tenga forma de dominio, así no se piden favicons de más.
     // El modelo a veces manda dominios sueltos ("wix.com") en vez de {name, domain}.
     competitors: (Array.isArray(raw.competitors) ? raw.competitors : []).map((item) => {

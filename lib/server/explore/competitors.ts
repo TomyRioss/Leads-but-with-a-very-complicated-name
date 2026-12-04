@@ -14,8 +14,8 @@ const RETRY_BELOW_LOCAL = 2;
 const MIN_LOCAL = 4; // asked for in the prompt
 const SCOPES: readonly CompetitorScope[] = ["local", "international"];
 
-/** Bumped when the cached shape changes: v2 = competitors tagged local / international; v3 = 10-16 instead of 8; v4 = at least one local (v3 cached some all-international results). */
-export const COMPETITORS_CACHE_VERSION = "v4";
+/** Bumped when the cached shape changes: v5 = adds differentiators; v2 = competitors tagged local / international; v3 = 10-16 instead of 8; v4 = at least one local (v3 cached some all-international results). */
+export const COMPETITORS_CACHE_VERSION = "v5";
 export const competitorsKey = (product: Parameters<typeof competitorsCacheKey>[0], locale: string) =>
   `${COMPETITORS_CACHE_VERSION}:${competitorsCacheKey(product, locale)}`;
 
@@ -28,6 +28,7 @@ const schema = objectSchema({
   headline: { type: "string", maxLength: 80 },
   valueProps: { type: "array", maxItems: 3, items: { type: "string", maxLength: 120 } },
   buyerSearches: { type: "array", maxItems: 3, items: { type: "string", maxLength: 100 } },
+  differentiators: { type: "array", maxItems: 5, items: { type: "string", maxLength: 140 } },
   competitors: {
     type: "array",
     maxItems: MAX_COMPETITORS,
@@ -85,6 +86,7 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
     `and ${MIN_LOCAL} to 8 international competitors (scope \"international\"): companies from other countries or global players.`,
     `At least ${MIN_LOCAL} competitors must have scope \"local\"; never return only international ones. Search again for local players (local language, local directories) before settling for fewer.`,
     "Only real companies you found in search results, with the domain you saw there; never invent a company or a domain; never the product itself; no marketplaces or review sites.",
+    "differentiators: 3 to 5 concrete differences between the product and those competitors (what the product does that they do not, or does better), one short sentence each, based on the product summary and on what you saw in the competitors' sites; no generic claims such as \"better quality\" or \"best price\".",
     UNTRUSTED_RULE,
     languageRule(locale),
   ].join(" ");
@@ -107,6 +109,7 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
       headline: str(result.headline, 80),
       valueProps: strList(result.valueProps, 3, 120),
       buyerSearches: strList(result.buyerSearches, 3, 100),
+      differentiators: strList(result.differentiators, 5, 140),
       competitors,
     };
   };

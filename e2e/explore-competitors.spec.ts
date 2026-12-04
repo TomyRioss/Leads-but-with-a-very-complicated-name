@@ -16,16 +16,18 @@ const INTERNATIONAL: Competitor[] = [
 const LEGACY: Competitor[] = [{ name: "Tiendanube", domain: "tiendanube.com" }, { name: "Wix", domain: "wix.com" }];
 
 const product = { name: "Loruppa", domain: "loruppa.com", summary: "Catálogo digital para comercios.", location: "Colombia", country: "Colombia" };
-const competitorsData = (competitors: Competitor[]) => ({
+const DIFFERENTIATORS = ["Catálogo listo en 5 minutos sin diseñador", "Pedidos llegan directo al WhatsApp del comercio", "Sin comisión por venta"];
+const competitorsData = (competitors: Competitor[], differentiators?: string[]) => ({
   headline: "Catálogo digital sin código",
   valueProps: ["Se arma en minutos", "Pedidos por WhatsApp"],
   buyerSearches: ["catálogo online", "menú digital"],
+  ...(differentiators ? { differentiators } : {}),
   competitors,
 });
 const campaigns = [{ id: "c1", name: "Cafeterías", icon: "utensils", fit: 92, pitch: "Menú **digital**", pain: "Cartas viejas", criteria: ["Tiene Instagram"], examples: ["Cafés"], keywords: ["cafetería"] }];
-const fullRun = (competitors: Competitor[]) => ({
+const fullRun = (competitors: Competitor[], differentiators?: string[]) => ({
   token: "", input: { mode: "web", url: "https://loruppa.com" }, campaignId: "c1",
-  product, competitors: competitorsData(competitors), campaigns, leads: [], proposals: [],
+  product, competitors: competitorsData(competitors, differentiators), campaigns, leads: [], proposals: [],
 });
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
@@ -72,6 +74,19 @@ test("COMPETIDORES LOCALES E INTERNACIONALES: /explorar agrupa con subtítulos y
   await expect(local.getByText("Empretienda", { exact: true })).toBeVisible();
   await expect(international.getByText("Shopify", { exact: true })).toBeVisible();
   await expect(international.getByText("Wix", { exact: true })).toBeVisible();
+});
+
+test("DIFERENCIALES: /explorar paso 2 muestra la lista de diferenciales y la oculta en datos viejos", async ({ page }) => {
+  await mockExplore(page, fullRun([...LOCAL, ...INTERNATIONAL], DIFFERENTIATORS));
+  const block = await openCompetitorsStep(page);
+  await expect(block.getByRole("heading", { name: "Diferenciales", exact: true })).toBeVisible();
+  for (const item of DIFFERENTIATORS) await expect(block.getByText(item, { exact: true })).toBeVisible();
+
+  const legacy = await page.context().newPage();
+  await mockExplore(legacy, fullRun([...LOCAL, ...INTERNATIONAL]));
+  const legacyBlock = await openCompetitorsStep(legacy);
+  await expect(legacyBlock.getByRole("heading", { name: "Competidores", exact: true })).toBeVisible();
+  await expect(legacyBlock.getByRole("heading", { name: "Diferenciales", exact: true })).toHaveCount(0);
 });
 
 // ORQ-1-0192: el paso pide entre 10 y 16; con el máximo (8 + 8) la grilla no se desborda a 390 ni a 1440.

@@ -130,6 +130,18 @@ export function CompetitorsStep({ data }: { data: ExploreCompetitors }) {
           </>
         ) : <CompetitorList items={data.competitors} />}
       </div>
+      {data.differentiators?.length ? (
+        <div>
+          <h2 className={LABEL}>{t("differentiators")}</h2>
+          <ul className="mt-3 space-y-2">
+            {data.differentiators.map((item) => (
+              <li key={item} className="flex items-start gap-2 text-sm text-(color:--ash-800)">
+                <Check size={16} className="mt-0.5 shrink-0 text-(color:--lime-dark)" aria-hidden="true" />{item}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

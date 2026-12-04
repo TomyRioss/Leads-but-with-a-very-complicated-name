@@ -64,6 +64,7 @@
     "found": "Encontrado",
     "product": "Tu producto",
     "buyerSearches": "Cómo buscan los compradores",
+    "differentiators": "Diferenciales",
     "competitorsLabel": "Competidores",
     "competitorsFound": "{count, plural, one {# encontrado} other {# encontrados}}",
     "competitorsLocal": "Locales",
