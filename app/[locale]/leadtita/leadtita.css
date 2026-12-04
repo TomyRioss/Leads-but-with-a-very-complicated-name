@@ -11,20 +11,27 @@
   .leadtita-main .ls-chat__log { padding: 60px 12px 24px; }
 }
 
-/* Pantalla inicial de asistente: marca centrada, nombre y bienvenida; sin barra superior. */
+/* Estado vacío: saludo, atajos y compositor centrados como un solo grupo en el área del chat (los márgenes auto reparten el espacio
+   libre bajo la barra de cuotas). Al enviar el primer mensaje el compositor baja a su sitio con FLIP (transform) desde chat-panel.tsx. */
 .leadtita-main .ls-chat { background: var(--ash-50); }
-.leadtita-main .ls-chat__log--empty { justify-content: safe center; }
-.leadtita-main .ls-chat__intro { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 24px; }
-.leadtita-main .ls-chat__intro .ls-chat__examples-label { align-self: stretch; text-align: left; }
-.leadtita-main .ls-chat__examples { align-self: stretch; }
-.ls-chat__hero { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; }
-.ls-chat__hero .ls-chat__hero-logo { min-height: 0; font-size: 64px; line-height: 1; }
-.leadtita-main .ls-chat__intro-title { font-size: 1.5rem; font-weight: 680; letter-spacing: -0.035em; }
+.leadtita-main .ls-chat--page.is-empty .ls-chat__log { flex: 0 1 auto; min-height: 0; margin-top: auto; padding-top: 0; padding-bottom: 4px; }
+.leadtita-main .ls-chat--page.is-empty .ls-chat__form { margin-bottom: auto; }
+.leadtita-main .ls-chat--page.is-booting .ls-chat__form { visibility: hidden; }
+.leadtita-main .ls-chat__intro { display: flex; flex-direction: column; align-items: center; max-width: 760px; padding: 0; text-align: center; }
+.ls-chat__greeting { max-width: 100%; margin: 0; color: var(--ink); font-size: clamp(1.75rem, 4.2vw, 2.5rem); font-weight: 650; letter-spacing: -0.04em; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+.ls-chat__shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 20px 0 0; padding: 0; list-style: none; }
+.ls-chat__shortcut { display: inline-flex; min-height: 40px; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
+.ls-chat__shortcut svg { flex: none; color: var(--ash-700); }
+.ls-chat__shortcut:hover { border-color: var(--ash-300); background: var(--ash-50); }
+.ls-chat__shortcut:active, .ls-chat__shortcut:focus-visible { border-color: var(--lime-dark); background: var(--lime); color: var(--ink); }
+.ls-chat__shortcut:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
+.ls-chat__shortcut:active svg, .ls-chat__shortcut:focus-visible svg { color: var(--ink); }
 @media (max-width: 640px) {
-  .leadtita-main .ls-chat__intro { padding-top: 12px; }
-  .ls-chat__hero .ls-chat__hero-logo { font-size: 48px; }
-  .leadtita-main .ls-chat__intro-title { font-size: 1.3rem; }
+  /* 300px: deja libre el borde derecho donde sobresale la pestaña Lead Suite (40px). */
+  .ls-chat__shortcuts { max-width: 300px; gap: 6px; margin-top: 16px; }
+  .ls-chat__shortcut { min-height: 44px; padding: 0 10px; font-size: 13px; }
 }
+@media (prefers-reduced-motion: reduce) { .ls-chat__shortcut { transition: none; } }
 
 /* Pantalla inicial de canales (WhatsApp + Gmail sin conectar), antes del chat. */
 .channel-setup { display: flex; min-height: calc(100dvh - var(--leadtita-top, 0px) - var(--campaign-banner-h, 0px)); flex: 1; flex-direction: column; align-items: center; gap: 24px; padding: clamp(32px, 6vw, 72px) 16px 32px; background: var(--ash-50); }

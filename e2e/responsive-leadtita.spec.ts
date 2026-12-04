@@ -151,7 +151,7 @@ test("CRÉDITOS EN NAVBAR MOBILE visibles arriba en mobile y ocultos en desktop"
   await page.setViewportSize({ width: 390, height: 844 });
   await mockApi(page, {});
   await page.goto("/leadtita");
-  const pill = page.locator(".side-nav-head a[href$='/pricing']");
+  const pill = page.locator(".side-nav-head a[href$='/planes']");
   await expect(pill).toBeVisible();
   await expect(pill).toHaveText(/^créditos\s*120$/i);
   await page.setViewportSize({ width: 1280, height: 900 });

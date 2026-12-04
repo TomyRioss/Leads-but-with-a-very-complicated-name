@@ -1,0 +1,191 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// CRM (/crm). Todo /api/* con sesión se simula en el navegador: ningún request escribe en PocketBase (e2e corre contra producción).
+// Los tests de bloqueo sin sesión sí pegan al server real, pero solo leen el 401.
+const user = { id: "crm-e2e", email: "crm@example.com", name: "CRM", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
+const business = { id: "b1", name: "Loruppa", domain: "loruppa.com", summary: "", location: "Colombia", country: "Colombia", headline: "", valueProps: [], buyerSearches: [], competitors: [], created: "2026-11-20T10:00:00.000Z" };
+
+type Contact = { id: string; name: string; phone: string; category: string; stage: string; listId: string; lastActivityAt: string | null; lastChannel: string; lastStatus: string; activityCount: number; sellerId: string; sellerName: string };
+const base = { category: "Cafetería", listId: "", activityCount: 0, sellerId: "", sellerName: "" };
+const seed = (): Contact[] => [
+  { ...base, id: "lead00000000001", name: "Café Uno", phone: "+57 300 000 0001", stage: "not_contacted", lastActivityAt: null, lastChannel: "", lastStatus: "" },
+  { ...base, id: "lead00000000002", name: "Café Dos", phone: "+57 300 000 0002", stage: "contacted", lastActivityAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), lastChannel: "whatsapp", lastStatus: "contacted", activityCount: 1 },
+  { ...base, id: "lead00000000003", name: "Ferretería Tres", phone: "+57 300 000 0003", stage: "meeting", lastActivityAt: new Date(Date.now() - 86_400_000).toISOString(), lastChannel: "phone", lastStatus: "meeting", activityCount: 2 },
+];
+
+async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } = {}) {
+  const contacts = seed();
+  const lists = [{ id: "list0000000001a", name: "VIP", mine: true }];
+  const patches: { id: string; body: Record<string, unknown> }[] = [];
+  const modes: string[] = [];
+  await page.addInitScript((email) => { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); localStorage.removeItem("leadta.crmView"); }, user.email);
+  await page.route(/\/api\//, (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
+  await page.route("**/api/subscriptions", (route) => route.fulfill({ json: { subscription: null } }));
+  await page.route(/\/api\/businesses(\?|$)/, (route) => route.fulfill({ json: { businesses: [business], activeId: "b1" } }));
+  await page.route(/\/api\/crm(\/|\?|$)/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path === "/api/crm" && request.method() === "GET") {
+      const mode = url.searchParams.get("mode") ?? "mine";
+      modes.push(mode);
+      if (url.searchParams.get("meta") === "1") return route.fulfill({ json: { businessId: "b1", mode, canUnify, lists } });
+      const stage = url.searchParams.get("stage");
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      const list = url.searchParams.get("list");
+      const items = contacts
+        .filter((item) => (!stage || item.stage === stage) && (!q || `${item.name} ${item.phone}`.toLowerCase().includes(q)))
+        .filter((item) => !list || (list === "general" ? !item.listId : item.listId === list))
+        .map((item) => (mode === "unified" ? { ...item, sellerName: "Vendedor Uno" } : item));
+      return route.fulfill({ json: { businessId: "b1", mode, canUnify, items, page: 1, totalPages: 1, totalItems: items.length, lists } });
+    }
+    const detail = path.match(/^\/api\/crm\/([a-z0-9]+)$/i);
+    if (detail && request.method() === "GET") {
+      const contact = contacts.find((item) => item.id === detail[1]);
+      if (!contact) return route.fulfill({ status: 404, json: { error: "not_found" } });
+      return route.fulfill({ json: {
+        contact: { ...contact, email: "hola@cafe.test", website: "https://cafe.test", address: "Calle 1", fields: [], created: "2026-11-20T10:00:00.000Z", updated: "2026-11-21T10:00:00.000Z" },
+        notes: [], activity: contact.lastChannel ? [{ id: "c1", leadId: contact.id, leadName: contact.name, channel: contact.lastChannel, message: "Hola, ¿cómo están?", status: contact.lastStatus, notes: "", contactedAt: new Date().toISOString(), created: new Date().toISOString() }] : [],
+        counters: { activity: contact.activityCount, messages: 1, calls: 0, notes: 0 },
+      } });
+    }
+    if (detail && request.method() === "PATCH") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      patches.push({ id: detail[1], body });
+      const contact = contacts.find((item) => item.id === detail[1]);
+      if (contact && typeof body.stage === "string") contact.stage = body.stage;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === "/api/crm/lists" && request.method() === "POST") {
+      const { name } = request.postDataJSON() as { name: string };
+      if (name === "Falla") return route.fulfill({ status: 502, json: { error: "generic" } });
+      const list = { id: `list${lists.length + 1}`.padEnd(15, "x"), name, mine: true };
+      lists.push(list);
+      return route.fulfill({ status: 201, json: { list } });
+    }
+    return route.fulfill({ status: 404, json: { error: "not_found" } });
+  });
+  return { patches, modes };
+}
+
+test.describe("CRM sin sesión", () => {
+  test("las rutas de datos responden 401", async ({ request }) => {
+    expect((await request.get("/api/crm")).status()).toBe(401);
+    expect((await request.get("/api/crm?mode=unified")).status()).toBe(401);
+    expect((await request.get("/api/crm/abcdefghijklmno")).status()).toBe(401);
+    expect((await request.patch("/api/crm/abcdefghijklmno", { data: { stage: "won" } })).status()).toBe(401);
+    expect((await request.post("/api/crm/abcdefghijklmno/notes", { data: { body: "hola" } })).status()).toBe(401);
+    expect((await request.delete("/api/crm/notes/abcdefghijklmno")).status()).toBe(401);
+    expect((await request.post("/api/crm/lists", { data: { name: "VIP" } })).status()).toBe(401);
+    expect((await request.patch("/api/crm/lists/abcdefghijklmno", { data: { name: "VIP" } })).status()).toBe(401);
+    expect((await request.delete("/api/crm/lists/abcdefghijklmno")).status()).toBe(401);
+  });
+
+  test("/crm sin sesión vuelve a la landing", async ({ page }) => {
+    await page.goto("/crm");
+    await expect(page).toHaveURL(/\/$/);
+  });
+});
+
+test.describe("CRM con sesión simulada", () => {
+  test("el sidebar muestra CRM justo debajo de Lead Suite", async ({ page }) => {
+    await mockCrm(page);
+    await page.goto("/crm");
+    const items = page.locator(".side-nav-list a");
+    await expect(page.getByRole("link", { name: "CRM", exact: true })).toHaveAttribute("aria-current", "page");
+    const hrefs = await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")));
+    expect(hrefs.indexOf("/crm")).toBe(hrefs.indexOf("/lead-suite") + 1);
+  });
+
+  test("lista: tabla, buscador, listas y estados activos en verde lima", async ({ page }) => {
+    await mockCrm(page);
+    await page.goto("/crm");
+    await expect(page.getByRole("heading", { name: "CRM" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Teléfono / nombre" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Actividad", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Última actividad" })).toBeVisible();
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    await expect(page.getByRole("button", { name: "Filtrar" })).toBeVisible();
+    // Sin acceso al CRM unificado (vendedor): no hay selector de alcance.
+    await expect(page.getByRole("button", { name: "CRM unificado" })).toHaveCount(0);
+    // Pestañas de listas: General activa en lima (no negro) y "+" para crear.
+    const general = page.getByRole("tab", { name: "General" });
+    await expect(general).toHaveAttribute("aria-selected", "true");
+    await expect(general).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    await expect(page.getByRole("button", { name: "Lista", exact: true })).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    await expect(page.getByRole("tab", { name: "VIP" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Nueva lista" })).toBeVisible();
+    await page.getByRole("searchbox", { name: "Buscar contactos" }).fill("ferret");
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.getByRole("button", { name: "Filtrar" }).click();
+    await page.getByRole("button", { name: "Ganado" }).click();
+    await expect(page.getByText("Ningún contacto coincide")).toBeVisible();
+  });
+
+  test("crear lista: nombre válido la crea y un fallo del servidor no se muestra como nombre inválido", async ({ page }) => {
+    await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Nueva lista" }).click();
+    await page.getByRole("textbox", { name: "Nombre de la lista" }).fill("Falla");
+    await page.getByRole("button", { name: "Crear" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "No pudimos guardar la lista" })).toBeVisible();
+    await expect(page.getByText("Elegí un nombre distinto")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Nombre de la lista" }).fill("Super Leads");
+    await page.getByRole("button", { name: "Crear" }).click();
+    await expect(page.getByRole("tab", { name: "Super Leads" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("ficha lateral: etapa, acciones, pestañas e ID copiable", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const { patches } = await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: /\+57 300 000 0002/ }).click();
+    const panel = page.locator("[data-crm-panel]");
+    await expect(panel.getByRole("heading", { name: "Café Dos" })).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Llamar" })).toHaveAttribute("href", "tel:+573000000002");
+    await expect(panel.getByRole("link", { name: "WhatsApp" })).toHaveAttribute("href", "https://wa.me/573000000002");
+    await expect(panel.getByRole("tab", { name: "Información" })).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("button", { name: "Agregar campo" })).toBeVisible();
+    await expect(panel.getByText("Creado")).toBeVisible();
+    await panel.getByRole("tab", { name: "Actividad" }).click();
+    await expect(panel.getByText("Hola, ¿cómo están?")).toBeVisible();
+    await panel.getByRole("tab", { name: "Notas" }).click();
+    await expect(panel.getByText("Todavía no hay notas.")).toBeVisible();
+    await panel.getByRole("button", { name: "Copiar ID" }).click();
+    await expect(panel.getByRole("button", { name: "Copiado" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("lead00000000002");
+    await panel.getByLabel("Etapa").selectOption("won");
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toEqual({ id: "lead00000000002", body: { stage: "won" } });
+  });
+
+  test("kanban: columnas por etapa y arrastrar cambia la etapa", async ({ page }) => {
+    // Viewport ancho: con una columna fuera de pantalla Playwright desplaza el tablero a mitad del arrastre y el navegador no inicia el drag.
+    await page.setViewportSize({ width: 2000, height: 900 });
+    const { patches } = await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Kanban" }).click();
+    for (const stage of ["Nuevo", "Contactado", "Respondió", "Negociación", "Ganado", "Perdido"]) await expect(page.getByRole("heading", { name: stage })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Kanban" })).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    const card = page.locator('[data-stage-column="not_contacted"] [data-contact-id]');
+    await expect(card).toHaveCount(1);
+    await card.dragTo(page.locator('[data-stage-column="won"]'));
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toEqual({ id: "lead00000000001", body: { stage: "won" } });
+    await expect(page.locator('[data-stage-column="won"] [data-contact-id="lead00000000001"]')).toBeVisible();
+  });
+
+  test("dueño/admin alterna Mi CRM y CRM unificado", async ({ page }) => {
+    const { modes } = await mockCrm(page, { canUnify: true });
+    await page.goto("/crm");
+    const mine = page.getByRole("button", { name: "Mi CRM" });
+    const unified = page.getByRole("button", { name: "CRM unificado" });
+    await expect(mine).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    await unified.click();
+    await expect(unified).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    await expect(page.getByRole("columnheader", { name: "Vendedor" })).toBeVisible();
+    await expect(page.getByText("Vendedor Uno").first()).toBeVisible();
+    expect(modes).toContain("unified");
+  });
+});

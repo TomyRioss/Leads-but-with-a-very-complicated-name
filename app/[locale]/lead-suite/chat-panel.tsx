@@ -17,7 +17,7 @@ import { getSocialProfileUrl, type Lead, type SocialNetwork } from "@/lib/types"
 import WhatsAppContact from "@/app/whatsapp-contact";
 import type { IconType } from "react-icons";
 import { FaFacebook, FaInstagram, FaLinkedin, FaWhatsapp, FaYoutube } from "react-icons/fa";
-import { getSession } from "@/lib/client/session";
+import { getSession, refreshSession } from "@/lib/client/session";
 import { deactivateConversations, fetchConversationList, loadConversation, loadHistory, MAX_STORED_MESSAGES, mergeHistory, newConversationId, saveConversation, scheduleServerSave, setActiveConversation, syncWithServer, type HistoryItem, type StoredConversation } from "@/lib/client/leadtita-history";
 import { GoogleDriveConnect, GoogleFeatureConnectButton, type ConnectedDriveFile } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
@@ -639,6 +639,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const mentionMirrorRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const introRef = useRef<HTMLLIElement>(null);
+  // Page empty state: the composer's top before the first send (FLIP origin) so it can slide down to its resting place.
+  const composerFlip = useRef<number | null>(null);
   const mentionRequest = useRef(0);
   /** Start index of an "@" closed with Esc, so further typing doesn't reopen it. */
   const mentionDismissed = useRef<number | null>(null);
@@ -971,6 +974,10 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   }, []);
   // ───────── Persistent history (server = source of truth, this browser = per-account cache) ─────────
   const [userId, setUserId] = useState<string | null>(null);
+  // Page variant: the empty-state greeting needs the user's first name, and nothing is shown until the stored conversation is restored
+  // (otherwise a returning user would see the centered composer jump to the bottom).
+  const [userName, setUserName] = useState("");
+  const [booted, setBooted] = useState(variant !== "page");
   // Assigned on hydration (never during render: ids use the clock, which Next forbids while prerendering).
   const [conversationId, setConversationId] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -1007,17 +1014,20 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   useEffect(() => {
     let current = true;
     getSession().then(async (session) => {
-      if (!current || !session.user) return;
+      if (!current) return;
+      if (!session.user) { setBooted(true); return; }
       const id = String(session.user.id);
       setBalance(Number(session.user.credits ?? 0));
+      setUserName(typeof session.user.name === "string" ? session.user.name.trim().split(/\s+/)[0] ?? "" : "");
       const history = loadHistory<ChatMessage, ConversationExtra>(id);
       const active = history.conversations.find((conversation) => conversation.id === history.activeId) ?? null;
       setUserId(id);
       const length = hydrate(active, timestamp());
+      setBooted(true);
       const synced = await syncWithServer<ChatMessage, ConversationExtra>(id, active?.id ?? null, active?.updatedAt ?? 0);
       if (current && synced.activeMissing && live.current.id === active?.id) hydrate(null, timestamp());
       else if (current && synced.conversation && live.current.id === synced.conversation.id && live.current.length === length) hydrate(synced.conversation, timestamp());
-    }).catch(() => undefined);
+    }).catch(() => { if (current) setBooted(true); });
     return () => { current = false; };
   }, []);
 
@@ -1430,6 +1440,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       const summary = result?.summary ?? {};
       if (summary.charged) setBalance((current) => (current === null ? current : Math.max(0, current - Number(summary.charged))));
       if (summary.refunded) setBalance((current) => (current === null ? current : current + Number(summary.refunded)));
+      if (summary.charged || summary.refunded) void refreshSession(); // pill de créditos del sidebar: saldo real del servidor
       void refreshMessageQuota();
       setCards((current) => ({ ...current, [token]: "done" }));
       if (summary.sendAt) {
@@ -1899,6 +1910,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       .filter((span) => span.start >= leadingWhitespace && span.end <= leadingWhitespace + content.length)
       .map((span) => ({ ...span, start: span.start - leadingWhitespace, end: span.end - leadingWhitespace })) : [];
     const history = [...messages, { id: nextId.current++, role: "user" as const, content, at: timestamp(), ...(selectedMentions.length ? { leadMentions: selectedMentions } : {}), ...(attachments.length ? { attachments } : {}) }].slice(-MAX_STORED_MESSAGES);
+    captureComposerFlip();
     setMessages(history);
     setDraftValue("");
     setMentions([]);
@@ -1906,6 +1918,34 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     focusComposer(true);
     void request(history, undefined, overrides);
   }
+
+  /** First message of an empty page: remember where the composer is and fade out a copy of the greeting + shortcuts. */
+  function captureComposerFlip() {
+    const form = formRef.current;
+    const intro = introRef.current;
+    if (variant !== "page" || messages.length > 0 || !form || !intro || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    composerFlip.current = form.getBoundingClientRect().top;
+    const rect = intro.getBoundingClientRect();
+    const ghost = intro.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("data-onboarding");
+    ghost.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    Object.assign(ghost.style, { position: "fixed", top: `${rect.top}px`, left: `${rect.left}px`, width: `${rect.width}px`, margin: "0", pointerEvents: "none", zIndex: "1" });
+    form.parentElement?.appendChild(ghost);
+    ghost.animate({ opacity: [1, 0] }, { duration: 200, easing: "ease-out", fill: "forwards" }).onfinish = () => ghost.remove();
+  }
+
+  // FLIP: after the first message the composer sits at the bottom; animate it from where it was with transform only.
+  useLayoutEffect(() => {
+    const from = composerFlip.current;
+    const form = formRef.current;
+    if (from === null || !messages.length || !form) return;
+    composerFlip.current = null;
+    const delta = from - form.getBoundingClientRect().top;
+    if (Math.abs(delta) < 2) return;
+    form.animate({ transform: [`translateY(${delta}px)`, "translateY(0)"] }, { duration: 450, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }, [messages.length]);
 
   // Connection state reported by ChatControls: true/false when known, null while loading or when the channel isn't offered.
   const [channelsReady, setChannelsReady] = useState<Record<"whatsapp" | "gmail", boolean | null>>({ whatsapp: null, gmail: null });
@@ -2311,6 +2351,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       { text: t("example3"), channel: t("exampleChannel3"), Icon: CalendarCheck },
     ];
 
+  const pageEmpty = variant === "page" && booted && messages.length === 0 && !sending;
+  const greeting = userName ? t("greeting", { name: userName }) : t("greetingAnonymous");
+
   async function copy(key: string, value: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -2322,7 +2365,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   }
 
   return (
-    <section className={`ls-chat ls-chat--${variant} has-quotas${dragging ? " is-dragging" : ""}${leadDragging ? " is-lead-dragging" : ""}`} aria-labelledby="ls-chat-title" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <section className={`ls-chat ls-chat--${variant} has-quotas${pageEmpty ? " is-empty" : ""}${variant === "page" && !booted ? " is-booting" : ""}${dragging ? " is-dragging" : ""}${leadDragging ? " is-lead-dragging" : ""}`} aria-labelledby="ls-chat-title" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="ls-chat__quotas" aria-label={messageQuota ? `${t("quota.whatsapp")}, ${t("quota.gmail")}` : undefined}>
           {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
           {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
@@ -2432,20 +2475,22 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       )}
 
       <ol className={`ls-chat__log${messages.length === 0 && !sending ? " ls-chat__log--empty" : ""}`} ref={listRef} aria-live="polite" aria-relevant="additions" aria-busy={sending}>
-        {variant === "page" && (messages.length > 0 || sending) ? null : <li className="ls-chat__intro" data-onboarding="leadtita-intro">
-          {variant === "page" ? (
-            <div className="ls-chat__hero">
-              {/* Same markup as BrandLogo without its home link: here it's a centered mark, not navigation. */}
-              <span className="brand ls-chat__hero-logo" aria-hidden="true">Leadta<span className="brand-period">.</span></span>
-              <h1 id="ls-chat-title" className="ls-chat__sr">{t("pageTitle")}</h1>
-            </div>
-          ) : null}
-          {variant === "page" ? null : (
-            <>
-              <p className="ls-chat__intro-title">{t("introTitle")}</p>
-              <p className="ls-chat__intro-text">{t("intro")}</p>
-            </>
-          )}
+        {variant === "page" ? (pageEmpty ? <li className="ls-chat__intro" data-onboarding="leadtita-intro" ref={introRef}>
+          <h1 id="ls-chat-title" className="ls-chat__sr">{t("pageTitle")}</h1>
+          <p className="ls-chat__greeting">{greeting}</p>
+          <ul className="ls-chat__shortcuts" aria-label={t("examplesLabel")}>
+            {examples.map(({ text, channel, Icon, shortcut }) => (
+              <li key={text}>
+                <button type="button" className="ls-chat__shortcut" title={text} disabled={sending} onClick={() => { if (shortcut) runShortcut(shortcut, text); }}>
+                  <Icon aria-hidden="true" size={15} />
+                  <span>{channel}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </li> : null) : <li className="ls-chat__intro" data-onboarding="leadtita-intro">
+          <p className="ls-chat__intro-title">{t("introTitle")}</p>
+          <p className="ls-chat__intro-text">{t("intro")}</p>
           <p className="ls-chat__examples-label" id="ls-chat-examples-label">{t("examplesLabel")}</p>
           <ul className="ls-chat__examples" aria-labelledby="ls-chat-examples-label">
             {examples.map(({ text, channel, Icon, shortcut }) => (

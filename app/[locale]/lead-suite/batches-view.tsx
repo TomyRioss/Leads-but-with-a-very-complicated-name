@@ -9,7 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import WhatsAppContact from "@/app/whatsapp-contact";
 import { painView } from "@/lib/analysis-format";
-import { invalidateSession, setSessionCredits } from "@/lib/client/session";
+import { refreshSession, setSessionCredits } from "@/lib/client/session";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 
 // Vista de "Mis leads" y lote abierto viven en la URL: ?tab=leads&view=lotes&batch=<id> o &view=archivados. Sin `view` = Todos.
@@ -282,7 +282,7 @@ export function LeadSuiteBatches() {
       const payload = await response.json().catch(() => null) as { leads?: Lead[]; credits?: number; failedCount?: number; error?: string } | null;
       if (!response.ok || !payload) throw new Error(payload?.error || t("errEnrich"));
       if (typeof payload.credits === "number") setSessionCredits(payload.credits);
-      else invalidateSession();
+      else void refreshSession();
       const updated = new Map((payload.leads ?? []).map((item) => [item.id, item]));
       setLeadsState((current) => current?.leads ? { ...current, leads: current.leads.map((item) => updated.get(item.id) || item) } : current);
       if (payload.failedCount) setActionError(t("errAnalysisFailed"));

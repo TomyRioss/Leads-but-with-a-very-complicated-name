@@ -1408,6 +1408,7 @@ td.analysis-cell:has(.has-pain-tags) { height: auto; padding-top: 8px; padding-b
 
 .side-nav-collapse, .side-nav-mark, .side-nav-avatar { display: none; }
 .side-nav-mark { min-width: 40px; min-height: 40px; align-items: center; justify-content: center; text-decoration: none; border-radius: 8px; }
+.side-nav .brand { min-height: 0; font-size: 34px; line-height: 1; }
 .side-nav-mark .brand-mark { min-height: 0; font-size: 24px; }
 .side-nav-mark:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 3px; }
 .side-nav-avatar { width: 28px; height: 28px; place-items: center; border-radius: 50%; background: var(--lime); color: var(--ash-950); font-size: 13px; font-weight: 700; }
@@ -1416,6 +1417,7 @@ td.analysis-cell:has(.has-pain-tags) { height: auto; padding-top: 8px; padding-b
   .app-shell:has(> .side-nav) { padding-left: 248px; }
   .side-nav { position: fixed; top: var(--campaign-banner-h, 0px); bottom: 0; left: 0; display: flex; width: 248px; flex-direction: column; border-right: 1px solid var(--line); border-bottom: 0; }
   .side-nav-head { min-height: 72px; padding: 0 20px; }
+  .side-nav .brand { font-size: 40px; }
   .side-nav-toggle { display: none; }
   .side-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 14px; max-height: none; padding: 8px 12px 16px; border-top: 0; }
   .side-nav ~ .workspace { padding-top: 40px; }

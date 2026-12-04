@@ -218,6 +218,8 @@
       "monthProgress": "{channel}: {used} de {limit} mensajes usados este mes"
     },
     "pageTitle": "Leadtita",
+    "greeting": "Hola {name}, ¿cómo te ayudo?",
+    "greetingAnonymous": "Hola, ¿cómo te ayudo?",
     "pageIntroTitle": "¿En qué te ayudo hoy?",
     "creditsMax": "Hasta {count} créditos",
     "free": "Gratis",

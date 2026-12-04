@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { loadPlanName, resetPlanName } from "@/lib/client/session";
 
 // Current plan: the last known value paints instantly (sessionStorage), then one lookup shared by every consumer on the
 // page refreshes it. A purchase or cancel resets both so nothing shows stale state. ponytail: not keyed by user; the refresh corrects it within one request.
@@ -31,6 +32,8 @@ export function resetCurrentPlan() {
   request = null;
   try { sessionStorage.removeItem(PLAN_CACHE); } catch { /* private mode: no cache */ }
   listeners.forEach((refresh) => refresh());
+  resetPlanName(); // pill de créditos del sidebar
+  loadPlanName(true);
 }
 
 /** Leadta plan id of the user's live subscription, null without one (or while unknown). */

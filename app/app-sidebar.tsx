@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeDollarSign, Building2, Check, ChevronDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, PanelLeftClose, PanelLeftOpen, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
 import { IntegrationsDialog, OPEN_INTEGRATIONS_EVENT } from "@/app/integrations-dialog";
 import { OPEN_FEEDBACK_EVENT, type FeedbackPrefill } from "@/app/error-report";
-import { getSession } from "@/lib/client/session";
+import { getSession, loadPlanName, usePlanName } from "@/lib/client/session";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
@@ -19,7 +19,7 @@ import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, rea
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors" | "plans";
+  active: "leadSuite" | "crm" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors" | "plans";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -209,18 +209,10 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
     return () => window.removeEventListener(OPEN_INTEGRATIONS_EVENT, onOpen);
   }, []);
   const [feedbackPrefill, setFeedbackPrefill] = useState<FeedbackPrefill | null>(null);
-  // Active paid plan shown in the credits pill; stays empty without one.
-  const [planName, setPlanName] = useState("");
+  // Active paid plan shown in the credits pill (shared store: one /api/subscriptions per tab while fresh); stays empty without one.
+  const planName = usePlanName();
   const signedIn = Boolean(user);
-  useEffect(() => {
-    if (!signedIn) return;
-    const controller = new AbortController();
-    fetch("/api/subscriptions", { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { subscription?: { planName: string; status: string } | null } | null) => setPlanName(payload?.subscription?.status === "authorized" ? payload.subscription.planName : ""))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [signedIn]);
+  useEffect(() => { if (signedIn) loadPlanName(); }, [signedIn]);
 
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -290,7 +282,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             title={`${isCollapsed ? s("expandSidebar") : s("collapseSidebar")} (Ctrl+B)`}
             onClick={toggleCollapsed}
           >
-            {isCollapsed ? <PanelLeftOpen size={18} strokeWidth={1.8} aria-hidden="true" /> : <PanelLeftClose size={18} strokeWidth={1.8} aria-hidden="true" />}
+            {isCollapsed ? <ChevronsRight size={18} strokeWidth={1.8} aria-hidden="true" /> : <ChevronsLeft size={18} strokeWidth={1.8} aria-hidden="true" />}
           </button>
           {/* Mobile-only credits pill in the top bar; desktop shows it inside the sidebar list. */}
           {user ? (
@@ -384,6 +376,12 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
               <Link title={tip(s("navLeadSuite"))} className="side-nav-item" href="/lead-suite" aria-current={active === "leadSuite" ? "page" : undefined} onClick={close}>
                 <LayoutDashboard className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                 <span>{s("navLeadSuite")}</span>
+              </Link>
+            </li>
+            <li>
+              <Link title={tip(s("navCrm"))} className="side-nav-item" href="/crm" aria-current={active === "crm" ? "page" : undefined} onClick={close}>
+                <Contact className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                <span>{s("navCrm")}</span>
               </Link>
             </li>
             {WORKSPACE_NAV.map(({ key, href, label, Icon }) => (

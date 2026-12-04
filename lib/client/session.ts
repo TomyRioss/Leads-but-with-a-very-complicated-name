@@ -1,6 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { ACTIVE_BUSINESS_EVENT } from "@/app/active-business";
 import { syncHistoryOwner } from "@/lib/client/leadtita-history";
 import { clearAll, setOwner } from "@/lib/client/swr-cache";
 
@@ -18,9 +19,22 @@ function readMemberships(payload: { memberships?: unknown; user?: { memberships?
     .map((item) => ({ businessId: item.businessId, businessName: String(item.businessName ?? ""), role: item.role }));
 }
 
-// ponytail: per-tab in-memory cache. 15 s TTL bounds staleness (credits changed in another tab, login in another tab).
-const ttlMs = 15_000;
-let entry: { at: number; value: Promise<SessionResult>; resolved?: SessionResult } | null = null;
+// ponytail: per-tab in-memory cache, stale-while-revalidate. Within `ttlMs` getSession() reuses the shared request/result;
+// after it the last known session keeps painting the sidebar while one background request refreshes it (focus, active business, credit changes).
+const ttlMs = 60_000;
+/** Un foco/visibilidad dentro de este tiempo desde la última respuesta no vuelve a pedir la sesión. */
+const FOCUS_REFRESH_MS = 15_000;
+let entry: { at: number; value: Promise<SessionResult>; resolved?: SessionResult; settled?: boolean } | null = null;
+/** Última sesión con usuario conocida (puede estar vieja): la cuenta y los créditos del sidebar se pintan ya, sin esqueleto. */
+let lastKnown: { email: string; credits: number } | null = null;
+const listeners = new Set<() => void>();
+
+function setLastKnown(user: { email: string; credits: number } | null) {
+  if (user?.email === lastKnown?.email && user?.credits === lastKnown?.credits) return;
+  lastKnown = user;
+  listeners.forEach((listener) => listener());
+}
+const toSidebarUser = (user: SessionUser) => ({ email: String(user.email), credits: Number(user.credits) || 0 });
 
 async function fetchSession(): Promise<SessionResult> {
   const response = await fetch("/api/auth/me", { cache: "no-store" });
@@ -30,17 +44,19 @@ async function fetchSession(): Promise<SessionResult> {
   if (response.ok || response.status === 401) {
     syncHistoryOwner(user ? String(user.id) : null);
     setOwner(user ? String(user.id) : null); // caché SWR de Lead Suite: aislada por usuario
+    setLastKnown(user ? toSidebarUser(user) : null);
   }
   return { ok: response.ok, user, memberships: user ? readMemberships(payload) : [], support: user && payload.support ? (payload.support as SupportInfo) : null, error: payload.error };
 }
 
-/** Single shared /api/auth/me per tab: concurrent callers share one request; result reused for 15 s. */
+/** Single shared /api/auth/me per tab: concurrent callers share one request; result reused for 60 s. */
 export function getSession(): Promise<SessionResult> {
   if (!entry || Date.now() - entry.at > ttlMs) {
     const value = fetchSession();
     entry = { at: Date.now(), value };
     // Errors and signed-out results are never reused.
     value.then((result) => {
+      if (entry?.value === value) entry.settled = true;
       if (!result.ok || !result.user) dropIfCurrent(value);
       else if (entry?.value === value) entry.resolved = result;
     }, () => dropIfCurrent(value));
@@ -58,30 +74,96 @@ export function peekSessionUser(): SessionUser | null {
   return entry.resolved.user;
 }
 
+/** Pide la sesión de nuevo ya (créditos o negocio activo cambiaron). Los pedidos en vuelo se comparten; lo último conocido se sigue mostrando. */
+export function refreshSession(): Promise<SessionResult> {
+  if (entry && !entry.settled) return entry.value; // ya hay uno en vuelo: se comparte
+  entry = null;
+  return getSession();
+}
+
+/** Al volver el foco: revalida solo si la última respuesta ya tiene más de FOCUS_REFRESH_MS (sin sesión conocida no hace nada). */
+export function revalidateSession(): Promise<SessionResult> | null {
+  if (!lastKnown || (entry && Date.now() - entry.at < FOCUS_REFRESH_MS)) return null;
+  return refreshSession();
+}
+
+const subscribeSession = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+const readSidebarUser = () => lastKnown;
+const serverSidebarUser = () => null;
+
 /**
- * Sidebar user ({ email, credits }) seeded from the cached session. The cache is read after hydration (before paint),
- * never during render: the server renders the skeleton, so reading it in render broke hydration.
+ * Sidebar user ({ email, credits }) from the shared session store. useSyncExternalStore keeps the server/hydration
+ * render on the skeleton (null) and paints the last known user right after, before paint; credit changes update it live.
  */
-export function useCachedSidebarUser() {
-  const state = useState<{ email: string; credits: number } | null>(null);
-  const setUser = state[1];
-  useLayoutEffect(() => {
-    const cached = peekSessionUser();
-    if (cached) setUser({ email: String(cached.email), credits: Number(cached.credits) || 0 });
-  }, [setUser]);
-  return state;
+export function useSidebarUser() {
+  return useSyncExternalStore(subscribeSession, readSidebarUser, serverSidebarUser);
+}
+
+/** Mientras el sidebar está montado: revalida al volver el foco/visibilidad y al cambiar de negocio activo (los créditos son del negocio). */
+export function useSessionRevalidation(onResult: (result: SessionResult) => void) {
+  useEffect(() => {
+    const check = (force: boolean) => { void (force ? refreshSession() : revalidateSession())?.then(onResult).catch(() => undefined); };
+    const onFocus = () => { if (document.visibilityState === "visible") check(false); };
+    const onBusiness = () => check(true);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener(ACTIVE_BUSINESS_EVENT, onBusiness);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener(ACTIVE_BUSINESS_EVENT, onBusiness);
+    };
+  }, [onResult]);
+}
+
+// Plan activo del pill de créditos: una sola /api/subscriptions por pestaña mientras esté fresco; se muestra lo último conocido al navegar.
+type PlanCache = { name: string; at: number } | null;
+let planCache: PlanCache = null;
+let planRequest: Promise<void> | null = null;
+const planServer = () => "";
+const readPlan = () => planCache?.name ?? "";
+
+/** Pide el plan si no está fresco ni en vuelo (60 s); `force` lo pide ya. Sin abortar: llena la caché aunque el sidebar se desmonte. */
+export function loadPlanName(force = false): void {
+  if (planRequest || (!force && planCache && Date.now() - planCache.at < ttlMs)) return;
+  planRequest = fetch("/api/subscriptions", { cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((payload: { subscription?: { planName: string; status: string } | null } | null) => {
+      if (!payload) return; // error: se conserva lo último conocido
+      planCache = { name: payload.subscription?.status === "authorized" ? payload.subscription.planName : "", at: Date.now() };
+      listeners.forEach((listener) => listener());
+    })
+    .catch(() => undefined)
+    .finally(() => { planRequest = null; });
+}
+
+/** Nombre del plan pago vigente ("" sin plan o mientras se desconoce). */
+export function usePlanName() {
+  return useSyncExternalStore(subscribeSession, readPlan, planServer);
+}
+
+/** Olvida el plan (compra, cancelación, cuenta distinta): el próximo loadPlanName lo vuelve a pedir. */
+export function resetPlanName() {
+  planCache = null;
+  listeners.forEach((listener) => listener());
 }
 
 /** Call on login, logout, or any account change. */
 export function invalidateSession() {
   entry = null;
+  resetPlanName();
+  setLastKnown(null);
   clearAll(); // logout/login/cambio de cuenta: nada cacheado en Lead Suite sobrevive
 }
 
 /** Keep the cached session in step after a server response reports new credits. */
 export function setSessionCredits(credits: number) {
+  if (lastKnown) setLastKnown({ ...lastKnown, credits });
   if (!entry) return;
   const previous = entry.value;
   const resolved = entry.resolved?.user ? { ...entry.resolved, user: { ...entry.resolved.user, credits } } : entry.resolved;
-  entry = { at: entry.at, resolved, value: previous.then((result) => result.user ? { ...result, user: { ...result.user, credits } } : result) };
+  entry = { at: entry.at, resolved, settled: entry.settled, value: previous.then((result) => result.user ? { ...result, user: { ...result.user, credits } } : result) };
 }
