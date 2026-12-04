@@ -202,7 +202,7 @@ function MessageQuotaMeter({ channel, used, limit, label, today, detail, descrip
         <span style={{ width: `${progress}%` }} />
       </div>
       {detail ? <small className="ls-chat__quota-detail">{detail}</small> : null}
-      {warning ? <p className="mt-0.5 flex items-center gap-1 text-[11px] leading-tight text-red-600" data-testid="gmail-experimental-meter"><TriangleAlert aria-hidden="true" size={12} className="shrink-0" />{warning}</p> : null}
+      {warning ? <p className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[10px] leading-tight text-red-600" data-testid="gmail-experimental-meter"><TriangleAlert aria-hidden="true" size={10} className="shrink-0" />{warning}</p> : null}
     </div>
   );
 }
