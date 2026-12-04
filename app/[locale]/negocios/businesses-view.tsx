@@ -302,7 +302,7 @@ function BusinessesContent() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length && access.canCreateBusiness ? <button type="button" className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`} disabled={atLimit} aria-describedby={atLimit ? "business-limit-note" : undefined} aria-expanded={atLimit ? undefined : exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}{atLimit && freePlan ? <StarterPill /> : null}</button> : null}
+        {businesses?.length && access.canCreateBusiness ? <button type="button" className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:bg-(--ash-150) disabled:text-(color:--muted) disabled:opacity-100`} disabled={atLimit} aria-describedby={atLimit ? "business-limit-note" : undefined} aria-expanded={atLimit ? undefined : exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}{atLimit && freePlan ? <StarterPill /> : null}</button> : null}
       </PageHeader>
       {atLimit && businessLimit !== null && businesses?.length && access.canCreateBusiness ? <p id="business-limit-note" role="status" className="mb-5 text-sm text-(color:--ash-700)">{t("limitReached", { max: businessLimit })}</p> : null}
       {exploreOpen && !atLimit && businesses?.length && access.canCreateBusiness ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}

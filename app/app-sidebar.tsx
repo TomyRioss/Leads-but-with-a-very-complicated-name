@@ -75,7 +75,7 @@ function RoleBadge({ role }: { role: TeamRole }) {
 
 /** Pastilla "Starter": la función pide al menos el plan Starter. */
 export function StarterPill() {
-  return <span data-starter-pill="" className="shrink-0 rounded-full bg-(--lime) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--ash-950)">Starter</span>;
+  return <span data-starter-pill="" className="shrink-0 rounded-full bg-(--ash-950) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--lime)">Starter</span>;
 }
 
 /** Selector del negocio activo: lista de GET /api/businesses, cambia con PATCH /api/businesses/active. */
