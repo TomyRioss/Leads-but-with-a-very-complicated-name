@@ -129,7 +129,7 @@ test("RESPONSIVE lead-suite diálogos @360: cargar contacto y programados entran
   expect(dialog && dialog.x >= 0 && dialog.x + dialog.width <= 361).toBeTruthy();
   await page.keyboard.press("Escape");
   await page.goto("/leadtita");
-  await page.locator(".ls-scheduled-button").click();
+  await page.locator(".ls-scheduled-row").getByRole("button", { name: /^Programados/ }).click();
   await expect(page.locator(".ls-scheduled-dialog[open]")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   const scheduled = await page.locator(".ls-scheduled-dialog[open]").boundingBox();
