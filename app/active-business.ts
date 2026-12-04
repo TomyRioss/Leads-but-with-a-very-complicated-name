@@ -9,7 +9,7 @@ import type { Business } from "@/lib/workspace/types";
 /** Se emite al cambiar o crear el negocio activo: el selector recarga la lista. */
 export const ACTIVE_BUSINESS_EVENT = "leadta:active-business-changed";
 
-export type BusinessList = { businesses: Business[]; activeId: string };
+export type BusinessList = { businesses: Business[]; activeId: string; /** false = sin plan pago (Starter lo habilita); ausente = desconocido. */ hasPaidPlan?: boolean; canCreateBusiness?: boolean };
 
 // Lista de negocios compartida entre montajes del sidebar: navegar no la vuelve a pedir ni muestra el esqueleto.
 // Se pide una vez por carga de página (antes se pinta la copia de sessionStorage) y otra solo con ACTIVE_BUSINESS_EVENT.
@@ -33,7 +33,7 @@ export function writeBusinessCache(list: BusinessList | null) {
 export function loadBusinesses() {
   return fetch("/api/businesses", { cache: "no-store" })
     .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-    .then((payload: Partial<BusinessList>) => { writeBusinessCache({ businesses: payload.businesses ?? [], activeId: payload.activeId ?? "" }); return true; })
+    .then((payload: Partial<BusinessList>) => { writeBusinessCache({ businesses: payload.businesses ?? [], activeId: payload.activeId ?? "", hasPaidPlan: payload.hasPaidPlan, canCreateBusiness: payload.canCreateBusiness }); return true; })
     .catch(() => false);
 }
 export function subscribeBusinesses(listener: () => void) {

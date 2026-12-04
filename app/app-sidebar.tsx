@@ -73,6 +73,11 @@ function RoleBadge({ role }: { role: TeamRole }) {
   );
 }
 
+/** Pastilla "Starter": la función pide al menos el plan Starter. */
+export function StarterPill() {
+  return <span data-starter-pill="" className="shrink-0 rounded-full bg-(--lime) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--ash-950)">Starter</span>;
+}
+
 /** Selector del negocio activo: lista de GET /api/businesses, cambia con PATCH /api/businesses/active. */
 function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string | undefined; onNavigate: () => void }) {
   const t = useTranslations("BusinessSwitcher");
@@ -157,10 +162,18 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
         {access.canCreateBusiness ? (
           <>
             <div className="my-1 border-t border-(color:--line)" role="separator" />
-            <Link role="menuitem" className={SWITCHER_ITEM} href="/negocios?nuevo=1" onClick={() => { closeMenu(); onNavigate(); }}>
-              <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-              <span>{t("newBusiness")}</span>
-            </Link>
+            {list.hasPaidPlan === false && list.canCreateBusiness === false ? (
+              <div role="menuitem" aria-disabled="true" className={`${SWITCHER_ITEM} cursor-not-allowed text-(color:--muted) hover:bg-transparent`}>
+                <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                <span className="flex-1">{t("newBusiness")}</span>
+                <StarterPill />
+              </div>
+            ) : (
+              <Link role="menuitem" className={SWITCHER_ITEM} href="/negocios?nuevo=1" onClick={() => { closeMenu(); onNavigate(); }}>
+                <Plus className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                <span>{t("newBusiness")}</span>
+              </Link>
+            )}
           </>
         ) : null}
       </Popover>
@@ -186,6 +199,8 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
     return () => { current = false; };
   }, []);
   const access = useTeamAccess();
+  // Sin plan pago (el servidor ya trata al owner de la plataforma como pago): Conectores pide Starter.
+  const gatedConnectors = useSyncExternalStore(subscribeBusinesses, () => readBusinessCache()?.hasPaidPlan === false, () => false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
   // The chat's "+" menu opens the same modal through this event.
   useEffect(() => {
@@ -323,10 +338,18 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
                     <span>{s("navTeams")}</span>
                   </Link>
                 ) : null}
-                <Link role="menuitem" className="side-nav-item" href="/conectores" aria-current={active === "connectors" ? "page" : undefined} onClick={close}>
-                  <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{s("navConnectors")}</span>
-                </Link>
+                {gatedConnectors ? (
+                  <div role="menuitem" aria-disabled="true" className="side-nav-item cursor-not-allowed text-(color:--muted) hover:bg-transparent">
+                    <Plug className="menu-icon opacity-50" size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="flex-1 opacity-50">{s("navConnectors")}</span>
+                    <StarterPill />
+                  </div>
+                ) : (
+                  <Link role="menuitem" className="side-nav-item" href="/conectores" aria-current={active === "connectors" ? "page" : undefined} onClick={close}>
+                    <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{s("navConnectors")}</span>
+                  </Link>
+                )}
                 <a role="menuitem" className="side-nav-item" href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
                   <Headset className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s("salesSupport")}</span>

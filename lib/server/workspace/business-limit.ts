@@ -2,7 +2,7 @@ import { businessLimitForPlan } from "@/lib/plans";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { listOwnedBusinesses } from "@/lib/server/workspace/repository";
 
-export type BusinessQuota = { limit: number | null; used: number; canCreate: boolean };
+export type BusinessQuota = { limit: number | null; used: number; canCreate: boolean; hasPaidPlan: boolean };
 
 /**
  * Tope de negocios propios según el plan (lib/plans.ts). Rol owner de la plataforma = sin tope.
@@ -17,5 +17,5 @@ export async function getBusinessQuota(userId: string): Promise<BusinessQuota> {
   ]);
   const subscription = subscriptions.items[0];
   const limit = account.role === "owner" ? Infinity : businessLimitForPlan(subscription ? (subscription.plan_id ?? "") : null);
-  return { limit: Number.isFinite(limit) ? limit : null, used: owned.length, canCreate: owned.length < limit };
+  return { limit: Number.isFinite(limit) ? limit : null, used: owned.length, canCreate: owned.length < limit, hasPaidPlan: account.role === "owner" || Boolean(subscription) };
 }

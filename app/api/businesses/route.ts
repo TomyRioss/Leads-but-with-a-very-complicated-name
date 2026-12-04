@@ -15,6 +15,6 @@ export async function GET(request: Request) {
     if (!activeId && businesses.length > 0) activeId = await activateLatestBusiness(user.id);
     // Tope de negocios del plan; si falla, no se bloquea la lista (el servidor igual lo impone al crear).
     const quota = user.kind === "member" ? null : await getBusinessQuota(user.id).catch(() => null);
-    return json({ businesses, activeId, businessLimit: quota?.limit ?? null, canCreateBusiness: quota?.canCreate ?? true });
+    return json({ businesses, activeId, businessLimit: quota?.limit ?? null, canCreateBusiness: quota?.canCreate ?? true, hasPaidPlan: quota?.hasPaidPlan ?? true });
   });
 }

@@ -7,7 +7,7 @@ import { ArrowRight, Building2, Check, CircleCheck, LoaderCircle, MapPin, MoreHo
 import { Link, useRouter } from "@/i18n/navigation";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { ExploreInput } from "@/app/landing/explore-input";
-import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
+import { ACTIVE_BUSINESS_EVENT, StarterPill } from "@/app/app-sidebar";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { splitCompetitors } from "@/lib/explore/types";
 import type { Business } from "@/lib/workspace/types";
@@ -231,6 +231,7 @@ function BusinessesContent() {
   // Tope de negocios del plan (lo calcula el servidor); null = sin tope.
   const [businessLimit, setBusinessLimit] = useState<number | null>(null);
   const [atLimit, setAtLimit] = useState(false);
+  const [freePlan, setFreePlan] = useState(false);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [activating, setActivating] = useState("");
@@ -247,10 +248,11 @@ function BusinessesContent() {
 
   const load = useCallback(async () => {
     setError("");
-    const result = await requestJson<{ businesses: Business[]; activeId?: string; businessLimit?: number | null; canCreateBusiness?: boolean }>("/api/businesses");
+    const result = await requestJson<{ businesses: Business[]; activeId?: string; businessLimit?: number | null; canCreateBusiness?: boolean; hasPaidPlan?: boolean }>("/api/businesses");
     if (result.ok) {
       setBusinessLimit(result.data.businessLimit ?? null);
       setAtLimit(result.data.canCreateBusiness === false);
+      setFreePlan(result.data.hasPaidPlan === false);
       setBusinesses(result.data.businesses ?? []);
       setActiveId(result.data.activeId ?? "");
     } else if (result.status === 401) router.replace("/");
@@ -300,7 +302,7 @@ function BusinessesContent() {
   return (
     <section aria-labelledby="businesses-title">
       <PageHeader id="businesses-title" title={t("title")} intro={t("intro")} count={businesses ? t("count", { count: businesses.length }) : undefined}>
-        {businesses?.length && access.canCreateBusiness ? <button type="button" className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`} disabled={atLimit} aria-describedby={atLimit ? "business-limit-note" : undefined} aria-expanded={atLimit ? undefined : exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}</button> : null}
+        {businesses?.length && access.canCreateBusiness ? <button type="button" className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-60`} disabled={atLimit} aria-describedby={atLimit ? "business-limit-note" : undefined} aria-expanded={atLimit ? undefined : exploreOpen} aria-controls="explore-business" onClick={() => setExploreOpen((open) => !open)}><Plus size={16} aria-hidden="true" />{t("newBusiness")}{atLimit && freePlan ? <StarterPill /> : null}</button> : null}
       </PageHeader>
       {atLimit && businessLimit !== null && businesses?.length && access.canCreateBusiness ? <p id="business-limit-note" role="status" className="mb-5 text-sm text-(color:--ash-700)">{t("limitReached", { max: businessLimit })}</p> : null}
       {exploreOpen && !atLimit && businesses?.length && access.canCreateBusiness ? <div id="explore-business" className="mb-5"><ExploreInput inline /></div> : null}
