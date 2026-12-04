@@ -415,6 +415,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__bubble {
   margin: 0;
   padding: 10px 15px;
+  color: var(--ink); /* tokens claros fijos en dark (globals.css): el texto heredado seria claro */
   border-radius: 20px 20px 6px 20px;
   background: color-mix(in srgb, var(--lime) 24%, var(--paper));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lime-dark) 30%, transparent);
