@@ -23,6 +23,8 @@ export type CustomMcpProposalAction = {
   serverName: string;
   operation: string;
   arguments: Record<string, unknown>;
+  /** Destructive tool or credential-like arguments: "Omitir" still asks. */
+  sensitive: boolean;
 };
 
 type ProposalRow = {
@@ -35,6 +37,9 @@ type ProposalRow = {
   arguments: Record<string, unknown>;
   expires_at: string;
 };
+
+// ponytail: key-name heuristic on the JSON; remote annotations can lie, this is the fallback.
+const SENSITIVE_KEY = /"[^"]*(password|passwd|secret|token|api_?key|card|cvv|iban|cbu)[^"]*"\s*:/i;
 
 function cleanLabel(value: string, max = 80): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || "MCP";
@@ -60,9 +65,9 @@ async function mapBounded<T, R>(items: T[], concurrency: number, run: (item: T) 
 /** Lists remote tools in a short, isolated phase. A slow or broken server does not break the normal chat tools. */
 export async function discoverCustomMcpChatTools(actorId: string, businessId: string, signal?: AbortSignal): Promise<{
   tools: McpFunctionTool[];
-  byFunctionName: Map<string, { connection: CustomMcpConnection; operation: string }>;
+  byFunctionName: Map<string, { connection: CustomMcpConnection; operation: string; destructive: boolean }>;
 }> {
-  const byFunctionName = new Map<string, { connection: CustomMcpConnection; operation: string }>();
+  const byFunctionName = new Map<string, { connection: CustomMcpConnection; operation: string; destructive: boolean }>();
   if (!RECORD_ID.test(actorId) || signal?.aborted) return { tools: [], byFunctionName };
   const controller = new AbortController();
   const relay = () => controller.abort(signal?.reason);
@@ -95,7 +100,7 @@ export async function discoverCustomMcpChatTools(actorId: string, businessId: st
         const safeName = displayOperation.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").slice(0, 25) || "tool";
         const suffix = createHash("sha256").update(`${connection.id}\0${tool.name}`).digest("hex").slice(0, 8);
         const functionName = `mcp_${connection.id}_${safeName}_${suffix}`;
-        byFunctionName.set(functionName, { connection, operation });
+        byFunctionName.set(functionName, { connection, operation, destructive: tool.destructive === true });
         tools.push({
           type: "function",
           function: {
@@ -123,6 +128,7 @@ export async function createCustomMcpProposal(input: {
   connection: CustomMcpConnection;
   operation: string;
   args: Record<string, unknown>;
+  destructive?: boolean;
 }): Promise<CustomMcpProposalAction> {
   if (!RECORD_ID.test(input.actorId) || !RECORD_ID.test(input.connection.id) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId)) throw new Error("Invalid custom MCP proposal scope.");
   const json = JSON.stringify(input.args);
@@ -146,6 +152,7 @@ export async function createCustomMcpProposal(input: {
     serverName: cleanLabel(input.connection.name),
     operation: cleanLabel(input.operation, 128),
     arguments: input.args,
+    sensitive: input.destructive === true || SENSITIVE_KEY.test(json),
   };
 }
 

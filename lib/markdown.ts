@@ -26,7 +26,7 @@ function safeSrc(url: string) {
   return /^https:\/\//i.test(value) || /^http:\/\/localhost/i.test(value) || /^\/(?!\/)/.test(value) ? value : null;
 }
 
-const inlinePattern = /(`[^`]+`)|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|(?<![\p{L}\p{N}_])__([^_]+)__(?![\p{L}\p{N}_])|\*([^*]+)\*|(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu;
+const inlinePattern = /(`[^`]+`)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|(?<![\p{L}\p{N}_])__([^_]+)__(?![\p{L}\p{N}_])|\*([^*]+)\*|(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu;
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -36,8 +36,9 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     const start = match.index ?? 0;
     if (start > last) nodes.push(text.slice(last, start));
     const key = `${keyPrefix}-${index++}`;
-    const [, code, imgAlt, imgSrc, linkText, linkHref, bold1, bold2, em1, em2] = match;
+    const [, code, bareUrl, imgAlt, imgSrc, linkText, linkHref, bold1, bold2, em1, em2] = match;
     if (code) nodes.push(h("code", { key }, code.slice(1, -1)));
+    else if (bareUrl) nodes.push(h("a", { key, href: bareUrl, target: "_blank", rel: "noopener noreferrer" }, bareUrl));
     else if (imgSrc !== undefined) {
       const src = safeSrc(imgSrc);
       nodes.push(src ? h(Image, { key, src, alt: imgAlt ?? "", width: 1200, height: 675, unoptimized: true, style: { width: "100%", height: "auto" } }) : imgAlt ?? "");

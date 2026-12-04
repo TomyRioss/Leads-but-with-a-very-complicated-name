@@ -213,7 +213,7 @@ type PendingKind = "record_contact" | "update_contact" | "delete_contact" | "upd
 type ChangeExtra = Record<string, string | number>;
 type ChatAction =
   | { type: "pending_change"; token: string; change: { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[] } }
-  | { type: "custom_mcp_proposal"; proposalId: string; serverName: string; operation: string; arguments: Record<string, unknown>; result?: string; resultError?: boolean }
+  | { type: "custom_mcp_proposal"; proposalId: string; serverName: string; operation: string; arguments: Record<string, unknown>; sensitive?: boolean; result?: string; resultError?: boolean }
   | { type: "lead_candidates"; candidates: { name: string; category: string; city: string }[] }
   | { type: "message_suggestions"; leadId?: string; leadName: string; previouslyContacted?: boolean; sendChannels?: { whatsapp: boolean; email: boolean }; hasRecipient?: { whatsapp: boolean; email: boolean }; painSources?: Pain[]; messages: { channel: "whatsapp" | "email"; subject: string; text: string }[] }
   | { type: "message_model_choice"; models: { id: string; name: string }[] }
@@ -1459,7 +1459,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     focusComposer();
   }
 
-  async function confirmCustomMcp(action: Extract<ChatAction, { type: "custom_mcp_proposal" }>, messageId: number) {
+  async function confirmCustomMcp(action: Extract<ChatAction, { type: "custom_mcp_proposal" }>, messageId: number, base: ChatMessage[] = messages) {
     const key = action.proposalId;
     setCards((current) => ({ ...current, [key]: "busy" }));
     setCardErrors((current) => { const next = { ...current }; delete next[key]; return next; });
@@ -1476,7 +1476,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         setCards((current) => ({ ...current, [key]: ["expired", "disconnected", "alreadyUsed"].includes(error) ? "stale" : "error" }));
         return;
       }
-      const updated = messages.map((message) => message.id !== messageId ? message : {
+      const updated = base.map((message) => message.id !== messageId ? message : {
         ...message,
         actions: message.actions?.map((item) => item.type === "custom_mcp_proposal" && item.proposalId === action.proposalId ? { ...item, result: payload.result as string, resultError: payload.isError === true } : item),
       });
@@ -1807,7 +1807,12 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         setProgress([]);
         return;
       }
-      setMessages([...history, { id: nextId.current++, role: "assistant" as const, content, actions, ...(progressRef.current.length ? { progress: progressRef.current } : {}), at: timestamp() }].slice(-MAX_STORED_MESSAGES));
+      const replyId = nextId.current++;
+      const nextMessages = [...history, { id: replyId, role: "assistant" as const, content, actions, ...(progressRef.current.length ? { progress: progressRef.current } : {}), at: timestamp() }].slice(-MAX_STORED_MESSAGES);
+      setMessages(nextMessages);
+      // External MCP: "Peligro" runs every proposal, "Omitir" all but sensitive ones (destructive or credentials).
+      const autoMcp = actions.find((action): action is Extract<ChatAction, { type: "custom_mcp_proposal" }> => action.type === "custom_mcp_proposal" && (permission === "danger" || (permission === "skip" && !action.sensitive)));
+      if (autoMcp) void confirmCustomMcp(autoMcp, replyId, nextMessages);
       progressRef.current = [];
       setProgress([]);
       // Permissions "Omitir"/"Peligro": the card runs through the normal confirm flow, so it shows Procesando… then the result.

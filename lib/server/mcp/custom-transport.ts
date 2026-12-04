@@ -280,7 +280,7 @@ export async function openCustomMcp(
   credentials: { url: string; token?: string },
   options: { signal?: AbortSignal } = {},
 ): Promise<{
-  tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown> }>;
+  tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown>; destructive?: boolean }>;
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;
 }> {
@@ -307,7 +307,7 @@ export async function openCustomMcp(
       if (typeof tool.name !== "string" || tool.name.length < 1 || tool.name.length > 128 || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP server returned an invalid tool.");
       const schema = tool.inputSchema as Record<string, unknown>;
       if (Buffer.byteLength(JSON.stringify(schema), "utf8") > MAX_TOOL_SCHEMA_BYTES) throw new Error("MCP tool schema is too large.");
-      return { name: tool.name, ...(typeof tool.description === "string" ? { description: tool.description.slice(0, 4_000) } : {}), inputSchema: schema };
+      return { name: tool.name, ...(typeof tool.description === "string" ? { description: tool.description.slice(0, 4_000) } : {}), inputSchema: schema, ...(tool.annotations?.destructiveHint === true ? { destructive: true } : {}) };
     });
     return {
       tools,

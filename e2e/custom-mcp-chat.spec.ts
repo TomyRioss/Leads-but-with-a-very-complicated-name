@@ -10,13 +10,14 @@ const remoteAction = {
   arguments: { email: "hello@example.com", message: "Hi from Leadta" },
 };
 
-async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void>) {
+async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void>, permission = "ask", action: Record<string, unknown> = remoteAction) {
   const calls: Record<string, unknown>[] = [];
-  await page.addInitScript((userId) => {
+  await page.addInitScript(({ userId, permission }) => {
     localStorage.setItem("leadta:leadtita-history-owner", userId);
     localStorage.setItem("leadta:channel-setup-hidden", "1");
-    localStorage.setItem("leadta:leadtita-permission", "danger");
-  }, user.id);
+    localStorage.setItem("leadta:leadtita-permission", permission);
+    localStorage.setItem("leadta:leadtita-danger-ack", "1");
+  }, { userId: user.id, permission });
   await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -24,7 +25,7 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (pathname === "/api/lead-suite/chat" && method === "POST") {
       calls.push(request.postDataJSON() as Record<string, unknown>);
-      const body = `event: complete\ndata: ${JSON.stringify(calls.length === 1 ? { reply: "Revisa la operación antes de enviarla.", actions: [remoteAction] } : { reply: "Demo MCP confirmó el aviso." })}\n\n`;
+      const body = `event: complete\ndata: ${JSON.stringify(calls.length === 1 ? { reply: "Revisa la operación antes de enviarla.", actions: [action] } : { reply: "Demo MCP confirmó el aviso. Link: https://loruppa.com/argentina." })}\n\n`;
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
     }
     if (pathname === "/api/lead-suite/chat/custom-mcp/confirm" && method === "POST") return confirmReply(route);
@@ -39,6 +40,11 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
     return json({}, 404);
   });
   await page.goto("/leadtita");
+  // "Peligro" is never restored from storage: pick it in the menu (the ack key skips its warning).
+  if (permission === "danger") {
+    await page.getByRole("button", { name: /^Permisos:/ }).click();
+    await page.getByRole("menuitem", { name: /Peligro/ }).click();
+  }
   await page.getByRole("textbox", { name: "Mensaje" }).fill("Usa el servidor Demo MCP para enviar un aviso");
   await page.getByRole("textbox", { name: "Mensaje" }).press("Enter");
   await expect.poll(() => calls.length).toBe(1);
@@ -46,9 +52,34 @@ async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void
   await expect(card).toBeVisible();
   await expect(card.getByText("Demo MCP")).toBeVisible();
   await expect(card.getByText("send_notice")).toBeVisible();
-  await expect(card.locator("pre")).toContainText("hello@example.com");
+  await expect(card.locator("pre").first()).toContainText("hello@example.com");
   return { calls, card };
 }
+
+test("Omitir ejecuta solo un MCP no sensible y Leadtita sigue con el resultado", async ({ page }) => {
+  let confirmCount = 0;
+  const { calls } = await mockChat(page, async (route) => {
+    confirmCount += 1;
+    return route.fulfill({ status: 200, json: { result: "ok https://loruppa.com/demo", isError: false } });
+  }, "skip", { ...remoteAction, sensitive: false });
+  await expect.poll(() => confirmCount).toBe(1);
+  await expect.poll(() => calls.length).toBe(2);
+});
+
+test("Peligro ejecuta solo incluso un MCP sensible", async ({ page }) => {
+  let confirmCount = 0;
+  await mockChat(page, async (route) => {
+    confirmCount += 1;
+    return route.fulfill({ status: 200, json: { result: "ok", isError: false } });
+  }, "danger", { ...remoteAction, sensitive: true });
+  await expect.poll(() => confirmCount).toBe(1);
+});
+
+test("Leadtita muestra URLs sueltas como links clickeables", async ({ page }) => {
+  await mockChat(page, async (route) => route.fulfill({ status: 200, json: { result: "ok", isError: false } }));
+  await page.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect(page.getByRole("link", { name: "https://loruppa.com/argentina" })).toHaveAttribute("href", "https://loruppa.com/argentina");
+});
 
 test("MCP externo siempre pide confirmación y muestra la respuesta como texto plano", async ({ page }) => {
   let confirmCount = 0;
@@ -72,16 +103,16 @@ test("MCP externo siempre pide confirmación y muestra la respuesta como texto p
   expect(sent.at(-1)?.role).toBe("user");
   expect(sent.at(-1)?.content).toContain("[Resultado de Demo MCP.send_notice]");
   expect(sent.at(-1)?.content).toContain("completed");
-  await expect(page.getByText("Demo MCP confirmó el aviso.")).toBeVisible();
+  await expect(page.getByText("Demo MCP confirmó el aviso.", { exact: false })).toBeVisible();
   await expect(page.getByText("[Resultado de Demo MCP.send_notice]")).toHaveCount(0);
 });
 
-test("cancelar no llama al MCP aunque Leadtita tenga permiso automático", async ({ page }) => {
+test("Omitir muestra la tarjeta en un MCP sensible y cancelar no lo ejecuta", async ({ page }) => {
   let confirmCount = 0;
   const { card } = await mockChat(page, async (route) => {
     confirmCount += 1;
     return route.fulfill({ status: 200, json: { result: "should not run", isError: false } });
-  });
+  }, "skip", { ...remoteAction, sensitive: true });
   await card.getByRole("button", { name: "No ejecutar" }).click();
   await expect(card.getByText("No se ejecutó la operación.")).toBeVisible();
   expect(confirmCount).toBe(0);
