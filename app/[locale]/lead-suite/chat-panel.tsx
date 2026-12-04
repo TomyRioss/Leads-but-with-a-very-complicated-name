@@ -2563,7 +2563,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       {spend && credits > 0 && balance !== null && balance < credits && !settled && state !== "busy" && state !== "no_credits" ? (
                         <p className="ls-chat__credit-warning" role="status">
                           <CircleAlert aria-hidden="true" size={16} />
-                          <span>{balance === 0 ? t("creditWarning.none") : t("creditWarning.low", { available: balance, required: credits })} {canBilling ? <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link> : null}</span>
+                          <span>{balance === 0 ? t("creditWarning.none") : t("creditWarning.low", { available: balance, required: credits })} {canBilling ? <Link className="ls-chat__error-link" href="/planes">{t("buyCredits")}</Link> : null}</span>
                         </p>
                       ) : null}
 
@@ -2673,7 +2673,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                             {state === "error" || state === "no_credits" ? (
                               <p className="ls-chat__action-error" role="alert">
                                 <CircleAlert aria-hidden="true" size={16} />
-                                <span>{cardErrors[action.token] ?? t("confirmErrors.generic")}{state === "no_credits" && canBilling ? <> <Link className="ls-chat__error-link" href="/pricing">{t("buyCredits")}</Link></> : null}</span>
+                                <span>{cardErrors[action.token] ?? t("confirmErrors.generic")}{state === "no_credits" && canBilling ? <> <Link className="ls-chat__error-link" href="/planes">{t("buyCredits")}</Link></> : null}</span>
                               </p>
                             ) : null}
                             <div className="ls-chat__action-buttons">
@@ -3180,7 +3180,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           <CircleAlert aria-hidden="true" size={16} />
           <span><strong>{t("aiLimit.title", { limit: messageQuota?.ai?.limit ?? 100 })}</strong> {t("aiLimit.body")}</span>
           {canBilling ? (
-            <Link className="ls-chat__error-primary" href="/pricing">
+            <Link className="ls-chat__error-primary" href="/planes">
               <Sparkles aria-hidden="true" size={14} />{t("aiLimit.cta")}
             </Link>
           ) : null}
