@@ -141,10 +141,10 @@ export function FeedbackDialog({ open, onClose, prefill }: { open: boolean; onCl
                 required
                 disabled={sending}
                 aria-invalid={Boolean(error) || undefined}
-                aria-describedby="feedback-hint"
+                aria-describedby={error ? "feedback-hint" : undefined}
               />
             </label>
-            <p className="modal-status" id="feedback-hint" role={error ? "alert" : undefined}>{error || t("hint")}</p>
+            {error && <p className="modal-status" id="feedback-hint" role="alert">{error}</p>}
             <button type="submit" className="primary-button feedback-submit" disabled={sending}>
               {sending && <LoaderCircle className="modal-spin" size={16} aria-hidden="true" />}
               {sending ? t("sending") : t("send")}

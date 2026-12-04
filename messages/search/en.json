@@ -194,7 +194,6 @@
     "messageLabelBug": "What happened?",
     "placeholder": "Tell us what you would improve or what you would like to see in Leadta.",
     "placeholderBug": "What you did, what you expected and what happened. We attach technical details from your browser to look into it.",
-    "hint": "We include technical details (page, browser, recent errors) to understand the context.",
     "tooShort": "Write a message of at least 5 characters.",
     "send": "Send",
     "sending": "Sending…",
