@@ -69,6 +69,18 @@ const ACCOUNT_ICON = "shrink-0 text-(color:--ash-700) group-aria-[current=page]:
 const ACCOUNT_SEPARATOR = "my-1 h-px bg-(--ash-150)";
 
 /** Ícono del rol en un negocio ajeno: ventas (vendedor) o escudo (admin). El dueño no lleva ícono. */
+// Email en dos tramos: el usuario se recorta primero y el dominio se conserva (el nombre accesible lo da el aria-label del botón).
+function EmailText({ email }: { email: string }) {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return <span className="profile-email"><span className="profile-email-local">{email}</span></span>;
+  return (
+    <span className="profile-email">
+      <span className="profile-email-local">{email.slice(0, at)}</span>
+      <span className="profile-email-domain">{email.slice(at)}</span>
+    </span>
+  );
+}
+
 function RoleBadge({ role }: { role: TeamRole }) {
   const t = useTranslations("Teams.roles");
   if (role === "owner") return null;
@@ -144,7 +156,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
     <div className="side-nav-business grid grid-cols-1 gap-1.5">
       {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
       <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
-      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={tip(active.name) ?? `${t("label")}: ${active.name}`} className="side-nav-item min-w-0 border border-(color:--lime) bg-(--lime)! text-(color:--ink) hover:bg-(--lime-dark)!">
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={active.name} className="side-nav-item min-w-0 border border-(color:--lime) bg-(--lime)! text-(color:--ink) hover:bg-(--lime-dark)!">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
         <span className="min-w-0 flex-1 truncate">{active.name}</span>
         <RoleBadge role={activeRole} />
@@ -322,10 +334,10 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
           <BusinessSwitcher tip={tip} onNavigate={close} />
           <div className="side-nav-account">
             {user ? (
-              <button {...account.triggerProps} type="button" className="side-nav-account-trigger" aria-haspopup="menu" title={user.email}>
+              <button {...account.triggerProps} type="button" className="side-nav-account-trigger" aria-haspopup="menu" aria-label={user.email} title={user.email}>
                 <span className="connection-dot" aria-hidden="true" />
                 <span className="side-nav-avatar" aria-hidden="true">{user.email.charAt(0).toUpperCase()}</span>
-                <span className="profile-email">{user.email}</span>
+                <EmailText email={user.email} />
                 <ChevronDown className="side-nav-account-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
