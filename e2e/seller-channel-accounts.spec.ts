@@ -1,0 +1,93 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+// Leadtita > Canales como VENDEDOR: cuenta activa por canal (Mi cuenta / Cuenta del negocio) y contador de enviados hoy.
+// Todo /api/* se simula: nada llega al PocketBase de producción ni se envía nada.
+
+const BIZ = "b12345678901234";
+const user = { id: "seller-e2e", email: "vende@example.com", name: "Ana", credits: 0, role: "user", kind: "member", access: "ok", trialEndsAt: "" };
+const SHOTS = process.env.SELLER_ACCOUNTS_SHOTS;
+
+type Channel = { businessEnabled: boolean; businessConnected: boolean; ownConnected: boolean; selection: "own" | "business" | null; effective: "own" | "business" | null };
+type Setup = { email: Channel; whatsapp: Channel };
+
+async function mockApi(page: Page, setup: Setup) {
+  const selections: unknown[] = [];
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
+  await page.addInitScript((userId) => {
+    localStorage.setItem("leadta:leadtita-history-owner", userId);
+    localStorage.setItem("leadta:channel-setup-hidden", "1");
+  }, user.id);
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    if (pathname.startsWith("/api/leadtita/conversations")) return json(route, request.method() === "GET" ? { conversations: [] } : { ok: true });
+    if (pathname === "/api/integrations/accounts" && request.method() === "PATCH") {
+      const body = JSON.parse(request.postData() ?? "{}") as { channel: "email" | "whatsapp"; account: "own" | "business" };
+      selections.push(body);
+      const channel = setup[body.channel];
+      channel.selection = body.account;
+      channel.effective = body.account;
+      return json(route, { selection: body.account });
+    }
+    if (request.method() !== "GET") return json(route, { error: "blocked_in_e2e" }, 403);
+    if (pathname === "/api/auth/me") return json(route, { user, memberships: [{ businessId: BIZ, businessName: "Mi negocio", role: "seller" }] });
+    if (pathname === "/api/subscriptions") return json(route, { subscription: null });
+    if (pathname === "/api/lead-suite/chat/usage") return json(route, { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 750, period: "month" }, ai: null, today: { email: 3, whatsapp: 1 } });
+    if (pathname === "/api/businesses") return json(route, { businesses: [{ id: BIZ, name: "Mi negocio", domain: "example.com" }], activeId: BIZ });
+    if (pathname === "/api/integrations/accounts") return json(route, { businessId: BIZ, role: "seller", channels: setup, today: { email: 3, whatsapp: 1 } });
+    if (pathname === "/api/integrations/whatsapp/status") return json(route, { configured: true, status: searchParams.get("account") === "own" && setup.whatsapp.ownConnected ? "connected" : "disconnected", qrDataUrl: null, phone: null, sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
+    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: setup.email.ownConnected, email: setup.email.ownConnected ? "ana.vende@gmail.com" : "", files: [], features: { drive: false, gmail: setup.email.ownConnected } });
+    if (["/api/lead-suite/leads", "/api/lead-suite/chat/message-models", "/api/scheduled"].includes(pathname)) return json(route, { items: [] });
+    return json(route, {}, 404);
+  });
+  return selections;
+}
+
+const channel = (patch: Partial<Channel> = {}): Channel => ({ businessEnabled: false, businessConnected: true, ownConnected: false, selection: null, effective: null, ...patch });
+const openChannels = async (page: Page) => {
+  await page.goto("/leadtita");
+  await page.getByRole("button", { name: /Canales/ }).click();
+  await expect(page.getByTestId("seller-accounts")).toBeVisible();
+};
+
+test.use({ viewport: { width: 1280, height: 900 } });
+
+test("VENDEDOR: con el toggle del dueño apagado solo ve Mi cuenta y puede conectar la suya", async ({ page }) => {
+  await mockApi(page, { email: channel(), whatsapp: channel() });
+  await openChannels(page);
+  const gmail = page.getByRole("region", { name: "Gmail" });
+  await expect(gmail.getByRole("radio", { name: "Mi cuenta" })).toBeVisible();
+  await expect(gmail.getByRole("radio", { name: "Cuenta del negocio" })).toHaveCount(0);
+  await expect(gmail).toContainText("El dueño del negocio no habilitó su cuenta para vendedores");
+  await expect(gmail.getByRole("link", { name: "Conectar" })).toHaveAttribute("href", /\/api\/integrations\/google\/connect\?.*account=own/);
+  if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-off.png` });
+});
+
+test("VENDEDOR: con el toggle encendido y el negocio conectado elige Cuenta del negocio y se guarda", async ({ page }) => {
+  const selections = await mockApi(page, {
+    email: channel({ businessEnabled: true, ownConnected: true, selection: "own", effective: "own" }),
+    whatsapp: channel({ businessEnabled: true, businessConnected: true, effective: "business" }),
+  });
+  await openChannels(page);
+  const gmail = page.getByRole("region", { name: "Gmail" });
+  await expect(gmail.getByRole("radio", { name: "Mi cuenta" })).toHaveAttribute("aria-checked", "true");
+  await expect(gmail.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "false");
+  await expect(gmail).toContainText("Mi cuenta conectada · ana.vende@gmail.com");
+  await gmail.getByRole("radio", { name: "Cuenta del negocio" }).click();
+  await expect(gmail.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "true");
+  expect(selections).toEqual([{ channel: "email", account: "business" }]);
+  // WhatsApp: automático sin cuenta propia = la del negocio habilitada.
+  const wa = page.getByRole("region", { name: "WhatsApp" });
+  await expect(wa.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "true");
+  if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-on.png` });
+});
+
+test("VENDEDOR: el medidor muestra enviados hoy junto al mensual sin reemplazarlo", async ({ page }) => {
+  await mockApi(page, { email: channel({ ownConnected: true, effective: "own" }), whatsapp: channel() });
+  await page.goto("/leadtita");
+  const quotas = page.locator(".ls-chat__quotas");
+  await expect(quotas).toContainText("0/750 este mes");
+  await expect(quotas).toContainText("3 enviados hoy");
+  await expect(quotas).toContainText("1 enviado hoy");
+  if (SHOTS) await quotas.screenshot({ path: `${SHOTS}/seller-quota-today.png` });
+});

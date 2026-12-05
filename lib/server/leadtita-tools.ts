@@ -41,8 +41,10 @@ import {
 } from "@/lib/server/lead-suite";
 import { deleteBatchLeads } from "@/lib/server/leads";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type AttachmentContext } from "@/lib/server/leadtita-attachments";
-import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, hasGmail, scopesInclude } from "@/lib/server/google-connections";
-import { isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
+import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, scopesInclude } from "@/lib/server/google-connections";
+import { GmailNotConnectedError, isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
+import { canSendVia, contextOfScope, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { recordDailySend } from "@/lib/server/daily-sends";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
 import { googleCalendarUrl } from "@/lib/calendar-link";
@@ -50,7 +52,7 @@ import { GoogleDriveError, readDriveFile } from "@/lib/server/google-drive";
 import { createLeadRecords, PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { toUserRole } from "@/lib/server/auth";
 import { createHash } from "node:crypto";
-import { enqueueWhatsApp, getLeadWhatsApp, isWhatsAppConfigured, isWhatsAppConnected, WHATSAPP_BATCH_MAX, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
+import { enqueueWhatsApp, getLeadWhatsApp, isWhatsAppConfigured, WHATSAPP_BATCH_MAX, WHATSAPP_TEXT_MAX, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { COMMERCIAL_SECTORS_MAX, SERVICE_OFFERING_MAX, updateCommercialProfile, type CommercialProfile } from "@/lib/server/user-profile";
 import { activeServiceOffering, resolveBusinessScope } from "@/lib/server/workspace/active";
 import { getBusiness } from "@/lib/server/workspace/repository";
@@ -285,8 +287,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     const [brief, phone, whatsappConnected, gmailConnected] = await Promise.all([
       getLeadPainBrief(asOwner(h.scope), lead.id).catch(() => null),
       needsWhatsApp ? getLeadWhatsApp(h.scope.userId, lead.id).catch(() => "") : Promise.resolve(""),
-      needsWhatsApp ? isWhatsAppConnected(h.scope.userId, h.scope.businessId || undefined) : Promise.resolve(false),
-      needsEmail ? hasGmail(h.scope.userId, h.scope.businessId || undefined).catch(() => false) : Promise.resolve(false),
+      needsWhatsApp ? canSendVia("whatsapp", contextOfScope(h.scope)).catch(() => false) : Promise.resolve(false),
+      needsEmail ? canSendVia("email", contextOfScope(h.scope)).catch(() => false) : Promise.resolve(false),
     ]);
     h.push({
       type: "message_suggestions",
@@ -387,8 +389,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     const needsWhatsApp = drafts.some((draft) => draft.channel === "whatsapp");
     const needsEmail = drafts.some((draft) => draft.channel === "email");
     const [whatsappConnected, gmailConnected] = await Promise.all([
-      needsWhatsApp ? isWhatsAppConnected(h.scope.userId, h.scope.businessId || undefined) : Promise.resolve(false),
-      needsEmail ? hasGmail(h.scope.userId, h.scope.businessId || undefined).catch(() => false) : Promise.resolve(false),
+      needsWhatsApp ? canSendVia("whatsapp", contextOfScope(h.scope)).catch(() => false) : Promise.resolve(false),
+      needsEmail ? canSendVia("email", contextOfScope(h.scope)).catch(() => false) : Promise.resolve(false),
     ]);
     const cards: { type: "message_suggestions"; leadId: string; leadName: string; previouslyContacted: boolean; sendChannels: { whatsapp: boolean; email: boolean }; hasRecipient: { whatsapp: boolean; email: boolean }; painSources?: LeadPainEvidence[]; messages: { channel: "whatsapp" | "email"; subject: string; text: string }[] }[] = [];
     for (let offset = 0; offset < drafts.length; offset += 5) {
@@ -1199,7 +1201,7 @@ const proposalIdOk = (value: unknown) => value === undefined || (typeof value ==
 const rowSentDrafts = (rows: Record<string, string>[]): LeadtitaSentDraft[] => rows.flatMap((row) => (row.proposalId ? [{ id: row.proposalId, subject: row.subject, body: row.body ?? row.text }] : []));
 
 async function requireGmail(h: GoogleHelpers) {
-  const ok = await hasGmail(h.scope.userId, h.scope.businessId || undefined);
+  const ok = await canSendVia("email", contextOfScope(h.scope)).catch(() => false);
   if (!ok) h.push({ type: "google_feature_connect", feature: "gmail" });
   return ok;
 }
@@ -1410,13 +1412,17 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     }
     const businessId = await sendBusinessId(actorId, payload.leadId).catch(async (error) => { await quota.settle(0).catch(() => undefined); await claim.release(); throw error; });
     try {
-      await sendGmail(ownerId, { to: String(extra.to), subject, text: body }, businessId);
+      // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya. Sin ninguna usable no se manda.
+      const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
+      if (!account) throw new GmailNotConnectedError();
+      await sendGmail(account.userId, { to: String(extra.to), subject, text: body }, account.businessId, account.personal);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       // Nothing was sent: free the card so the user can confirm it again.
       await claim.release();
       throw error;
     }
+    void recordDailySend(actorId, "email", 1);
     await markLeadtitaDraftsSent(ownerId, proposalIds);
     const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() });
     return { kind: payload.kind, leadName: payload.leadName, contact, summary: { delivered: 1 } };
@@ -1441,7 +1447,10 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     try {
       // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
       const businessId = await sendBusinessId(actorId, rows[0]?.leadId);
-      result = await sendGmailBatch(ownerId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, businessId) });
+      // Misma regla que el envío individual: cuenta del negocio solo con el toggle del dueño; si no, la del vendedor.
+      const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
+      if (!account) throw new GmailNotConnectedError();
+      result = await sendGmailBatch(account.userId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, account.businessId, account.personal) });
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       // Nothing was sent: free the card so the user can confirm it again.
@@ -1451,6 +1460,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     // Nothing went out (no quota left, or every send failed): free the card. With any delivery the claim stays so a replay can't resend.
     if (!result.sent) await claim?.release();
     await quota.settle(result.sent).catch(() => undefined);
+    void recordDailySend(actorId, "email", result.sent);
     for (const item of result.results) {
       if (!item.ok) continue;
       const row = pending[item.index];
@@ -1502,7 +1512,7 @@ export const WHATSAPP_PROMPT = whatsAppEnabled
 const firstWords = (value: string) => (value.length > 60 ? `${value.slice(0, 60).trimEnd()}…` : value).replace(/\s+/g, " ");
 
 async function proposeWhatsApp(h: LeadtitaHelpers, args: Record<string, unknown>): Promise<unknown> {
-  const connected = await isWhatsAppConnected(h.scope.userId, h.scope.businessId || undefined);
+  const connected = await canSendVia("whatsapp", contextOfScope(h.scope)).catch(() => false);
   if (!connected) h.push({ type: "whatsapp_connect" });
   const rows: Record<string, string>[] = [];
   const skipped: string[] = [];
@@ -1539,7 +1549,12 @@ async function applyWhatsApp(actorId: string, payload: PendingPayload): Promise<
     phone: row.phone,
     text: row.text,
   }));
-  const result = await enqueueWhatsApp(ownerId, items, await sendBusinessId(actorId, payload.rows?.[0]?.leadId));
+  const businessId = await sendBusinessId(actorId, payload.rows?.[0]?.leadId);
+  // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya.
+  const account = await resolveSendAccount("whatsapp", { actorId, ownerId, businessId });
+  if (!account) throw new WhatsAppNotConnectedError();
+  const result = await enqueueWhatsApp(account.userId, items, account.businessId, account.personal);
+  void recordDailySend(actorId, "whatsapp", result.queued.length);
   // Queued (or already queued by a replay) messages leave /propuestas as sent; rejected ones stay as drafts.
   const accepted = new Set([...result.queued, ...result.duplicates]);
   await markLeadtitaDraftsSent(ownerId, rowSentDrafts((payload.rows ?? []).filter((_row, index) => accepted.has(items[index].ref))));

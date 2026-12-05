@@ -29,9 +29,9 @@ function announceStatusChange() {
   window.dispatchEvent(new Event(STATUS_EVENT));
 }
 
-function connectHrefFor(feature: GoogleFeatureName, returnTo: ReturnPath, locale: string) {
+function connectHrefFor(feature: GoogleFeatureName, returnTo: ReturnPath, locale: string, account?: "own") {
   // Cada botón pide solo su permiso: Drive → drive.file, Gmail → gmail.send.
-  const params = new URLSearchParams({ returnTo: locale === "en" ? `/en${returnTo}` : returnTo, features: feature });
+  const params = new URLSearchParams({ returnTo: locale === "en" ? `/en${returnTo}` : returnTo, features: feature, ...(account === "own" ? { account } : {}) });
   return `/api/integrations/google/connect?${params}`;
 }
 
@@ -226,14 +226,14 @@ export function GoogleDriveConnect({ returnTo = "/integraciones", onPicked, comp
  * Botón reutilizable para pedir un permiso de Google (consentimiento incremental).
  * Leadtita lo muestra cuando falta Gmail: `<GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" />`.
  */
-export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", className = "gdrive-primary" }: { feature: GoogleFeatureName; returnTo?: ReturnPath; className?: string }) {
+export function GoogleFeatureConnectButton({ feature, returnTo = "/leadtita", className = "gdrive-primary", account }: { feature: GoogleFeatureName; returnTo?: ReturnPath; className?: string; /** "own": el Gmail propio de un vendedor (no el del negocio). */ account?: "own" }) {
   const t = useTranslations("integrations");
   const locale = useLocale();
   const { canManageBusiness } = useTeamAccess();
   const Icon = featureIcons[feature];
-  if (!canManageBusiness) return null;
+  if (!canManageBusiness && account !== "own") return null;
   return (
-    <a className={className} href={connectHrefFor(feature, returnTo, locale)}>
+    <a className={className} href={connectHrefFor(feature, returnTo, locale, account)}>
       <Icon size={16} aria-hidden="true" /> {t(`features.${feature}.connect`)}
     </a>
   );

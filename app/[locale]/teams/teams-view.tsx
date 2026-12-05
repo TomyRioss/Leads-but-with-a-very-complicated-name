@@ -7,11 +7,12 @@ import { ACTIVE_BUSINESS_EVENT } from "@/app/active-business";
 import { useRouter } from "@/i18n/navigation";
 import { EmptyState, ErrorBanner, LoadingState, PageHeader, FOCUS, requestJson } from "@/app/workspace/workspace-ui";
 import { ActivityPanel } from "./activity-panel";
+import { ChannelsPanel } from "./channels-panel";
 import { InviteForm, InvitesList } from "./invite-panel";
 import { MembersList } from "./members-list";
 import { MetricsPanel } from "./metrics-panel";
 import { useTeamError } from "./team-ui";
-import type { TeamInvite, TeamMember, TeamPayload } from "./teams-types";
+import type { SellerChannels, TeamInvite, TeamMember, TeamPayload } from "./teams-types";
 
 type Tab = "members" | "activity" | "metrics";
 const TABS = ["members", "activity", "metrics"] as const;
@@ -52,6 +53,7 @@ export function TeamsView() {
   const changed = (member: TeamMember) => update((current) => ({ ...current, members: current.members.map((item) => (item.id === member.id ? member : item)) }));
   const removed = (id: string) => update((current) => ({ ...current, members: current.members.filter((item) => item.id !== id) }));
   const created = (invite: TeamInvite) => { setActionError(""); update((current) => ({ ...current, invites: [invite, ...current.invites.filter((item) => item.id !== invite.id)] })); };
+  const channelsChanged = (sellerChannels: SellerChannels) => update((current) => ({ ...current, sellerChannels }));
   const revoked = (id: string) => update((current) => ({ ...current, invites: current.invites.filter((item) => item.id !== id) }));
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -94,6 +96,7 @@ export function TeamsView() {
           </div>
           <div role="tabpanel" id="teams-panel-members" aria-labelledby="teams-tab-members" hidden={tab !== "members"} className="grid grid-cols-[minmax(0,1fr)] gap-5">
             <MembersList members={members} viewerRole={data.role} actorId={data.actorId ?? ""} onChanged={changed} onRemoved={removed} onError={setActionError} />
+            <ChannelsPanel value={data.sellerChannels ?? { gmail: false, whatsapp: false }} onChange={channelsChanged} onError={setActionError} />
             <InviteForm viewerRole={data.role} onCreated={created} onError={setActionError} />
             <InvitesList invites={data.invites} onRevoked={revoked} onError={setActionError} />
           </div>

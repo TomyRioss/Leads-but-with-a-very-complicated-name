@@ -30,10 +30,12 @@ const maskPhone = (phone: string) => {
 };
 
 /** WhatsApp (Baileys) link card: QR scan, daily usage and queue. Used on /integraciones and inline in Leadtita (`compact`). */
-export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) {
+export function WhatsAppConnectCard({ compact = false, account }: { compact?: boolean; /** "own": el WhatsApp propio de un vendedor (sesión a su nombre) en vez del del negocio. */ account?: "own" }) {
   const t = useTranslations("integrations.whatsapp");
   const tInt = useTranslations("integrations");
-  const { canManageBusiness } = useTeamAccess();
+  const access = useTeamAccess();
+  // El vendedor no administra el WhatsApp del negocio, pero sí vincula el suyo.
+  const canManageBusiness = access.canManageBusiness || account === "own";
   const titleId = useId();
   const cardRef = useRef<HTMLElement>(null);
   const restoreFocusAfterConnect = useRef(false);
@@ -55,7 +57,7 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
     let timedOut = false;
     const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(`${BASE}/${path}`, { method, cache: "no-store", signal: controller.signal });
+      const response = await fetch(`${BASE}/${path}${account === "own" ? "?account=own" : ""}`, { method, cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new HttpError(response.status);
       return (await response.json()) as T;
     } catch (cause) {
@@ -66,7 +68,7 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
       window.clearTimeout(timer);
       if (inFlight.current === controller) inFlight.current = null;
     }
-  }, []);
+  }, [account]);
 
   const failKind = (cause: unknown, fallback: ErrorKind): ErrorKind => (cause instanceof HttpError && cause.status === 503 ? "worker" : fallback);
 

@@ -5,7 +5,8 @@ import { proposeLeadSend } from "@/lib/server/lead-suite-send";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { isClientId, isConversationInactive } from "@/lib/server/leadtita-conversations";
 import { signPendingChange, type LeadSuiteAction } from "@/lib/server/lead-suite-agent";
-import { getLeadWhatsApp, isWhatsAppConnected, WHATSAPP_BATCH_MAX } from "@/lib/server/whatsapp";
+import { getLeadWhatsApp, WHATSAPP_BATCH_MAX } from "@/lib/server/whatsapp";
+import { canSendVia, contextOfScope } from "@/lib/server/teams/send-accounts";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 
 const MAX_BODY = 50_000;
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
       });
       if (parsed.length !== body.items.length || new Set(parsed.map((item) => item.leadId)).size !== parsed.length) return json({ error: "invalid_request" }, 400);
       // WhatsApp del negocio: la sesión y los contactos son del dueño, no de quien confirma.
-      if (!await isWhatsAppConnected(scope.userId, scope.businessId || undefined)) return json({ error: "needs_whatsapp" }, 409);
+      if (!await canSendVia("whatsapp", contextOfScope(scope)).catch(() => false)) return json({ error: "needs_whatsapp" }, 409);
       const candidates = await Promise.all(parsed.map(async (item) => {
         const lead = await getUserLead(scope, item.leadId);
         if (!lead) return null;

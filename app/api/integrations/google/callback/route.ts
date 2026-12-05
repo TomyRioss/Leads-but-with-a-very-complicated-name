@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
-import { saveConnection } from "@/lib/server/google-connections";
+import { saveConnection, savePersonalConnection } from "@/lib/server/google-connections";
 import { supportModeActive } from "@/lib/server/support-mode";
-import { requirePermission } from "@/lib/server/teams/access";
+import { requirePermission, resolveAccess } from "@/lib/server/teams/access";
 import { NONCE_COOKIE, redirectUri, redirectWithFlash, requireUser, safeReturnTo, verifyState } from "../_shared";
 
 type TokenResponse = { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; id_token?: string };
@@ -35,9 +35,10 @@ export async function GET(request: NextRequest) {
   if (!code) return finish(returnTo, "error");
 
   try {
-    // El usuario tiene que seguir pudiendo conectar integraciones en el negocio del state antes de canjear el código; la conexión queda a nombre del dueño.
-    const access = await requirePermission(user.id, state.b, "integrations_manage");
-    if (!access) return finish(returnTo, "error");
+    // El usuario tiene que seguir pudiendo conectar en el negocio del state antes de canjear el código. Negocio: owner y admin, a nombre del dueño.
+    // Cuenta propia (state.p): solo un vendedor activo del negocio, a su propio nombre.
+    const access = state.p ? await resolveAccess(user.id, state.b) : await requirePermission(user.id, state.b, "integrations_manage");
+    if (!access || (state.p && access.role !== "seller")) return finish(returnTo, "error");
     const exchange = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -58,14 +59,16 @@ export async function GET(request: NextRequest) {
     const tokens = await exchange.json() as TokenResponse;
     if (!tokens.access_token) return finish(returnTo, "error");
     const claims = idTokenClaims(tokens.id_token);
-    await saveConnection(access.ownerUserId, {
+    const data = {
       googleEmail: claims.email ?? "",
       googleSub: claims.sub ?? "",
       scopes: tokens.scope ?? "",
       accessToken: tokens.access_token,
       ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}),
       accessExpiresAt: new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000).toISOString(),
-    }, state.b);
+    };
+    if (state.p) await savePersonalConnection(user.id, data);
+    else await saveConnection(access.ownerUserId, data, state.b);
     return finish(returnTo, "connected");
   } catch (error) {
     console.error("Google Drive connect failed", error instanceof Error ? error.name : "unknown");

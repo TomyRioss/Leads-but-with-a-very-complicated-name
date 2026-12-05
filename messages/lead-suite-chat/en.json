@@ -202,6 +202,7 @@
     "gmailDailyLimitReached": "You've reached your Gmail sending limit (40 per day).",
     "gmailMonthlyLimitReached": "You've reached your plan's monthly Gmail email quota.",
     "quota": {
+      "sentToday": "{count, plural, =0 {Nothing sent today} one {# sent today} other {# sent today}}",
       "gmail": "Gmail",
       "whatsapp": "WhatsApp",
       "today": "{used}/{limit} today",
@@ -688,6 +689,25 @@
     "salesDisconnectYes": "Yes, disconnect",
     "salesDisconnectNo": "Cancel",
     "salesDisconnectError": "Could not disconnect. Try again.",
+    "sellerAccounts": {
+      "title": "Your sending account",
+      "hint": "Choose which account your messages go out from on each channel.",
+      "own": "My account",
+      "business": "Business account",
+      "activeAccount": "Active {channel} account",
+      "noAccount": "No account",
+      "businessNotEnabled": "The business owner has not enabled their account for sellers: connect yours.",
+      "businessNotConnected": "The business account is not connected: use yours.",
+      "ownConnected": "My account connected",
+      "ownDisconnected": "My account not connected",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "disconnectAsk": "Disconnect your {channel}?",
+      "disconnectYes": "Yes, disconnect",
+      "disconnectNo": "Cancel",
+      "disconnectError": "Could not disconnect. Try again.",
+      "saveError": "Could not save the account. Try again."
+    },
     "salesDisconnectAsk": {
       "whatsapp": "Disconnect WhatsApp?",
       "gmail": "Disconnect Google? Drive disconnects too."

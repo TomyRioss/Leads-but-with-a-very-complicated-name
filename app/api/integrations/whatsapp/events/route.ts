@@ -3,6 +3,7 @@ import { isWorkerRequest } from "@/lib/server/whatsapp";
 import { settleScheduledWhatsApp } from "@/lib/server/scheduled-messages";
 import { saveContactWhatsAppRef } from "@/lib/server/contacts-auto-update";
 import { getBusinessOwnerId } from "@/lib/server/workspace/active";
+import { resolvePersonalWhatsAppEvent } from "@/lib/server/teams/personal-events";
 import { summarizeReplies } from "@/lib/lead-suite";
 import { json } from "../../google/_shared";
 
@@ -18,6 +19,7 @@ const BEFORE_REPLY = new Set(["not_contacted", "contacted", "replied"]);
 const REPLY_CHECK_CONTACTS = 50;
 
 // Sessions are keyed by business: `businessId` is resolved to its owner. Legacy `userId` (callbacks queued before the change) is used as-is.
+// A member's own WhatsApp session is keyed by the member's user id: when the key is no business, the owner and business come from the lead's batch.
 type WorkerEvent = { type?: unknown; businessId?: unknown; userId?: unknown; leadId?: unknown; ref?: unknown; text?: unknown; at?: unknown; reason?: unknown };
 
 function eventTime(value: unknown) {
@@ -35,7 +37,7 @@ export async function POST(request: Request) {
   } catch {
     return json({ error: "invalid_body" }, 400);
   }
-  const businessId = typeof event.businessId === "string" && ID.test(event.businessId) ? event.businessId : "";
+  let businessId = typeof event.businessId === "string" && ID.test(event.businessId) ? event.businessId : "";
   const leadId = typeof event.leadId === "string" && ID.test(event.leadId) ? event.leadId : "";
   let userId = !businessId && typeof event.userId === "string" && ID.test(event.userId) ? event.userId : "";
   if ((!businessId && !userId) || !leadId) return json({ error: "invalid_body" }, 400);
@@ -45,6 +47,18 @@ export async function POST(request: Request) {
     } catch (error) {
       console.error("WhatsApp event owner lookup failed", error instanceof Error ? error.message : "unknown");
       return json({ error: "event_failed" }, 503);
+    }
+    if (!userId) {
+      try {
+        const personal = await resolvePersonalWhatsAppEvent(businessId, leadId);
+        if (personal) {
+          userId = personal.ownerId;
+          businessId = personal.businessId;
+        }
+      } catch (error) {
+        console.error("WhatsApp personal event lookup failed", error instanceof Error ? error.message : "unknown");
+        return json({ error: "event_failed" }, 503);
+      }
     }
     // 200 so the worker stops retrying an event for a deleted business.
     if (!userId) return json({ ok: true, ignored: "unknown_business" });

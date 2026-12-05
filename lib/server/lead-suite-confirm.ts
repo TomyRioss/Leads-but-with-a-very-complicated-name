@@ -1,10 +1,10 @@
 import { applyPendingChange, StaleChangeError, verifyPendingChange } from "@/lib/server/lead-suite-agent";
 import { sendBusinessId, withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
 import { GmailNotConnectedError, GmailQuotaError, GmailValidationError } from "@/lib/server/google-gmail";
-import { isWhatsAppConnected, WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
+import { WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
 import { CreditOperationBusyError, InsufficientCreditsError, MemberCapExceededError } from "@/lib/server/credits";
 import { parseSendAt, SCHEDULABLE_KINDS, ScheduleError, scheduleFromCard, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
-import { hasGmail } from "@/lib/server/google-connections";
+import { canSendVia, contextOfScope } from "@/lib/server/teams/send-accounts";
 import { getTranslator } from "@/lib/server/locale";
 import { uiError } from "@/lib/server/public-error";
 import { markLeadtitaDraftsSent } from "@/lib/server/leadtita-drafts";
@@ -78,9 +78,9 @@ export async function confirmPendingChange(user: { id: string; credits: number }
       const whatsapp = payload.kind === "send_whatsapp_batch";
       // Mismo negocio que el envío (el del lead de la tarjeta), no el activo de ahora.
       const { businessId, scope } = await cardSend(user.id, payload);
-      // Conexiones, cupo y filas programadas son del dueño del negocio.
-      if (!(whatsapp ? await isWhatsAppConnected(scope.userId, businessId) : await hasGmail(scope.userId, businessId))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
-      const { scheduled, replayed } = await scheduleFromCard(scope.userId, payload, when, { businessId: scope.businessId || undefined });
+      // Cupo y filas programadas son del dueño del negocio; la cuenta de envío es la de quien confirma (negocio solo si el dueño la habilitó para vendedores).
+      if (!(await canSendVia(whatsapp ? "whatsapp" : "email", contextOfScope(scope, businessId)).catch(() => false))) return fail(409, whatsapp ? "needs_whatsapp" : "needs_gmail");
+      const { scheduled, replayed } = await scheduleFromCard(scope.userId, payload, when, { businessId: scope.businessId || undefined, sender: user.id });
       if (scheduled > 0) logTeamActivity(scope, "message_scheduled", { targetType: payload.kind === "send_email" ? "lead" : "card", targetId: payload.kind === "send_email" ? payload.leadId : "", meta: { channel: whatsapp ? "whatsapp" : "email", count: scheduled, sendAt: when } });
       // The card's Leadtita drafts are now owned by "Programados" (the dispatcher sends them): mark them sent so they
       // aren't sent a second time from /propuestas.

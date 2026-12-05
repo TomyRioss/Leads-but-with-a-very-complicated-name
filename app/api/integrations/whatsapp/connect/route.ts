@@ -12,10 +12,13 @@ export async function POST(request: Request) {
   if (!user) return json({ error: "unauthorized" }, 401);
   if (!isWhatsAppConfigured()) return json(notConfiguredState);
   try {
-    // Vincular el WhatsApp del negocio: owner y admin (integrations_manage). La sesión es del dueño; los vendedores solo la usan.
-    const grant = await guardActive(user.id, "integrations_manage");
+    // ?account=own: el WhatsApp propio de un vendedor (sesión del worker a nombre del usuario, no de un negocio).
+    const personal = new URL(request.url).searchParams.get("account") === "own";
+    // Vincular el WhatsApp del negocio: owner y admin (integrations_manage). La sesión es del dueño; el vendedor solo vincula el suyo.
+    const grant = await guardActive(user.id, personal ? undefined : "integrations_manage");
     if (!grant.ok) return json({ error: grant.code }, grant.status);
-    const session = await startWhatsAppSession(grant.scope.userId, grant.scope.businessId);
+    if (personal && grant.scope.role !== "seller") return json({ error: "forbidden" }, 403);
+    const session = personal ? await startWhatsAppSession(user.id, undefined, true) : await startWhatsAppSession(grant.scope.userId, grant.scope.businessId);
     // Baileys may fail while opening its socket and report `disconnected` without an HTTP error.
     // Surface that failure so the client can explain it and leave the retry button available.
     if (session.status === "disconnected") return json({ error: "connect_failed" }, 502);

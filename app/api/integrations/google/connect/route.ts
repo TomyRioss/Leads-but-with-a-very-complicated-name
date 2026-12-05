@@ -11,16 +11,19 @@ export async function GET(request: NextRequest) {
   const returnTo = safeReturnTo(request.nextUrl.searchParams.get("returnTo"));
   const user = await requireUser(request);
   if (!user) return noStore(NextResponse.redirect(new URL("/login", origin)));
+  // ?account=own: el Gmail propio de un vendedor (solo gmail.send, sin Drive). Sin eso, la conexión es del negocio.
+  const personal = request.nextUrl.searchParams.get("account") === "own";
   // Sin ?features=… se conecta Drive (el botón histórico). Cada botón pide solo su permiso.
-  const requested = parseGoogleFeatures(request.nextUrl.searchParams.get("features"));
+  const requested = personal ? (["gmail"] as const) : parseGoogleFeatures(request.nextUrl.searchParams.get("features"));
   const features = requested.length ? requested : (["drive"] as const);
   if (!isConfigured()) return redirectWithFlash(returnTo, "not_configured", features[0]);
 
-  // La conexión es por negocio: se liga al negocio activo verificado en el servidor. Conectar Google es de owner y admin (integrations_manage).
-  const grant = await guardActive(user.id, "integrations_manage").catch(() => null);
-  if (!grant?.ok) return redirectWithFlash(returnTo, "error", features[0]);
+  // La conexión del negocio se liga al negocio activo verificado en el servidor: conectarla es de owner y admin (integrations_manage).
+  // La propia: solo un vendedor del negocio activo (no hay otro rol que la use).
+  const grant = await guardActive(user.id, personal ? undefined : "integrations_manage").catch(() => null);
+  if (!grant?.ok || (personal && grant.scope.role !== "seller")) return redirectWithFlash(returnTo, "error", features[0]);
   const businessId = grant.scope.businessId;
-  const { state, nonce } = createState(user.id, businessId, returnTo);
+  const { state, nonce } = createState(user.id, businessId, returnTo, personal);
   const authorizeUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authorizeUrl.search = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID ?? "",

@@ -38,7 +38,7 @@ export function safeReturnTo(value: string | null | undefined) {
   return RETURN_PATHS.includes(value ?? "") ? value as string : "/leadtita";
 }
 
-type StatePayload = { u: string; b: string; n: string; r: string; e: number };
+type StatePayload = { u: string; b: string; n: string; r: string; e: number; /** Cuenta propia de un vendedor (no la del negocio). */ p?: boolean };
 const BUSINESS_ID = /^[a-zA-Z0-9]{15}$/;
 
 // Firmado con el client secret del OAuth (secreto de servidor ya existente); ligado al usuario, al negocio y a un nonce en cookie.
@@ -46,9 +46,9 @@ function sign(data: string) {
   return createHmac("sha256", `${process.env.GOOGLE_CLIENT_SECRET}:gdrive-state`).update(data).digest("base64url");
 }
 
-export function createState(userId: string, businessId: string, returnTo: string) {
+export function createState(userId: string, businessId: string, returnTo: string, personal = false) {
   const nonce = randomBytes(24).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ u: userId, b: businessId, n: nonce, r: returnTo, e: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS } satisfies StatePayload)).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ u: userId, b: businessId, n: nonce, r: returnTo, e: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS, ...(personal ? { p: true } : {}) } satisfies StatePayload)).toString("base64url");
   return { state: `${payload}.${sign(payload)}`, nonce };
 }
 

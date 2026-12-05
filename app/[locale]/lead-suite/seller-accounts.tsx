@@ -1,0 +1,137 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Building2, CircleAlert, UserRound } from "lucide-react";
+import { SiGmail, SiWhatsapp } from "react-icons/si";
+import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
+import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
+
+// Cuenta de envío de un vendedor en el popover "Canales": cuenta propia (la suya) o la del negocio (solo si el dueño la habilitó y está conectada).
+// El servidor valida cada envío; esto solo guarda la elección y muestra el estado.
+
+export type ChannelAccountsState = { role: string | null; businessEnabled: boolean; businessConnected: boolean; ownConnected: boolean; selection: "own" | "business" | null; effective: "own" | "business" | null };
+export type AccountsPayload = { businessId: string; role: string | null; channels: { email: ChannelAccountsState; whatsapp: ChannelAccountsState } | null; today: { email: number; whatsapp: number } };
+
+type Channel = "whatsapp" | "gmail";
+const API_CHANNEL = { whatsapp: "whatsapp", gmail: "email" } as const;
+const OPTION = "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--lime-dark)";
+
+export function SellerAccounts({ accounts, onChanged }: { accounts: AccountsPayload; onChanged: () => void }) {
+  const t = useTranslations("leadSuiteChat.sellerAccounts");
+  const channels = accounts.channels;
+  if (!channels) return null;
+  return (
+    <div className="mt-3 grid gap-2 border-t border-(color:--line) pt-3" data-testid="seller-accounts">
+      <div className="grid gap-0.5 px-0.5">
+        <strong className="text-[13px] text-(color:--ink)">{t("title")}</strong>
+        <span className="text-[12px] text-(color:--ash-600)">{t("hint")}</span>
+      </div>
+      <ChannelAccount channel="whatsapp" state={channels.whatsapp} onChanged={onChanged} />
+      <ChannelAccount channel="gmail" state={channels.email} onChanged={onChanged} />
+    </div>
+  );
+}
+
+function ChannelAccount({ channel, state, onChanged }: { channel: Channel; state: ChannelAccountsState; onChanged: () => void }) {
+  const t = useTranslations("leadSuiteChat.sellerAccounts");
+  const [ownLabel, setOwnLabel] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const Icon = channel === "whatsapp" ? SiWhatsapp : SiGmail;
+  const name = channel === "whatsapp" ? "WhatsApp" : "Gmail";
+  // La cuenta del negocio solo se ofrece si el dueño la habilitó y está conectada.
+  const businessOffered = state.businessEnabled && state.businessConnected;
+  const active = state.effective ?? (state.selection === "business" && businessOffered ? "business" : "own");
+
+  // Etiqueta de la cuenta propia (mail de Google); WhatsApp no muestra el número.
+  useEffect(() => {
+    if (channel !== "gmail" || !state.ownConnected) return;
+    let live = true;
+    fetch("/api/integrations/google/status?account=own", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() as Promise<{ email?: string }> : null))
+      .then((data) => { if (live) setOwnLabel(data?.email ?? ""); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [channel, state.ownConnected]);
+
+  useEffect(() => {
+    const event = channel === "whatsapp" ? "leadta:whatsapp-status" : "leadta:google-status";
+    window.addEventListener(event, onChanged);
+    return () => window.removeEventListener(event, onChanged);
+  }, [channel, onChanged]);
+
+  const choose = useCallback(async (account: "own" | "business") => {
+    // Sin `disabled` mientras guarda: un botón deshabilitado pierde el foco y el popover se cierra al perderlo.
+    if (busy || (account === active && state.selection === account)) return;
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/integrations/accounts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ channel: API_CHANNEL[channel], account }) });
+      if (!response.ok) throw new Error("select failed");
+      onChanged();
+    } catch {
+      setError(t("saveError"));
+    } finally {
+      setBusy(false);
+    }
+  }, [active, busy, channel, onChanged, state.selection, t]);
+
+  const disconnect = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/integrations/${channel === "whatsapp" ? "whatsapp" : "google"}/disconnect?account=own`, { method: "POST" });
+      if (!response.ok) throw new Error("disconnect failed");
+      setConfirming(false);
+      onChanged();
+    } catch {
+      setError(t("disconnectError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const groupId = `seller-account-${channel}`;
+  return (
+    <section className="grid gap-2 rounded-[10px] border border-(color:--line) bg-(--ash-50) p-2.5" aria-labelledby={groupId}>
+      <div className="flex items-center gap-2">
+        <Icon size={16} aria-hidden="true" className={channel === "whatsapp" && state.ownConnected ? "text-(--whatsapp)" : "text-(--ash-700)"} />
+        <strong id={groupId} className="text-[13px] text-(color:--ink)">{name}</strong>
+        {state.effective === null ? <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-(color:--ash-700)"><CircleAlert size={13} aria-hidden="true" />{t("noAccount")}</span> : null}
+      </div>
+
+      <div role="radiogroup" aria-label={t("activeAccount", { channel: name })} className="flex gap-1 rounded-lg bg-(--ash-150) p-0.5">
+        <button type="button" role="radio" aria-checked={active === "own"} aria-busy={busy} onClick={() => void choose("own")} className={`${OPTION} ${active === "own" ? "bg-(--lime) text-(color:--ink)" : "text-(color:--ash-700) hover:bg-(--ash-100)"}`}>
+          <UserRound size={13} aria-hidden="true" />{t("own")}
+        </button>
+        {businessOffered ? (
+          <button type="button" role="radio" aria-checked={active === "business"} aria-busy={busy} onClick={() => void choose("business")} className={`${OPTION} ${active === "business" ? "bg-(--lime) text-(color:--ink)" : "text-(color:--ash-700) hover:bg-(--ash-100)"}`}>
+            <Building2 size={13} aria-hidden="true" />{t("business")}
+          </button>
+        ) : null}
+      </div>
+      {!businessOffered ? <p className="text-[11px] leading-snug text-(color:--ash-600)">{t(state.businessEnabled ? "businessNotConnected" : "businessNotEnabled")}</p> : null}
+
+      <div className="flex min-h-8 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-(color:--ash-700)">
+          {state.ownConnected ? `${t("ownConnected")}${ownLabel && channel === "gmail" ? ` · ${ownLabel}` : ""}` : t("ownDisconnected")}
+        </span>
+        {state.ownConnected && !confirming ? <button type="button" className="ls-chat__sales-connect" disabled={busy} onClick={() => { setConfirming(true); setError(""); }}>{t("disconnect")}</button> : null}
+        {!state.ownConnected && channel === "gmail" ? <GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" account="own" className="ls-chat__sales-connect" /> : null}
+        {!state.ownConnected && channel === "whatsapp" ? <button type="button" className="ls-chat__sales-connect" aria-expanded={connecting} onClick={() => setConnecting((value) => !value)}>{t("connect")}</button> : null}
+      </div>
+      {confirming ? (
+        <div className="ls-chat__sales-disconnect" role="group" aria-label={t("disconnectAsk", { channel: name })}>
+          <span>{t("disconnectAsk", { channel: name })}</span>
+          <button type="button" className="ls-chat__sales-connect is-danger" aria-busy={busy} onClick={() => { if (!busy) void disconnect(); }}>{t("disconnectYes")}</button>
+          <button type="button" className="ls-chat__sales-connect" disabled={busy} onClick={() => setConfirming(false)}>{t("disconnectNo")}</button>
+        </div>
+      ) : null}
+      {channel === "whatsapp" && connecting && !state.ownConnected ? <WhatsAppConnectCard compact account="own" /> : null}
+      {error ? <p className="text-[11px] text-(color:--ash-800)" role="alert">{error}</p> : null}
+    </section>
+  );
+}

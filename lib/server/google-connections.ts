@@ -177,12 +177,16 @@ export async function hasGmail(userId: string, businessId?: string): Promise<boo
 
 export async function saveConnection(userId: string, data: SaveConnectionData, businessId: string): Promise<GoogleConnection> {
   if (!businessId || !(await getBusiness(userId, businessId))) throw new Error("Business not found.");
-  const existing = await findRow(userId, businessId);
+  return upsertConnection(await findRow(userId, businessId), userId, data, { business: businessId });
+}
+
+/** Writes (creates or updates) a connection row: the business one (`business`) or the user's personal one (`personal`, business left empty). */
+async function upsertConnection(existing: ConnectionRow | null, userId: string, data: SaveConnectionData, target: { business: string } | { personal: true }): Promise<GoogleConnection> {
   const refreshToken = data.refreshToken?.trim();
   if (!refreshToken && !existing?.refresh_token_enc) throw new Error("Google did not return a refresh token.");
   const body: Record<string, unknown> = {
     user: userId,
-    business: businessId,
+    ...("business" in target ? { business: target.business } : { personal: true }),
     google_email: data.googleEmail.slice(0, 320),
     google_sub: data.googleSub.slice(0, 255),
     // Same Google account: keep earlier grants (incremental consent); a different account starts fresh.
@@ -197,6 +201,33 @@ export async function saveConnection(userId: string, data: SaveConnectionData, b
     body: JSON.stringify(body),
   });
   return toConnection(row);
+}
+
+// ---------- Personal connection (a team member's own Google account; one per user, not tied to a business) ----------
+
+/** The user's own connection: `personal = true`, business empty. Never matches a business connection. */
+async function findPersonalRow(userId: string): Promise<ConnectionRow | null> {
+  const result = await pocketBaseFetch<{ items: ConnectionRow[] }>(
+    `/api/collections/${COLLECTION}/records?${new URLSearchParams({ filter: `user = ${quote(userId)} && personal = true`, perPage: "1", skipTotal: "1" })}`,
+  );
+  return result.items[0] ?? null;
+}
+
+export async function getPersonalConnection(userId: string): Promise<GoogleConnection | null> {
+  const row = await findPersonalRow(userId);
+  return row ? toConnection(row) : null;
+}
+
+export async function hasPersonalGmail(userId: string): Promise<boolean> {
+  return scopesInclude((await findPersonalRow(userId))?.scopes, GOOGLE_SCOPES.gmailSend);
+}
+
+export async function savePersonalConnection(userId: string, data: SaveConnectionData): Promise<GoogleConnection> {
+  return upsertConnection(await findPersonalRow(userId), userId, data, { personal: true });
+}
+
+export async function deletePersonalConnection(userId: string): Promise<void> {
+  await deleteRow(await findPersonalRow(userId));
 }
 
 async function revoke(token: string) {
@@ -215,7 +246,10 @@ async function revoke(token: string) {
 
 /** Revokes the grant at Google (best effort) and deletes the stored connection. */
 export async function deleteConnection(userId: string, businessId?: string): Promise<void> {
-  const row = await findRow(userId, businessId);
+  await deleteRow(await findRow(userId, businessId));
+}
+
+async function deleteRow(row: ConnectionRow | null): Promise<void> {
   if (!row) return;
   const encrypted = row.refresh_token_enc || row.access_token_enc;
   if (encrypted) {
@@ -230,7 +264,15 @@ export async function deleteConnection(userId: string, businessId?: string): Pro
 
 /** Stored access token while valid; otherwise refreshes it. invalid_grant → connection removed + GoogleNotConnectedError. `businessId`: that business's connection (verified as the user's), not the active one. */
 export async function getValidAccessToken(userId: string, businessId?: string, requiredScope?: string): Promise<string> {
-  const row = await findRow(userId, businessId);
+  return tokenFromRow(await findRow(userId, businessId), requiredScope);
+}
+
+/** Same as getValidAccessToken for the user's own (personal) connection. */
+export async function getValidPersonalAccessToken(userId: string, requiredScope?: string): Promise<string> {
+  return tokenFromRow(await findPersonalRow(userId), requiredScope);
+}
+
+async function tokenFromRow(row: ConnectionRow | null, requiredScope?: string): Promise<string> {
   if (!row?.refresh_token_enc || (requiredScope && !scopesInclude(row.scopes, requiredScope))) throw new GoogleNotConnectedError();
   const expiresAt = row.access_expires_at ? Date.parse(row.access_expires_at.replace(" ", "T")) : 0;
   if (row.access_token_enc && expiresAt - EXPIRY_MARGIN_MS > Date.now()) {

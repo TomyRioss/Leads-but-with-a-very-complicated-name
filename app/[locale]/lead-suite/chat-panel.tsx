@@ -184,7 +184,7 @@ const DraftMessageInput = memo(function DraftMessageInput({ value, onEdit, onCom
 });
 
 type QuotaChannel = "whatsapp" | "gmail";
-type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null };
+type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null; /** Enviados hoy por quien consulta (informativo, sin tope). */ today?: { email: number; whatsapp: number } };
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
 type AiLimitCode = "ai_daily_limit" | "ai_rate_limit";
 
@@ -2371,8 +2371,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       <div className="ls-chat__quotas" aria-label={messageQuota ? `${t("quota.whatsapp")}, ${t("quota.gmail")}` : undefined}>
           {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
           {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
-            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} compact />
-            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
+            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.whatsapp }) : undefined} compact />
+            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.email }) : undefined} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div> : null}
           <ScheduledButton><ChannelsControl onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>

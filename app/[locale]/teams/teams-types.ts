@@ -24,12 +24,15 @@ export type TeamInvite = {
   url?: string;
 };
 
+export type SellerChannels = { gmail: boolean; whatsapp: boolean };
+
 export type TeamPayload = {
   business: { id: string; name: string };
   role: TeamRole;
   actorId?: string; // quien consulta (para reconocer su propia fila)
   members: TeamMember[];
   invites: TeamInvite[];
+  sellerChannels?: SellerChannels; // backend viejo: ausente = ambos apagados
 };
 
 export const ACTIVITY_ACTIONS = [

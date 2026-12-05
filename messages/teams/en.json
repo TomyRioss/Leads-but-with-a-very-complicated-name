@@ -312,6 +312,18 @@
         "credits_refund": "Credits refund",
         "other": "Other action"
       }
+    },
+    "channels": {
+      "title": "Seller sending accounts",
+      "intro": "Choose whether sellers can send from the business's connected accounts.",
+      "gmail": {
+        "label": "Sellers can use the business Gmail",
+        "hint": "Off: each seller sends only from their own connected Gmail account."
+      },
+      "whatsapp": {
+        "label": "Sellers can use the business WhatsApp",
+        "hint": "Off: each seller sends only from their own connected WhatsApp."
+      }
     }
   }
 }

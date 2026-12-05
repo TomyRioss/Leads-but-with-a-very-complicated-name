@@ -9,6 +9,7 @@ import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { Popover } from "@/app/ui/popover";
 import { PermissionControl } from "./chat-permissions";
 import { useTeamAccess } from "@/app/team-access";
+import { SellerAccounts, type AccountsPayload } from "./seller-accounts";
 
 export type LeadtitaMode = "seller" | "generator" | "planner";
 export type LeadtitaSalesChannel = "whatsapp" | "gmail" | null;
@@ -25,11 +26,13 @@ export const OPEN_CHANNEL_CONNECT_EVENT = "leadta:open-channel-connect";
 
 export function ChannelsControl({ onChannelsChange }: Props) {
   const t = useTranslations("leadSuiteChat");
-  const { canManageBusiness } = useTeamAccess();
+  const { canManageBusiness, isSeller } = useTeamAccess();
   const [open, setOpen] = useState<"sales" | null>(null);
   const [connectView, setConnectView] = useState<"whatsapp" | "gmail" | null>(null);
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
   const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
+  // Vendedor: cuenta activa por canal (propia o del negocio); null para dueño / admin o mientras carga.
+  const [accounts, setAccounts] = useState<AccountsPayload | null>(null);
   const [statusErrors, setStatusErrors] = useState({ whatsapp: false, gmail: false });
   // Bumped when the sales popover opens: status loads on mount (button warning) and refreshes on each open.
   const [statusReload, setStatusReload] = useState(0);
@@ -42,7 +45,7 @@ export function ChannelsControl({ onChannelsChange }: Props) {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const [wa, google] = await Promise.allSettled([
+      const [wa, google, own] = await Promise.allSettled([
         fetch("/api/integrations/whatsapp/status", { cache: "no-store" }).then(async (response) => {
           if (!response.ok) throw new Error("WhatsApp status unavailable");
           return await response.json() as WhatsAppStatus;
@@ -51,8 +54,13 @@ export function ChannelsControl({ onChannelsChange }: Props) {
           if (!response.ok) throw new Error("Gmail status unavailable");
           return await response.json() as GoogleStatus;
         }),
+        isSeller ? fetch("/api/integrations/accounts", { cache: "no-store" }).then(async (response) => {
+          if (!response.ok) throw new Error("Accounts unavailable");
+          return await response.json() as AccountsPayload;
+        }) : Promise.resolve(null),
       ]);
       if (!active) return;
+      if (own.status === "fulfilled") setAccounts(own.value);
       if (wa.status === "fulfilled") setWaStatus(wa.value);
       if (google.status === "fulfilled") setGoogleStatus(google.value);
       setStatusErrors({ whatsapp: wa.status === "rejected", gmail: google.status === "rejected" });
@@ -66,10 +74,11 @@ export function ChannelsControl({ onChannelsChange }: Props) {
       window.removeEventListener("leadta:whatsapp-status", refresh);
       window.removeEventListener("leadta:google-status", refresh);
     };
-  }, [statusReload]);
+  }, [statusReload, isSeller]);
 
-  const waConnected = waStatus?.configured && waStatus.status === "connected";
-  const gmailConnected = googleStatus?.configured && Boolean(googleStatus.features?.gmail);
+  // Un vendedor está "conectado" si tiene una cuenta usable (la suya o la del negocio habilitada), no según el negocio a secas.
+  const waConnected = isSeller && accounts?.channels ? waStatus?.configured && accounts.channels.whatsapp.effective !== null : waStatus?.configured && waStatus.status === "connected";
+  const gmailConnected = isSeller && accounts?.channels ? googleStatus?.configured && accounts.channels.email.effective !== null : googleStatus?.configured && Boolean(googleStatus.features?.gmail);
   const channelsMissing = (waStatus?.configured && !waConnected) || (googleStatus?.configured && !gmailConnected);
   const waReady = waStatus?.configured ? Boolean(waConnected) : null;
   const gmailReady = googleStatus?.configured ? Boolean(gmailConnected) : null;
@@ -127,6 +136,7 @@ export function ChannelsControl({ onChannelsChange }: Props) {
               <strong>{t("salesTitle")}</strong>
               <span>{t("salesHint")}</span>
             </div>
+            {!(isSeller && accounts?.channels) ? (
             <div className="ls-chat__sales-options">
                 <div className="ls-chat__sales-row">
                   <div className="ls-chat__sales-choice">
@@ -147,6 +157,8 @@ export function ChannelsControl({ onChannelsChange }: Props) {
                 </div>
                 {disconnectRow("gmail")}
             </div>
+            ) : null}
+            {isSeller && accounts ? <SellerAccounts accounts={accounts} onChanged={() => setStatusReload((value) => value + 1)} /> : null}
             {connectView === "whatsapp" ? <div className="ls-chat__sales-connect-view"><WhatsAppConnectCard compact /></div> : null}
             {connectView === "gmail" ? <div className="ls-chat__sales-connect-view"><p>{t("salesGmailConnectHint")}</p><GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" className="gdrive-primary" /></div> : null}
           </Popover>

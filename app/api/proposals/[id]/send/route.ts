@@ -12,7 +12,7 @@ export async function POST(request: Request, context: Context) {
     // El envío usa el Gmail / WhatsApp del negocio (del dueño) y su plan; el vendedor solo lo usa.
     const owner = await proposalOwnerId(user.id, id);
     if (!owner) return json({ error: "not_found" }, 404);
-    const outcome = await sendProposal(owner.userId, id);
+    const outcome = await sendProposal(owner.userId, id, user.id);
     if (outcome.ok) logTeamActivity(owner.scope, outcome.value.channel === "gmail" ? "message_sent_email" : "message_sent_whatsapp", { targetType: "proposal", targetId: id, meta: { source: "proposal" } });
     return outcome.ok ? json({ proposal: outcome.value }) : json({ error: outcome.code }, outcome.status);
   });

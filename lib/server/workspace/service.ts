@@ -6,12 +6,13 @@ import type { Locale } from "@/lib/server/locale";
 import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
 import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
-import { hasGmail } from "@/lib/server/google-connections";
+import { resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { recordDailySend } from "@/lib/server/daily-sends";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { recordLeadContact } from "@/lib/server/lead-suite";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
-import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
+import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
 import { requirePermission, resolveAccess } from "@/lib/server/teams/access";
 import { appendCampaignBatch, businessSoftDeleteReady, claimProposalSend, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listOwnedBusinesses, patchProposal, reactivateBusiness, releaseProposalClaim, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
@@ -145,8 +146,11 @@ async function persistSent(id: string): Promise<Proposal> {
   }
 }
 
-/** Envía la propuesta por la integración real. Éxito → sent + sent_at; fallo → failed + código (la propuesta sigue editable). */
-export async function sendProposal(userId: string, id: string): Promise<Outcome<Proposal>> {
+/**
+ * Envía la propuesta por la integración real. Éxito → sent + sent_at; fallo → failed + código (la propuesta sigue editable).
+ * `userId` = dueño del negocio; `actorId` = quien confirma el envío (un vendedor manda por su cuenta salvo que el dueño habilite la del negocio).
+ */
+export async function sendProposal(userId: string, id: string, actorId: string = userId): Promise<Outcome<Proposal>> {
   const proposal = isRecordId(id) ? await getProposal(userId, id) : null;
   if (!proposal) return fail(404, "not_found");
   if (proposal.status === "sent" || sending.has(proposal.id)) return fail(409, "already_sent");
@@ -162,7 +166,7 @@ export async function sendProposal(userId: string, id: string): Promise<Outcome<
       marker = "";
       return fail(SEND_STATUS.recipient_missing, "recipient_missing");
     }
-    const code = proposal.channel === "gmail" ? await deliverGmail(userId, proposal) : await deliverWhatsApp(userId, proposal);
+    const code = proposal.channel === "gmail" ? await deliverGmail(userId, proposal, actorId) : await deliverWhatsApp(userId, proposal, actorId);
     if (code) {
       await patchProposal(proposal.id, { status: "failed", error: code });
       marker = "";
@@ -186,16 +190,17 @@ export async function sendProposal(userId: string, id: string): Promise<Outcome<
 }
 
 /** "" = enviado; si no, el código de error del contrato. */
-async function deliverGmail(userId: string, proposal: Proposal): Promise<string> {
-  // Cada negocio manda con su propio Gmail: el de la propuesta, no el activo.
+async function deliverGmail(userId: string, proposal: Proposal, actorId: string): Promise<string> {
+  // Cada negocio manda con su propio Gmail: el de la propuesta, no el activo (o la cuenta propia del vendedor).
   const businessId = proposal.businessId;
-  if (!await hasGmail(userId, businessId)) return "needs_gmail";
+  const account = await resolveSendAccount("email", { actorId, ownerId: userId, businessId: businessId || undefined });
+  if (!account) return "needs_gmail";
   const to = isValidEmail(proposal.to) ? proposal.to : proposal.leadId ? await getLeadEmail(userId, proposal.leadId, businessId) : "";
   if (!to || !isValidEmail(to)) return "recipient_missing";
   const quota = await reserveGmailDailyUsage(userId, 1);
   if (!quota.granted) return "limit_reached";
   try {
-    await sendGmail(userId, { to, subject: proposal.subject, text: proposal.body }, businessId);
+    await sendGmail(account.userId, { to, subject: proposal.subject, text: proposal.body }, account.businessId, account.personal);
   } catch (error) {
     await quota.settle(0).catch(() => undefined);
     if (error instanceof GmailNotConnectedError) return "needs_gmail";
@@ -203,6 +208,7 @@ async function deliverGmail(userId: string, proposal: Proposal): Promise<string>
     console.error("Proposal Gmail send failed", error instanceof Error ? error.name : "unknown");
     return "send_failed";
   }
+  void recordDailySend(actorId, "email", 1);
   if (proposal.leadId) {
     await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId }).catch(() => undefined);
   }
@@ -210,9 +216,10 @@ async function deliverGmail(userId: string, proposal: Proposal): Promise<string>
 }
 
 /** Cola del worker Baileys (espaciado, cupo mensual). El callback "sent" del worker registra el contacto en Lead Suite. */
-async function deliverWhatsApp(userId: string, proposal: Proposal): Promise<string> {
+async function deliverWhatsApp(userId: string, proposal: Proposal, actorId: string): Promise<string> {
   const businessId = proposal.businessId;
-  if (!await isWhatsAppConnected(userId, businessId)) return "needs_whatsapp";
+  const account = await resolveSendAccount("whatsapp", { actorId, ownerId: userId, businessId: businessId || undefined });
+  if (!account) return "needs_whatsapp";
   // El worker exige un lead (su callback registra el contacto): sin lead no hay destinatario válido.
   if (!proposal.leadId) return "recipient_missing";
   // /explorar guarda el destinatario como dígitos E.164 sin "+".
@@ -223,12 +230,12 @@ async function deliverWhatsApp(userId: string, proposal: Proposal): Promise<stri
   // Ref estable por propuesta: un reintento llega al worker como duplicado y no se manda dos veces.
   const ref = createHash("sha256").update(`proposal:${userId}:${proposal.id}`).digest("hex").slice(0, 40);
   try {
-    const result = await enqueueWhatsApp(userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], businessId);
+    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], account.businessId, account.personal);
     if (result.invalid.length) return "recipient_missing";
-    if (result.queued.includes(ref)) return "";
+    if (result.queued.includes(ref)) { void recordDailySend(actorId, "whatsapp", 1); return ""; }
     if (!result.duplicates.includes(ref)) return "send_failed";
     // Ya estaba en el worker: solo cuenta como enviado si no falló allá.
-    return (await getWhatsAppMessageStatus(userId, ref, businessId)).status === "failed" ? "send_failed" : "";
+    return (await getWhatsAppMessageStatus(account.userId, ref, account.businessId, account.personal)).status === "failed" ? "send_failed" : "";
   } catch (error) {
     if (error instanceof WhatsAppNotConnectedError) return "needs_whatsapp";
     console.error("Proposal WhatsApp send failed", error instanceof Error ? error.name : "unknown");

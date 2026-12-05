@@ -2,9 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { getLeadPainBrief, getUserLead, recordLeadContact } from "@/lib/server/lead-suite";
 import { GmailNotConnectedError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
-import { hasGmail } from "@/lib/server/google-connections";
+import { canSendVia, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { recordDailySend } from "@/lib/server/daily-sends";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
-import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, isWhatsAppConnected, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
+import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { getPlanLimits } from "@/lib/server/usage-limits";
 import { getActiveBusinessId } from "@/lib/server/workspace/active";
 import { can } from "@/lib/teams";
@@ -21,7 +22,7 @@ export type ScheduledChannel = "email" | "whatsapp";
 export type ScheduledStatus = "scheduled" | "sending" | "queued" | "sent" | "delivered" | "failed" | "cancelled";
 /** `businessId`: business the message goes out through ("" on rows created before it was stored). */
 export type ScheduledMessage = { id: string; businessId: string; channel: ScheduledChannel; leadId: string; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string };
-type Row = { id: string; user: string; business?: string; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string };
+type Row = { id: string; user: string; business?: string; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string; /** Quien programó (miembro que envía); vacío = el dueño. */ sender?: string };
 
 export const SCHEDULABLE_KINDS = new Set(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 const RECORDS = "/api/collections/scheduled_messages/records";
@@ -154,8 +155,9 @@ async function leadBusinesses(userId: string, leadIds: string[]): Promise<Map<st
 /**
  * Schedules a confirmed send card. Idempotent per card and lead (unique card_ref), so a replayed confirm schedules nothing new.
  * `userId` = DUEÑO del negocio (las filas y el cupo son suyos); `opts.businessId` = negocio del request, para leads sin negocio propio.
+ * `opts.sender` = quien confirmó (puede ser un vendedor): al despachar, el envío sale por SU cuenta resuelta entonces, no por una fijada hoy.
  */
-export async function scheduleFromCard(userId: string, payload: PendingPayload, sendAt: string, opts: { businessId?: string } = {}) {
+export async function scheduleFromCard(userId: string, payload: PendingPayload, sendAt: string, opts: { businessId?: string; sender?: string } = {}) {
   let scheduled = 0;
   let replayed = 0;
   const rows = rowsOf(payload);
@@ -171,7 +173,7 @@ export async function scheduleFromCard(userId: string, payload: PendingPayload, 
     try {
       await pocketBaseFetch(RECORDS, {
         method: "POST",
-        body: JSON.stringify({ user: userId, ...(business ? { business } : {}), channel: row.channel, lead_id: row.leadId, lead_name: row.leadName.slice(0, 300), recipient: row.recipient, subject: row.subject, body: row.body, send_at: pbDate(sendAt), status: "scheduled", card_ref: cardRef }),
+        body: JSON.stringify({ user: userId, ...(business ? { business } : {}), ...(opts.sender && ID.test(opts.sender) && opts.sender !== userId ? { sender: opts.sender } : {}), channel: row.channel, lead_id: row.leadId, lead_name: row.leadName.slice(0, 300), recipient: row.recipient, subject: row.subject, body: row.body, send_at: pbDate(sendAt), status: "scheduled", card_ref: cardRef }),
       });
       scheduled++;
     } catch (error) {
@@ -203,11 +205,12 @@ export async function createScheduled(scope: BusinessScope, input: { channel?: u
   if (!recipient || (channel === "email" && !isValidEmail(recipient))) throw new ScheduleError("recipient_missing");
   // The lead's own business (its batch); the active one only for leads without business data yet. Resolved here, never from the client.
   const business = lead.businessId || scope.businessId;
-  if (!(channel === "email" ? await hasGmail(userId, business || undefined) : await isWhatsAppConnected(userId, business || undefined))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
+  // Cuenta de quien programa: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya.
+  if (!(await canSendVia(channel, { actorId: scope.actorId ?? userId, ownerId: userId, businessId: business || undefined }).catch(() => false))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
   await assertCanSchedule(userId, channel, 1, business || undefined);
   const row = await pocketBaseFetch<Row>(RECORDS, {
     method: "POST",
-    body: JSON.stringify({ user: userId, ...(business ? { business } : {}), channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
+    body: JSON.stringify({ user: userId, ...(business ? { business } : {}), ...(scope.actorId && scope.actorId !== userId ? { sender: scope.actorId } : {}), channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
   });
   logTeamActivity(scope, "message_scheduled", { targetType: "lead", targetId: lead.id, meta: { channel, scheduledId: row.id, sendAt } });
   return toMessage(row);
@@ -319,31 +322,39 @@ export async function settleScheduledWhatsApp(userId: string, ref: string, outco
 async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"> {
   // Always the row's own business, never the active one; rows without it (older data) keep sending through the active business.
   const business = cleanBusinessId(row.business) || undefined;
+  // Quien programó (un vendedor) envía por su cuenta resuelta AHORA: el toggle del dueño y las conexiones se vuelven a validar al despachar.
+  const actorId = cleanBusinessId(row.sender) || row.user;
   if (row.channel === "email") {
+    const account = await resolveSendAccount("email", { actorId, ownerId: row.user, businessId: business });
+    if (!account) { await patchRow(row.id, { status: "failed", error: "needs_gmail" }); return "failed"; }
     const quota = await reserveGmailDailyUsage(row.user, 1);
     if (!quota.granted) { await patchRow(row.id, { status: "failed", error: "gmail_daily_limit" }); return "failed"; }
     try {
-      await sendGmail(row.user, { to: row.recipient, subject: row.subject ?? "", text: row.body }, business);
+      await sendGmail(account.userId, { to: row.recipient, subject: row.subject ?? "", text: row.body }, account.businessId, account.personal);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
       await patchRow(row.id, { status: "failed", error: error instanceof GmailNotConnectedError ? "needs_gmail" : "send_failed" });
       return "failed";
     }
     await patchRow(row.id, { status: "sent", sent_at: pbDate(new Date().toISOString()), error: "" });
+    void recordDailySend(actorId, "email", 1);
     await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }, { businessId: business }).catch(() => undefined);
     return "sent";
   }
   // WhatsApp: handed to the worker queue (spaced, daily cap); the worker's "sent" callback logs the contact.
   try {
+    const account = await resolveSendAccount("whatsapp", { actorId, ownerId: row.user, businessId: business });
+    if (!account) throw new WhatsAppNotConnectedError();
     const ref = scheduledWhatsAppRef(row.id);
-    const result = await enqueueWhatsApp(row.user, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], business);
+    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], account.businessId, account.personal);
     if (result.invalid.length) { await patchRow(row.id, { status: "failed", error: "invalid_number" }); return "failed"; }
     if (result.queued.includes(ref)) {
       await patchRow(row.id, { status: "queued", error: "" });
+      void recordDailySend(actorId, "whatsapp", 1);
       return "queued";
     }
     if (result.duplicates.includes(ref)) {
-      const state = await getWhatsAppMessageStatus(row.user, ref, business);
+      const state = await getWhatsAppMessageStatus(account.userId, ref, account.businessId, account.personal);
       if (state.status === "sent") {
         await patchRow(row.id, { status: "delivered", sent_at: pbDate(new Date().toISOString()), error: "" });
         return "sent";

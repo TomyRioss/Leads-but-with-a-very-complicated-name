@@ -312,6 +312,18 @@
         "credits_refund": "Reembolso de créditos",
         "other": "Otra acción"
       }
+    },
+    "channels": {
+      "title": "Cuentas de envío de vendedores",
+      "intro": "Elegí si los vendedores pueden enviar desde las cuentas conectadas del negocio.",
+      "gmail": {
+        "label": "Los vendedores pueden usar el Gmail del negocio",
+        "hint": "Apagado: cada vendedor envía solo desde su propia cuenta de Gmail conectada."
+      },
+      "whatsapp": {
+        "label": "Los vendedores pueden usar el WhatsApp del negocio",
+        "hint": "Apagado: cada vendedor envía solo desde su propio WhatsApp conectado."
+      }
     }
   }
 }

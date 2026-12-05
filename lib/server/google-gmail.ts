@@ -1,6 +1,6 @@
 // Gmail send-only (gmail.send scope): builds an RFC 2822 message and sends it as the connected user.
 // Never logs tokens, recipients or message content.
-import { GOOGLE_SCOPES, GoogleNotConnectedError, getConnection, getValidAccessToken, scopesInclude } from "@/lib/server/google-connections";
+import { GOOGLE_SCOPES, GoogleNotConnectedError, getConnection, getPersonalConnection, getValidAccessToken, getValidPersonalAccessToken, scopesInclude } from "@/lib/server/google-connections";
 
 export const GMAIL_LIMITS = { subject: 200, body: 20_000, footer: 1_000, timeoutMs: 20_000, batchMax: 50, batchDelayMs: 20_000 } as const;
 
@@ -142,14 +142,17 @@ export function gmailErrorFrom(status: number, body: unknown): Error {
 
 // ---------- Sending ----------
 
-/** Sends through the Gmail connected to `businessId` (the record's own business, verified as the user's); omitted → the active business. */
-export async function sendGmail(userId: string, input: GmailMessageInput, businessId?: string): Promise<GmailSendResult> {
+/**
+ * Sends through the Gmail connected to `businessId` (the record's own business, verified as the user's); omitted → the active business.
+ * `personal`: the user's own Gmail (a team member's, `userId` = that member) instead of a business one; `businessId` is ignored.
+ */
+export async function sendGmail(userId: string, input: GmailMessageInput, businessId?: string, personal = false): Promise<GmailSendResult> {
   const raw = base64url(buildMimeMessage(input));
-  const connection = await getConnection(userId, businessId);
+  const connection = personal ? await getPersonalConnection(userId) : await getConnection(userId, businessId);
   if (!connection || !scopesInclude(connection.scopes, GOOGLE_SCOPES.gmailSend)) throw new GmailNotConnectedError();
   let token: string;
   try {
-    token = await getValidAccessToken(userId, businessId);
+    token = personal ? await getValidPersonalAccessToken(userId) : await getValidAccessToken(userId, businessId);
   } catch (error) {
     if (error instanceof GoogleNotConnectedError) throw new GmailNotConnectedError();
     throw error;
