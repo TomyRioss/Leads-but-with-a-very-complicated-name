@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import type { Lead } from "@/lib/types";
 import type { Business, BusinessAnalysis, Proposal, SalesCampaign } from "@/lib/workspace/types";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -67,7 +68,12 @@ export async function listOwnedBusinesses(userId: string): Promise<Business[]> {
 
 /** Negocios propios y los de equipos donde el usuario es miembro activo (con su rol), del más reciente al más viejo. */
 export async function listBusinesses(userId: string): Promise<Business[]> {
-  const [owned, memberships] = await Promise.all([listOwnedBusinesses(userId), listMemberships(userId).catch(() => [])]);
+  // Solo un 404 (colección de membresías ausente) cuenta como "sin membresías"; un 5xx/red falla la lectura: tragarlo
+  // devolvería una lista sin negocios y el próximo GET crearía un negocio fantasma desde el perfil comercial.
+  const [owned, memberships] = await Promise.all([listOwnedBusinesses(userId), listMemberships(userId).catch((error) => {
+    if (error instanceof PocketBaseRequestError && error.status === 404) return [];
+    throw error;
+  })]);
   const joined = memberships.filter((membership) => membership.role !== "owner");
   if (!joined.length) return owned;
   const rows = (await Promise.all(chunks(joined.map((membership) => membership.businessId), ID_CHUNK).map((ids) =>
@@ -115,6 +121,13 @@ export async function deactivateBusiness(userId: string, id: string): Promise<bo
   if (!(await findOwn<{ id: string }>("businesses", userId, id, true))) return false;
   const row = await pocketBaseFetch<BusinessRow>(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ active: false }) });
   if (row?.active !== false) throw new SoftDeleteUnavailableError();
+  return true;
+}
+
+/** Deshace deactivateBusiness (active = true); lo usa el borrado cuando, al re-contar, el usuario se habría quedado sin negocios. */
+export async function reactivateBusiness(userId: string, id: string): Promise<boolean> {
+  if (!(await findOwn<{ id: string }>("businesses", userId, id, true))) return false;
+  await pocketBaseFetch(recordPath("businesses", id), { method: "PATCH", body: JSON.stringify({ active: true }) });
   return true;
 }
 
@@ -272,6 +285,48 @@ export async function createProposal(record: Record<string, unknown>): Promise<s
 /** PATCH de una propuesta ya verificada como propia. */
 export async function patchProposal(id: string, data: Record<string, unknown>): Promise<Proposal> {
   return toProposal(await pocketBaseFetch<ProposalRow>(recordPath("proposals", id), { method: "PATCH", body: JSON.stringify(data) }));
+}
+
+// Claim de envío en la base. `status` es un select cerrado (draft/sent/failed, sin migraciones nuevas), así que el candado vive en
+// `error` (texto, máx. 60): "sending:<epoch ms>:<token>". Mientras esté vivo ninguna instancia vuelve a enviar; sent/failed lo pisan.
+// Un claim de un proceso caído deja de bloquear pasado CLAIM_TTL_MS (puede o no haber salido el mensaje: se asume que no).
+const CLAIM_PREFIX = "sending:";
+const CLAIM_TTL_MS = 60 * 60_000;
+export type ProposalClaim = { ok: true; marker: string } | { ok: false; reason: "not_found" | "already_sent" | "busy" };
+
+function claimIsLive(error: string | undefined, now: number): boolean {
+  if (!error?.startsWith(CLAIM_PREFIX)) return false;
+  const at = Number(error.split(":")[1]);
+  return !Number.isFinite(at) || now - at < CLAIM_TTL_MS;
+}
+
+const readClaimState = (id: string) =>
+  pocketBaseFetch<Pick<ProposalRow, "status" | "error">>(`${recordPath("proposals", id)}?${new URLSearchParams({ fields: "id,status,error" })}`).catch((error) => {
+    if (error instanceof PocketBaseRequestError && error.status === 404) return null;
+    throw error;
+  });
+
+/**
+ * Reclama el envío de una propuesta ya verificada como propia: lee el estado previo (debe ser editable y sin claim vivo), escribe el
+ * marcador y lo relee; solo quien lo ve intacto envía. PocketBase no tiene PATCH condicional: la ventana entre escribir y releer es de un
+ * round-trip (antes era todo el envío y solo dentro de una instancia).
+ */
+export async function claimProposalSend(id: string, now = Date.now()): Promise<ProposalClaim> {
+  const before = await readClaimState(id);
+  if (!before) return { ok: false, reason: "not_found" };
+  if (before.status !== "draft" && before.status !== "failed") return { ok: false, reason: "already_sent" };
+  if (claimIsLive(before.error, now)) return { ok: false, reason: "busy" };
+  const marker = `${CLAIM_PREFIX}${now}:${randomBytes(6).toString("hex")}`;
+  await pocketBaseFetch(recordPath("proposals", id), { method: "PATCH", body: JSON.stringify({ error: marker }) });
+  const after = await readClaimState(id);
+  return after?.error === marker && (after.status === "draft" || after.status === "failed") ? { ok: true, marker } : { ok: false, reason: "busy" };
+}
+
+/** Suelta el claim propio (el envío no ocurrió): restaura `error` solo si el marcador sigue siendo el nuestro. */
+export async function releaseProposalClaim(id: string, marker: string, previousError: string): Promise<void> {
+  const current = await readClaimState(id);
+  if (current?.error !== marker) return;
+  await pocketBaseFetch(recordPath("proposals", id), { method: "PATCH", body: JSON.stringify({ error: previousError }) });
 }
 
 /** Email del lead (si es del usuario y, con businessId, de ese negocio), para propuestas Gmail sin destinatario. */

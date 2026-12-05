@@ -14,7 +14,7 @@ import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, isWhatsAppConfigured, isWhatsAppConnected, stopBusinessWhatsAppSession, whatsAppDigits, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
 import { isEditableStatus, isoToPb, isRecordId, parseProposalPatch, parseSearchCount, searchKeywords } from "@/lib/server/workspace/mapping";
 import { requirePermission, resolveAccess } from "@/lib/server/teams/access";
-import { appendCampaignBatch, businessSoftDeleteReady, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listOwnedBusinesses, patchProposal, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
+import { appendCampaignBatch, businessSoftDeleteReady, claimProposalSend, deactivateBusiness, getBusiness, getCampaign, getLeadEmail, getProposal, leadInBusiness, listOwnedBusinesses, patchProposal, reactivateBusiness, releaseProposalClaim, SoftDeleteUnavailableError, updateBusiness } from "@/lib/server/workspace/repository";
 
 // Casos de uso de "Mis campañas / Mis propuestas" que coordinan otros módulos (búsqueda, Gmail, WhatsApp).
 
@@ -95,18 +95,25 @@ export async function deleteBusiness(userId: string, id: string): Promise<Outcom
   const [business, activeBefore, owned] = await Promise.all([getBusiness(userId, id), getActiveBusinessId(userId), listOwnedBusinesses(userId)]);
   if (!business) return fail(404, "not_found");
   // El último no se borra: listBusinessesWithProfile lo recrearía desde el perfil comercial en el próximo GET.
+  // Pre-chequeo barato; la garantía real es el re-conteo posterior a desactivar (check-then-act).
   if (owned.length <= 1) return fail(409, "last_business");
   // Sin la columna businesses.active (migración 1796300000 sin aplicar) el PATCH se ignora en silencio y el negocio seguiría en la lista:
-  // se falla antes de tocar nada (WhatsApp incluido) en vez de responder 200 sin borrar.
+  // se falla antes de tocar nada en vez de responder 200 sin borrar.
   if (!(await businessSoftDeleteReady(userId, business.id))) return fail(503, "migration_pending");
-  // Best-effort: si el worker no responde, el negocio se desactiva igual (sus callbacks se ignoran por negocio inactivo).
-  if (isWhatsAppConfigured()) await stopBusinessWhatsAppSession(business.id, userId).catch(() => undefined);
+  // Primero se desactiva, después se cierra WhatsApp: si algo falla antes, la sesión del negocio sigue viva y el negocio también.
   try {
     await deactivateBusiness(userId, business.id);
   } catch (error) {
     if (error instanceof SoftDeleteUnavailableError) return fail(503, "migration_pending");
     throw error;
   }
+  // Re-conteo: dos borrados concurrentes pueden haber pasado el pre-chequeo. Si no queda ninguno vivo, se revierte este.
+  if ((await listOwnedBusinesses(userId)).length === 0) {
+    await reactivateBusiness(userId, business.id);
+    return fail(409, "last_business");
+  }
+  // Best-effort: si el worker no responde, el negocio ya está inactivo (sus callbacks se ignoran por negocio inactivo).
+  if (isWhatsAppConfigured()) await stopBusinessWhatsAppSession(business.id, userId).catch(() => undefined);
   const activeId = activeBefore && activeBefore !== business.id ? activeBefore : await activateLatestBusiness(userId);
   return { ok: true, value: { deletedId: business.id, activeId } };
 }
@@ -120,10 +127,23 @@ export async function editProposal(userId: string, id: string, rawBody: unknown)
   return { ok: true, value: await patchProposal(proposal.id, patch) };
 }
 
-// Un envío por propuesta a la vez en esta instancia (ponytail: lock en memoria como rate-limit; WhatsApp además deduplica por ref).
+// Un envío por propuesta a la vez: atajo en memoria por instancia + claim en la base (claimProposalSend) entre instancias.
 const sending = new Set<string>();
 const emailLog = (subject: string, body: string) => `${subject}\n\n${body}`.slice(0, 4000); // mismo formato que leadtita-tools
 const SEND_STATUS: Record<string, number> = { needs_whatsapp: 409, needs_gmail: 409, recipient_missing: 409, limit_reached: 429, send_failed: 502 };
+const SENT_PERSIST_RETRY_MS = [150, 400];
+
+/** Marca "sent" con reintentos: el mensaje ya salió, perder este PATCH es lo que reabriría el reenvío. */
+async function persistSent(id: string): Promise<Proposal> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await patchProposal(id, { status: "sent", error: "", sent_at: isoToPb(new Date().toISOString()) });
+    } catch (error) {
+      if (attempt >= SENT_PERSIST_RETRY_MS.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, SENT_PERSIST_RETRY_MS[attempt]));
+    }
+  }
+}
 
 /** Envía la propuesta por la integración real. Éxito → sent + sent_at; fallo → failed + código (la propuesta sigue editable). */
 export async function sendProposal(userId: string, id: string): Promise<Outcome<Proposal>> {
@@ -131,20 +151,37 @@ export async function sendProposal(userId: string, id: string): Promise<Outcome<
   if (!proposal) return fail(404, "not_found");
   if (proposal.status === "sent" || sending.has(proposal.id)) return fail(409, "already_sent");
   sending.add(proposal.id);
+  let marker = ""; // claim propio en la base; "" = sin claim o ya resuelto (sent/failed lo pisan)
   try {
+    const claim = await claimProposalSend(proposal.id);
+    if (!claim.ok) return claim.reason === "not_found" ? fail(404, "not_found") : fail(409, "already_sent");
+    marker = claim.marker;
     // El lead tiene que ser de este negocio: se envía con el Gmail/WhatsApp de la propuesta y el contacto se registra en su Lead Suite.
     if (isRecordId(proposal.leadId) && !(await leadInBusiness(userId, proposal.leadId, proposal.businessId))) {
       await patchProposal(proposal.id, { status: "failed", error: "recipient_missing" });
+      marker = "";
       return fail(SEND_STATUS.recipient_missing, "recipient_missing");
     }
     const code = proposal.channel === "gmail" ? await deliverGmail(userId, proposal) : await deliverWhatsApp(userId, proposal);
     if (code) {
       await patchProposal(proposal.id, { status: "failed", error: code });
+      marker = "";
       return fail(SEND_STATUS[code] ?? 502, code);
     }
-    return { ok: true, value: await patchProposal(proposal.id, { status: "sent", error: "", sent_at: isoToPb(new Date().toISOString()) }) };
+    try {
+      const saved = await persistSent(proposal.id);
+      marker = "";
+      return { ok: true, value: saved };
+    } catch (error) {
+      // El mensaje salió y la base no lo registró: el claim queda en la fila (bloquea el reenvío mientras viva) y se responde enviado.
+      console.error("Proposal sent but not persisted", error instanceof Error ? error.name : "unknown");
+      marker = "";
+      return { ok: true, value: { ...proposal, status: "sent", error: "", sentAt: new Date().toISOString() } };
+    }
   } finally {
     sending.delete(proposal.id);
+    // Falló algo antes de enviar (excepción): se libera el claim para que se pueda reintentar.
+    if (marker) await releaseProposalClaim(proposal.id, marker, proposal.error).catch(() => undefined);
   }
 }
 
