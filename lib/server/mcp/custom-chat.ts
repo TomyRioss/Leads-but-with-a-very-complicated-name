@@ -5,7 +5,7 @@ import type { McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
 import type { BusinessScope } from "@/lib/business-scope";
 import { getCustomMcpCredentials, loadCustomMcpDiscovery, RECORD_ID, type CustomMcpConnection, type CustomMcpCredentials } from "@/lib/server/mcp/custom-connections";
 import { openCustomMcp, type CustomMcpTool } from "@/lib/server/mcp/custom-transport";
-import { customMcpToolCacheKey, getCachedCustomMcpTools, setCachedCustomMcpTools } from "@/lib/server/mcp/custom-tool-cache";
+import { customMcpToolCacheKey, getCachedCustomMcpTools, invalidateCustomMcpToolCache, setCachedCustomMcpTools } from "@/lib/server/mcp/custom-tool-cache";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 
 const PROPOSALS = "/api/collections/custom_mcp_tool_proposals/records";
@@ -144,6 +144,25 @@ async function discoverServer(candidate: Candidate, parent: AbortSignal): Promis
     clearTimeout(timer);
     parent.removeEventListener("abort", relay);
   }
+}
+
+export type CustomMcpListedTool = { operation: string; description?: string; readOnly: boolean };
+
+/**
+ * Read-only listing of one connection's remote tools for display (marketplace detail). Same cache and per-server deadline as the chat discovery;
+ * nothing is executed. `restricted` = tools hidden because a business member may only use read-only ones. null = the server is unavailable.
+ * `fresh` drops the cached entry first (explicit retry); the route rate-limits that.
+ */
+export async function listCustomMcpServerTools(connection: CustomMcpConnection, credentials: CustomMcpCredentials, signal: AbortSignal, fresh = false): Promise<{ tools: CustomMcpListedTool[]; restricted: boolean } | null> {
+  if (!RECORD_ID.test(connection.id)) return null;
+  if (fresh) invalidateCustomMcpToolCache(connection.id);
+  const found = await discoverServer({ connection, credentials }, signal);
+  if (!found) return null;
+  const visible = found.filter((tool) => !credentials.readOnlyOnly || tool.readOnly);
+  return {
+    tools: visible.map((tool) => ({ operation: cleanLabel(tool.operation, 128), ...(tool.description ? { description: tool.description } : {}), readOnly: tool.readOnly })),
+    restricted: visible.length < found.length,
+  };
 }
 
 export type CustomMcpDiscoveredOperation = {

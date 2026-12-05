@@ -179,7 +179,7 @@
     "toolsErrorRate": "Hiciste demasiados pedidos seguidos. Espera un minuto y prueba de nuevo.",
     "toolsEmpty": "{name} no publicó herramientas para esta conexión.",
     "toolsRetry": "Reintentar",
-    "toolsRestricted": "Como integrante del equipo, solo ves y usás las herramientas de solo lectura.",
+    "toolsRestricted": "Como integrante del equipo, solo ves y usas las herramientas de solo lectura.",
     "toolsTruncated": "Mostramos las primeras {count} herramientas.",
     "toolsCount": "{count, plural, one {# herramienta} other {# herramientas}}",
     "toolsReadTitle": "Solo consultan",

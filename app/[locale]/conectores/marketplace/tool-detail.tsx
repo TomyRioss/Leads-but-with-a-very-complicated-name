@@ -8,6 +8,7 @@ import { FOCUS, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/workspace/
 import { MCP_CONNECTION_LIMIT, type McpMarketplaceItem } from "@/lib/mcp-marketplace";
 import { notifyMcpConnectionsChanged } from "@/lib/client/mcp-events";
 import { McpLogo } from "./mcp-logo";
+import { ToolsSection } from "./tools-section";
 import { MCP_LIST_URL, mcpSignal, toolConnection, toolState, useMcpConnections, type McpConnection, type McpScope } from "./use-mcp-connections";
 
 const CONNECT_URL = "/api/integrations/mcp-marketplace";
@@ -98,6 +99,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
       </p>}
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className="grid gap-8">
         <section aria-labelledby="tool-about" className="grid gap-4">
           <h2 id="tool-about" className="m-0 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailCapabilities")}</h2>
           <ul className="m-0 grid list-none divide-y divide-(color:--line) rounded-xl border border-(color:--line) bg-(--paper) p-0" data-testid="mcp-capabilities">
@@ -109,6 +111,8 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
           </ul>
           <p className="m-0 flex items-start gap-2 text-xs text-(color:--muted)"><ShieldCheck size={15} aria-hidden="true" className="mt-px shrink-0" />{t("detailConfirm")}</p>
         </section>
+        <ToolsSection item={item} load={load} business={business} connections={connections} />
+        </div>
 
         <section aria-labelledby="tool-connect" className="grid gap-4 rounded-xl border border-(color:--line) bg-(--paper) p-5">
           <div><h2 id="tool-connect" className="m-0 mb-1 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailAvailable")}</h2>
