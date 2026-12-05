@@ -100,7 +100,7 @@ export async function connectCustomMcp({ user, locale, body, marketplaceId, retu
         return { status: 502, body: { error: rejection ? "registration_rejected" : "oauth_unavailable" } };
       }
     }
-    const credentials = await getCustomMcpCredentials(user.id, created.row.id, active.businessId);
+    const credentials = await getCustomMcpCredentials(user.id, created.row.id, active.businessId, active);
     if (!credentials) throw new Error("MCP connection credentials could not be loaded.");
     const mcp = await openCustomMcp(credentials);
     await mcp.close();

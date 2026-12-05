@@ -4,10 +4,15 @@ import { hasActivePlan } from "@/lib/server/usage-limits";
 import { CustomMcpUrlError, normalizeCustomMcpUrl } from "@/lib/server/mcp/custom-transport";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { MCP_CONNECTION_LIMIT } from "@/lib/mcp-marketplace";
+import { invalidateCustomMcpToolCache } from "@/lib/server/mcp/custom-tool-cache";
+import type { BusinessScope } from "@/lib/business-scope";
 
+/** Consecutive refresh failures after which the connection is reported as expired (the user has to reconnect). */
+const REFRESH_FAILURES_EXPIRED = 3;
 const COLLECTION = "/api/collections/custom_mcp_connections/records";
 const OAUTH_STATES = "/api/collections/custom_mcp_oauth_states/records";
-const RECORD_ID = /^[a-z0-9]{15}$/;
+/** Single id check for every custom MCP module (PocketBase ids are 15 alphanumeric characters). */
+export const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
 const ID_FIELDS = "id,user,business,scope,name,url,auth_mode,auth_data_enc,enabled,created";
 export const MAX_CUSTOM_MCP_CONNECTIONS = MCP_CONNECTION_LIMIT;
 
@@ -20,13 +25,19 @@ export type CustomMcpScope = "account" | "business";
 /** active: lista para usar. pending: OAuth sin completar. expired: token vencido sin refresh (hay que reconectar). */
 export type CustomMcpHealth = "active" | "pending" | "expired";
 export type CustomMcpConnection = { id: string; name: string; url: string; authMode: CustomMcpAuthMode; scope: CustomMcpScope; canManage: boolean; enabled: boolean; status?: CustomMcpHealth };
-export type CustomMcpCredentials = { id: string; name: string; url: string; token?: string };
+export type CustomMcpCredentials = {
+  id: string; name: string; url: string; token?: string;
+  /** Business connection used by a non-owner member: only tools annotated readOnlyHint may be offered or run. */
+  readOnlyOnly?: boolean;
+};
 export type CustomMcpAuthData = {
   token?: string; clientId?: string; clientSecret?: string; oauthState?: string; oauthStateExpiresAt?: number;
   verifier?: string; discoveryState?: unknown; clientInformation?: Record<string, unknown>; tokens?: Record<string, unknown>;
   oauthActor?: string; oauthScope?: CustomMcpScope; oauthBusinessId?: string; oauthActiveBusinessId?: string;
   oauthLocale?: "es" | "en";
   oauthReturn?: string;
+  /** Failed refreshes: no network attempt until retryAtMs (exponential backoff). Cleared by a successful refresh or a new authorization. */
+  refreshFailure?: { count: number; retryAtMs: number };
 };
 export type CustomMcpRow = {
   id: string; user: string; business?: string; scope: CustomMcpScope; name: string; url: string; auth_mode: CustomMcpAuthMode;
@@ -70,7 +81,7 @@ function connectionHealth(row: CustomMcpRow): CustomMcpHealth {
     const data = decryptCustomMcpData(row.auth_data_enc);
     if (data.oauthState || typeof data.tokens?.access_token !== "string") return "pending";
     const expires = data.tokens.expires_at_ms;
-    if (typeof expires === "number" && expires <= Date.now() && !data.tokens.refresh_token) return "expired";
+    if (typeof expires === "number" && expires <= Date.now() && (!data.tokens.refresh_token || (data.refreshFailure?.count ?? 0) >= REFRESH_FAILURES_EXPIRED)) return "expired";
     return "active";
   } catch { return "expired"; }
 }
@@ -90,6 +101,7 @@ export async function findCustomMcpConnection(ownerId: string, id: string, scope
 
 export async function updateCustomMcpAuthData(row: CustomMcpRow, value: CustomMcpAuthData) {
   await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify({ auth_data_enc: encryptCustomMcpData(value) }) });
+  invalidateCustomMcpToolCache(row.id);
 }
 
 export async function saveCustomMcpOAuthState(userId: string, connectionId: string, stateHash: string, expiresAt: number) {
@@ -143,11 +155,15 @@ export async function getOwnedCustomMcpRows(ownerId: string, scope: CustomMcpSco
     : queryRows(`user = ${JSON.stringify(ownerId)} && scope = "account"`);
 }
 
+/** Sellers use what the business owner connected, but only read-only tools (MCP annotations.readOnlyHint). */
+const isReadOnlyOnlyRole = (role: string | undefined, scope: CustomMcpScope) => scope === "business" && role === "seller";
+
 /** One batch discovery for Leadtita. Plan checks and row queries are per scope, never per connection. */
 export async function loadCustomMcpDiscovery(userId: string, businessId: string): Promise<Array<{ connection: CustomMcpConnection; credentials: CustomMcpCredentials }>> {
   const active = await resolveBusinessScope(userId);
   if (active.businessId !== businessId) return [];
   const ownerId = active.ownerUserId ?? userId;
+  // One plan lookup per payer: the business owner is the account user in the common case.
   const accountPlanPromise = hasActivePlan(userId);
   const businessPlanPromise = businessId ? (ownerId === userId ? accountPlanPromise : hasActivePlan(ownerId)) : Promise.resolve(false);
   const [accountPlan, businessPlan] = await Promise.all([accountPlanPromise, businessPlanPromise]);
@@ -163,13 +179,14 @@ export async function loadCustomMcpDiscovery(userId: string, businessId: string)
   const entries = rows.flatMap((row): Entry[] => {
     const data = decryptCustomMcpData(row.auth_data_enc);
     const connection = publicConnection(row, row.scope === "account" ? accountPlan : active.role === "owner" && businessPlan);
+    const base = { id: row.id, name: row.name, url: row.url, ...(isReadOnlyOnlyRole(active.role, row.scope) ? { readOnlyOnly: true } : {}) };
     if (row.auth_mode === "oauth") {
       if (data.oauthState || !data.tokens?.access_token) return [];
       const expires = data.tokens.expires_at_ms;
-      if (typeof expires === "number" && expires <= Date.now() + 60_000) return [{ row, data, connection, credentials: { id: row.id, name: row.name, url: row.url }, changed: true }];
-      return [{ row, data, connection, credentials: { id: row.id, name: row.name, url: row.url, token: String(data.tokens.access_token) }, changed: false }];
+      if (typeof expires === "number" && expires <= Date.now() + 60_000) return [{ row, data, connection, credentials: base, changed: true }];
+      return [{ row, data, connection, credentials: { ...base, token: String(data.tokens.access_token) }, changed: false }];
     }
-    return [{ row, data, connection, credentials: { id: row.id, name: row.name, url: row.url, ...(row.auth_mode === "token" && data.token ? { token: data.token } : {}) }, changed: false }];
+    return [{ row, data, connection, credentials: { ...base, ...(row.auth_mode === "token" && data.token ? { token: data.token } : {}) }, changed: false }];
   });
   const oauthEntries = entries.filter((entry) => entry.row.auth_mode === "oauth" && entry.changed);
   if (oauthEntries.length) {
@@ -181,32 +198,33 @@ export async function loadCustomMcpDiscovery(userId: string, businessId: string)
       entry.credentials.token = result.token;
       entry.changed = result.changed;
     }
-    // Revalidate active membership, payer plans, and connection ownership once after remote refreshes.
+    // Remote refreshes take time: revalidate membership, payer plans and connection ownership once before persisting tokens.
     const latest = await resolveBusinessScope(userId);
+    const latestOwnerId = latest.ownerUserId ?? userId;
+    const latestAccountPlanPromise = hasActivePlan(userId);
     const [latestAccountPlan, latestBusinessPlan, latestAccountRows, latestBusinessRows] = await Promise.all([
-      hasActivePlan(userId),
-      businessId ? (ownerId === userId ? hasActivePlan(userId) : hasActivePlan(ownerId)) : Promise.resolve(false),
+      latestAccountPlanPromise,
+      businessId ? (ownerId === userId ? latestAccountPlanPromise : hasActivePlan(ownerId)) : Promise.resolve(false),
       getOwnedCustomMcpRows(userId, "account"),
       businessId ? getOwnedCustomMcpRows(ownerId, "business", businessId) : Promise.resolve([]),
     ]);
+    const businessStillValid = latest.businessId === businessId && latestOwnerId === ownerId && latestBusinessPlan;
     const latestIds = new Set([
       ...(latestAccountRows.filter((row) => row.scope === "account" && row.user === userId).map((row) => row.id)),
-      ...(latest.businessId === businessId && latestBusinessPlan ? latestBusinessRows.filter((row) => row.scope === "business" && row.user === ownerId && row.business === businessId).map((row) => row.id) : []),
+      ...(businessStillValid ? latestBusinessRows.filter((row) => row.scope === "business" && row.user === ownerId && row.business === businessId).map((row) => row.id) : []),
     ]);
     for (const entry of oauthEntries) {
-      const allowed = entry.row.scope === "account"
-        ? latestAccountPlan
-        : latest.businessId === businessId && (latest.ownerUserId ?? userId) === ownerId && latestBusinessPlan;
+      const allowed = entry.row.scope === "account" ? latestAccountPlan : businessStillValid;
       if (!entry.changed || !allowed || !latestIds.has(entry.row.id) || !entry.credentials.token) continue;
       await updateCustomMcpAuthData(entry.row, entry.data);
     }
     for (const entry of entries) {
       if (entry.row.scope === "account" && !latestAccountPlan) entry.credentials.token = undefined;
-      if (entry.row.scope === "business" && (latest.businessId !== businessId || (latest.ownerUserId ?? userId) !== ownerId || !latestBusinessPlan || !latestIds.has(entry.row.id))) entry.credentials.token = undefined;
+      if (entry.row.scope === "business" && (!businessStillValid || !latestIds.has(entry.row.id))) entry.credentials.token = undefined;
     }
   }
   return entries.flatMap((entry) => {
-    const allowed = entry.row.scope === "account" ? accountPlan : businessId === active.businessId && businessPlan;
+    const allowed = entry.row.scope === "account" ? accountPlan : businessPlan;
     return allowed && (entry.row.auth_mode !== "oauth" || entry.credentials.token) ? [{ connection: entry.connection, credentials: entry.credentials }] : [];
   });
 }
@@ -237,8 +255,12 @@ export async function listCustomMcpConnectionsForManagement(actorId: string, bus
   };
 }
 
-export async function getCustomMcpCredentials(userId: string, id: string, businessId?: string): Promise<CustomMcpCredentials | null> {
-  const active = await resolveBusinessScope(userId);
+/**
+ * Current credentials of one connection, or null when plan, scope, membership or the enabled flag no longer allow using it.
+ * `resolved` reuses a scope the caller already resolved for this request (one less PocketBase read).
+ */
+export async function getCustomMcpCredentials(userId: string, id: string, businessId?: string, resolved?: BusinessScope): Promise<CustomMcpCredentials | null> {
+  const active = resolved ?? await resolveBusinessScope(userId);
   const currentBusinessId = businessId ?? active.businessId;
   const businessScope = currentBusinessId && active.businessId === currentBusinessId ? active : null;
   const businessOwnerId = businessScope?.ownerUserId ?? userId;
@@ -255,28 +277,26 @@ export async function getCustomMcpCredentials(userId: string, id: string, busine
   if (row.enabled === false) return null;
   if (row.scope === "account" && !accountPlan) return null;
   if (row.scope === "business" && (!businessScope || !businessPlan || businessScope.businessId !== currentBusinessId || businessOwnerId !== row.user)) return null;
+  const base = { id: row.id, name: row.name, url: row.url, ...(isReadOnlyOnlyRole(businessScope?.role, row.scope) ? { readOnlyOnly: true } : {}) };
   const auth = decryptCustomMcpData(row.auth_data_enc);
-  if (row.auth_mode === "token") return auth.token ? { id: row.id, name: row.name, url: row.url, token: auth.token } : null;
+  if (row.auth_mode === "token") return auth.token ? { ...base, token: auth.token } : null;
   if (row.auth_mode === "oauth") {
     const { refreshCustomMcpCredentials } = await import("@/lib/server/mcp/custom-oauth");
     const refreshed = await refreshCustomMcpCredentials(row, auth);
     if (!refreshed?.token) return null;
     if (refreshed.changed) {
-      const latestActive = await resolveBusinessScope(userId);
+      // The refresh took time: one revalidation of scope, payer plan and ownership before persisting the new tokens.
       if (row.scope === "account") {
         if (!(await hasActivePlan(userId)) || !(await findCustomMcpConnection(userId, row.id, "account"))) return null;
-      } else if (latestActive.businessId !== currentBusinessId || (latestActive.ownerUserId ?? userId) !== row.user || !(await hasActivePlan(row.user)) || !(await findCustomMcpConnection(row.user, row.id, "business", currentBusinessId))) return null;
+      } else {
+        const latestActive = await resolveBusinessScope(userId);
+        if (latestActive.businessId !== currentBusinessId || (latestActive.ownerUserId ?? userId) !== row.user || !(await hasActivePlan(row.user)) || !(await findCustomMcpConnection(row.user, row.id, "business", currentBusinessId))) return null;
+      }
       await updateCustomMcpAuthData(row, refreshed.data);
     }
-    if (row.scope === "account") {
-      if (!(await hasActivePlan(userId))) return null;
-    } else {
-      const latestActive = await resolveBusinessScope(userId);
-      if (latestActive.businessId !== currentBusinessId || (latestActive.ownerUserId ?? userId) !== row.user || !(await hasActivePlan(row.user))) return null;
-    }
-    return { id: row.id, name: row.name, url: row.url, token: refreshed.token };
+    return { ...base, token: refreshed.token };
   }
-  return { id: row.id, name: row.name, url: row.url };
+  return base;
 }
 
 export async function setCustomMcpConnectionEnabled(actorId: string, id: string, scope: CustomMcpScope, businessId: string | undefined, enabled: boolean) {
@@ -290,42 +310,8 @@ export async function setCustomMcpConnectionEnabled(actorId: string, id: string,
   // PocketBase silently drops unknown fields: only report success when the stored value is the requested one.
   const saved = await pocketBaseFetch<{ enabled?: unknown }>(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
   if (saved?.enabled !== enabled) throw new Error("Custom MCP enabled flag was not persisted.");
+  invalidateCustomMcpToolCache(row.id);
   return true;
-}
-
-export async function getCustomMcpOAuthRow(actorId: string, id: string, businessId?: string) {
-  const active = await resolveBusinessScope(actorId);
-  const currentBusinessId = businessId ?? active.businessId;
-  const ownerId = active.ownerUserId ?? actorId;
-  const accountRow = await findCustomMcpConnection(actorId, id, "account");
-  if (accountRow) return accountRow;
-  if (!currentBusinessId || active.businessId !== currentBusinessId) return null;
-  const row = await findCustomMcpConnection(ownerId, id, "business", currentBusinessId);
-  return row && active.role === "owner" ? row : null;
-}
-
-export async function getCustomMcpHealthCredentials(actorId: string, id: string, businessId?: string): Promise<{ status: "ready"; credentials: CustomMcpCredentials } | { status: "pending" | "disabled" | "invalid" }> {
-  const active = await resolveBusinessScope(actorId);
-  const accountPlan = hasActivePlan(actorId);
-  const ownerId = active.ownerUserId ?? actorId;
-  const businessPlan = active.businessId && ownerId !== actorId ? hasActivePlan(ownerId) : accountPlan;
-  const [accountActive, businessActive] = await Promise.all([accountPlan, businessPlan]);
-  const account = await findCustomMcpConnection(actorId, id, "account");
-  const business = active.businessId && active.businessId === businessId
-    ? await findCustomMcpConnection(ownerId, id, "business", active.businessId)
-    : null;
-  const row = account ?? (business && businessActive ? business : null);
-  if (!row || (row.scope === "account" && !accountActive)) return { status: "invalid" };
-  if (row.enabled === false) return { status: "disabled" };
-  const data = decryptCustomMcpData(row.auth_data_enc);
-  if (row.auth_mode === "oauth") {
-    const token = data.tokens?.access_token;
-    const expiresAt = data.tokens?.expires_at_ms;
-    if (data.oauthState || typeof token !== "string" || !token || (typeof expiresAt === "number" && expiresAt <= Date.now() + 30_000)) return { status: "pending" };
-    return { status: "ready", credentials: { id: row.id, name: row.name, url: row.url, token } };
-  }
-  if (row.auth_mode === "token" && !data.token) return { status: "invalid" };
-  return { status: "ready", credentials: { id: row.id, name: row.name, url: row.url, ...(row.auth_mode === "token" ? { token: data.token } : {}) } };
 }
 
 export async function deleteCustomMcpConnection(ownerId: string, id: string, scope: CustomMcpScope, businessId?: string) {
@@ -340,5 +326,6 @@ export async function deleteCustomMcpConnection(ownerId: string, id: string, sco
     if (access.businessId !== businessId || (access.ownerUserId ?? ownerId) !== row.user || access.role !== "owner") return false;
   }
   await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "DELETE" });
+  invalidateCustomMcpToolCache(row.id);
   return true;
 }

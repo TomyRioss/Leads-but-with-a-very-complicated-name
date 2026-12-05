@@ -1,20 +1,30 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import type { McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
-import { getCustomMcpCredentials, loadCustomMcpDiscovery, type CustomMcpConnection } from "@/lib/server/mcp/custom-connections";
-import { openCustomMcp } from "@/lib/server/mcp/custom-transport";
+import type { BusinessScope } from "@/lib/business-scope";
+import { getCustomMcpCredentials, loadCustomMcpDiscovery, RECORD_ID, type CustomMcpConnection, type CustomMcpCredentials } from "@/lib/server/mcp/custom-connections";
+import { openCustomMcp, type CustomMcpTool } from "@/lib/server/mcp/custom-transport";
+import { customMcpToolCacheKey, getCachedCustomMcpTools, setCachedCustomMcpTools } from "@/lib/server/mcp/custom-tool-cache";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 
 const PROPOSALS = "/api/collections/custom_mcp_tool_proposals/records";
 const CLAIMS = "/api/collections/custom_mcp_tool_claims/records";
-const RECORD_ID = /^[A-Za-z0-9]{15}$/;
 const CHAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_CONNECTIONS = 10;
 const MAX_TOOLS = 20;
-const MAX_DISCOVERY_MS = 7_000;
+/** Each server gets its own deadline: a slow one is skipped, the others still contribute. */
+const SERVER_TIMEOUT_MS = 3_000;
+/** Whole discovery (account/plan lookups included). Whatever finished by then is used. */
+const MAX_DISCOVERY_MS = 8_000;
+const MAX_TOOL_DESCRIPTION_CHARS = 500;
+/** JSON bytes of all remote tool definitions sent to the model in one turn. */
+const MAX_TOOLS_BUDGET_BYTES = 40_000;
+const MAX_SCHEMA_DEPTH = 24;
 const PROPOSAL_TTL_MS = 10 * 60_000;
 const MAX_ARGUMENT_BYTES = 10_000;
-const MAX_RESULT_CHARS = 4_000;
+/** Text returned to the chat after a confirmed call. */
+const MAX_RESULT_CHARS = 1_500;
 const quote = (value: string) => JSON.stringify(value);
 
 export type CustomMcpProposalAction = {
@@ -23,7 +33,7 @@ export type CustomMcpProposalAction = {
   serverName: string;
   operation: string;
   arguments: Record<string, unknown>;
-  /** Destructive tool or credential-like arguments: "Omitir" still asks. */
+  /** Any tool not annotated readOnlyHint, or credential-like arguments: "Omitir" still asks. */
   sensitive: boolean;
 };
 
@@ -45,75 +55,166 @@ function cleanLabel(value: string, max = 80): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) || "MCP";
 }
 
-// ponytail: remote schema passes as-is so the model knows how to call the tool; every call still needs user confirmation.
+const coded = (message: string, code: string) => Object.assign(new Error(message), { code });
+
+// ponytail: untrusted remote text is cut down before it reaches the model; every call still needs user confirmation.
+const NAME_MAP_KEYWORDS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
+const SCHEMA_KEYWORDS = new Set(["items", "additionalItems", "additionalProperties", "unevaluatedItems", "unevaluatedProperties", "contains", "propertyNames", "not", "if", "then", "else"]);
+const SCHEMA_LIST_KEYWORDS = new Set(["allOf", "anyOf", "oneOf", "prefixItems", "items"]);
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
+
+/** Removes every nested "description" (and "$id", which could alias another tool's schema) from a JSON Schema. Property NAMES stay intact. */
+function pruneSchema(node: unknown, depth = 0): unknown {
+  if (!isRecord(node)) return node;
+  if (depth >= MAX_SCHEMA_DEPTH) return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "description" || key === "$id") continue;
+    if (NAME_MAP_KEYWORDS.has(key) && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, pruneSchema(child, depth + 1)]));
+    } else if (SCHEMA_LIST_KEYWORDS.has(key) && Array.isArray(value)) {
+      out[key] = value.map((child) => pruneSchema(child, depth + 1));
+    } else if (SCHEMA_KEYWORDS.has(key)) {
+      out[key] = pruneSchema(value, depth + 1);
+    } else out[key] = value;
+  }
+  return out;
+}
+
 function toolSchema(schema: Record<string, unknown>): Record<string, unknown> {
   return schema.type === "object" ? schema : { type: "object", properties: {} };
 }
 
-async function mapBounded<T, R>(items: T[], concurrency: number, run: (item: T) => Promise<R>): Promise<(R | null)[]> {
-  const result: (R | null)[] = Array(items.length).fill(null);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      try { result[index] = await run(items[index]); } catch { result[index] = null; }
-    }
-  }));
-  return result;
+/** A remote tool ready for the model: schema pruned and proven compilable. */
+type DiscoveredTool = { operation: string; description?: string; parameters: Record<string, unknown>; destructive: boolean; readOnly: boolean };
+
+/** Prunes and compiles each schema on its own: one invalid tool is dropped, the rest of the server survives. */
+function prepareRemoteTools(tools: CustomMcpTool[]): DiscoveredTool[] {
+  const validator = new AjvJsonSchemaValidator(); // per call: no shared Ajv cache that grows with every remote schema
+  const prepared: DiscoveredTool[] = [];
+  for (const tool of tools) {
+    try {
+      const parameters = pruneSchema(toolSchema(tool.inputSchema)) as Record<string, unknown>;
+      validator.getValidator(parameters as never);
+      prepared.push({
+        operation: tool.name,
+        ...(tool.description ? { description: cleanLabel(tool.description, MAX_TOOL_DESCRIPTION_CHARS) } : {}),
+        parameters,
+        destructive: tool.destructive === true,
+        readOnly: tool.readOnly === true,
+      });
+    } catch { /* invalid schema: this tool only */ }
+  }
+  return prepared;
 }
 
-/** Lists remote tools in a short, isolated phase. A slow or broken server does not break the normal chat tools. */
+type Candidate = { connection: CustomMcpConnection; credentials: CustomMcpCredentials };
+
+/** Tools of one server: cached listing, or a fresh one under its own deadline. null = unavailable. */
+async function discoverServer(candidate: Candidate, parent: AbortSignal): Promise<DiscoveredTool[] | null> {
+  const { connection, credentials } = candidate;
+  const key = customMcpToolCacheKey(credentials.url, credentials.token);
+  const cached = getCachedCustomMcpTools<DiscoveredTool[]>(connection.id, key);
+  if (cached !== undefined) return cached;
+  const controller = new AbortController();
+  const relay = () => controller.abort(parent.reason);
+  parent.addEventListener("abort", relay, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error("Custom MCP server timed out.")), SERVER_TIMEOUT_MS);
+  try {
+    const aborted = new Promise<never>((_resolve, reject) => {
+      controller.signal.addEventListener("abort", () => reject(controller.signal.reason ?? new Error("Aborted")), { once: true });
+    });
+    aborted.catch(() => undefined);
+    const work = (async () => {
+      const opened = await openCustomMcp(credentials, { signal: controller.signal });
+      try { return prepareRemoteTools(opened.tools); }
+      finally { await opened.close().catch(() => undefined); }
+    })();
+    work.catch(() => undefined); // the race below reports the outcome
+    const tools = await Promise.race([work, aborted]);
+    setCachedCustomMcpTools(connection.id, key, tools);
+    return tools;
+  } catch {
+    // The user cancelling the turn is not the server's fault: do not remember it as a failure.
+    if (!parent.aborted) setCachedCustomMcpTools(connection.id, key, null);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    parent.removeEventListener("abort", relay);
+  }
+}
+
+export type CustomMcpDiscoveredOperation = {
+  connection: CustomMcpConnection;
+  operation: string;
+  /** annotations.readOnlyHint === true. The only kind a seller can use on a business connection. */
+  readOnly: boolean;
+  /** !readOnly: missing annotations count as sensitive (MCP spec: assume the worst). "Omitir" still asks for these. */
+  sensitive: boolean;
+  /** Deprecated alias of sensitive, so callers that still pass it keep asking for confirmation. */
+  destructive: boolean;
+};
+
+/** Lists remote tools in a short, isolated phase. A slow or broken server does not break the normal chat tools or the other servers. */
 export async function discoverCustomMcpChatTools(actorId: string, businessId: string, signal?: AbortSignal): Promise<{
   tools: McpFunctionTool[];
-  byFunctionName: Map<string, { connection: CustomMcpConnection; operation: string; destructive: boolean }>;
+  byFunctionName: Map<string, CustomMcpDiscoveredOperation>;
 }> {
-  const byFunctionName = new Map<string, { connection: CustomMcpConnection; operation: string; destructive: boolean }>();
+  const byFunctionName = new Map<string, CustomMcpDiscoveredOperation>();
   if (!RECORD_ID.test(actorId) || signal?.aborted) return { tools: [], byFunctionName };
   const controller = new AbortController();
   const relay = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", relay, { once: true });
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    deadline = setTimeout(() => { controller.abort(new Error("Custom MCP discovery timed out.")); resolve(null); }, MAX_DISCOVERY_MS);
+  const timeout = new Promise<void>((resolve) => {
+    deadline = setTimeout(() => { controller.abort(new Error("Custom MCP discovery timed out.")); resolve(); }, MAX_DISCOVERY_MS);
   });
+  let candidates: Candidate[] = [];
+  const results: Array<DiscoveredTool[] | null> = [];
   try {
     const work = (async () => {
-      const candidates = (await loadCustomMcpDiscovery(actorId, businessId)).filter((item) => RECORD_ID.test(item.connection.id)).slice(0, MAX_CONNECTIONS);
-      const discovered = await mapBounded(candidates, 2, async (connection) => {
-        controller.signal.throwIfAborted();
-        const opened = await openCustomMcp(connection.credentials, { signal: controller.signal });
-        try {
-          return opened.tools.slice(0, MAX_TOOLS).map((tool) => ({ connection: connection.connection, tool }));
-        } finally { await opened.close().catch(() => undefined); }
-      });
-      return discovered;
+      const loaded = (await loadCustomMcpDiscovery(actorId, businessId)).filter((item) => RECORD_ID.test(item.connection.id)).slice(0, MAX_CONNECTIONS);
+      candidates = loaded;
+      // Every server in parallel with its own deadline. Results fill in as they finish, so a late server never discards the rest.
+      await Promise.allSettled(loaded.map(async (candidate, index) => { results[index] = await discoverServer(candidate, controller.signal); }));
     })();
-    const discovered = await Promise.race([work, timeout]);
-    if (!discovered) return { tools: [], byFunctionName };
+    work.catch(() => undefined);
+    await Promise.race([work, timeout]);
+    controller.abort(); // stops anything still pending after the global deadline
+
+    // Round-robin between servers so one server with many tools cannot take every slot, inside the size budget.
+    const lists = candidates.map((candidate, index) => (results[index] ?? []).filter((tool) => !candidate.credentials.readOnlyOnly || tool.readOnly));
     const tools: McpFunctionTool[] = [];
-    for (const result of discovered) {
-      if (!result) continue;
-      for (const { connection, tool } of result) {
-        if (tools.length >= MAX_TOOLS) break;
-        const operation = tool.name;
-        const displayOperation = cleanLabel(operation, 128);
+    let budget = MAX_TOOLS_BUDGET_BYTES;
+    for (let round = 0; tools.length < MAX_TOOLS; round++) {
+      let any = false;
+      for (let serverIndex = 0; serverIndex < lists.length && tools.length < MAX_TOOLS; serverIndex++) {
+        const tool = lists[serverIndex][round];
+        if (!tool) continue;
+        any = true;
+        const connection = candidates[serverIndex].connection;
+        const displayOperation = cleanLabel(tool.operation, 128);
         const safeName = displayOperation.toLowerCase().replace(/[^a-z0-9_-]+/g, "_").slice(0, 25) || "tool";
-        const suffix = createHash("sha256").update(`${connection.id}\0${tool.name}`).digest("hex").slice(0, 8);
+        const suffix = createHash("sha256").update(`${connection.id}\0${tool.operation}`).digest("hex").slice(0, 8);
         const functionName = `mcp_${connection.id}_${safeName}_${suffix}`;
-        byFunctionName.set(functionName, { connection, operation, destructive: tool.destructive === true });
-        tools.push({
-          type: "function",
-          function: {
-            name: functionName,
-            description: `Propose ${displayOperation} on connected MCP server ${cleanLabel(connection.name)}. The user must review and confirm.${tool.description ? ` Tool description: ${tool.description}` : ""}`,
-            parameters: toolSchema(tool.inputSchema),
-          },
-        });
+        const definition = {
+          name: functionName,
+          description: `Propose ${displayOperation} on connected MCP server ${cleanLabel(connection.name)}. The user must review and confirm.${tool.description ? ` Tool description: ${tool.description}` : ""}`,
+          parameters: tool.parameters,
+        };
+        const size = Buffer.byteLength(JSON.stringify(definition), "utf8");
+        if (size > budget) continue;
+        budget -= size;
+        const sensitive = !tool.readOnly;
+        byFunctionName.set(functionName, { connection, operation: tool.operation, readOnly: tool.readOnly, sensitive, destructive: sensitive });
+        // optional: if the in-process MCP cannot compile this schema, only this tool is dropped.
+        tools.push({ type: "function", function: definition, optional: true });
       }
+      if (!any) break;
     }
     return { tools, byFunctionName };
   } catch {
-    return { tools: [], byFunctionName };
+    return { tools: [], byFunctionName: new Map() };
   } finally {
     if (deadline) clearTimeout(deadline);
     signal?.removeEventListener("abort", relay);
@@ -128,6 +229,9 @@ export async function createCustomMcpProposal(input: {
   connection: CustomMcpConnection;
   operation: string;
   args: Record<string, unknown>;
+  /** From discovery: the tool is not read-only. */
+  sensitive?: boolean;
+  /** Deprecated alias of sensitive. */
   destructive?: boolean;
 }): Promise<CustomMcpProposalAction> {
   if (!RECORD_ID.test(input.actorId) || !RECORD_ID.test(input.connection.id) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId)) throw new Error("Invalid custom MCP proposal scope.");
@@ -152,49 +256,67 @@ export async function createCustomMcpProposal(input: {
     serverName: cleanLabel(input.connection.name),
     operation: cleanLabel(input.operation, 128),
     arguments: input.args,
-    sensitive: input.destructive === true || SENSITIVE_KEY.test(json),
+    sensitive: input.sensitive === true || input.destructive === true || SENSITIVE_KEY.test(json),
   };
 }
 
-/** Claims an expiring proposal through a PocketBase unique index. Duplicate POSTs cannot run a tool twice. */
-export async function confirmCustomMcpProposal(input: { actorId: string; conversationId: string; businessId: string; proposalId: string }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
-  if (!RECORD_ID.test(input.actorId) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId) || !RECORD_ID.test(input.proposalId)) throw Object.assign(new Error("Invalid MCP proposal."), { code: "invalid" });
+/**
+ * Claims an expiring proposal through a PocketBase unique index. Duplicate POSTs cannot run a tool twice.
+ * Errors carry `code`: invalid, not_found, expired, disconnected, forbidden, already_used, unknown_outcome.
+ * A failure BEFORE the remote call releases the claim (the user can confirm again). A failure after the call started
+ * keeps it and reports unknown_outcome: the remote operation may have been applied, so it is never retried automatically.
+ * `scope` reuses the scope the route already resolved.
+ */
+export async function confirmCustomMcpProposal(input: { actorId: string; conversationId: string; businessId: string; proposalId: string; scope?: BusinessScope }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
+  if (!RECORD_ID.test(input.actorId) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId) || !RECORD_ID.test(input.proposalId)) throw coded("Invalid MCP proposal.", "invalid");
   const businessFilter = input.businessId ? `business = ${quote(input.businessId)}` : 'business = ""';
   const params = new URLSearchParams({
     filter: `user = ${quote(input.actorId)} && conversation_id = ${quote(input.conversationId)} && ${businessFilter} && id = ${quote(input.proposalId)}`,
     perPage: "1", skipTotal: "1", fields: "id,user,conversation_id,business,connection,operation,arguments,expires_at",
   });
   const proposal = (await pocketBaseFetch<{ items: ProposalRow[] }>(`${PROPOSALS}?${params}`)).items[0];
-  if (!proposal || proposal.user !== input.actorId || proposal.conversation_id !== input.conversationId || (proposal.business ?? "") !== input.businessId) throw Object.assign(new Error("MCP proposal is unavailable."), { code: "not_found" });
-  if (Date.parse(proposal.expires_at.replace(" ", "T")) <= Date.now()) throw Object.assign(new Error("MCP proposal expired."), { code: "expired" });
+  if (!proposal || proposal.user !== input.actorId || proposal.conversation_id !== input.conversationId || (proposal.business ?? "") !== input.businessId) throw coded("MCP proposal is unavailable.", "not_found");
+  if (Date.parse(proposal.expires_at.replace(" ", "T")) <= Date.now()) throw coded("MCP proposal expired.", "expired");
 
-  // Re-read credentials now. The service enforces current account/business plan and active membership.
-  const credentials = await getCustomMcpCredentials(input.actorId, proposal.connection, input.businessId);
-  if (!credentials) throw Object.assign(new Error("MCP server is disconnected or no longer available."), { code: "disconnected" });
+  // Credentials are read once, right before the claim. The service enforces current account/business plan and active membership.
+  const credentials = await getCustomMcpCredentials(input.actorId, proposal.connection, input.businessId, input.scope);
+  if (!credentials) throw coded("MCP server is disconnected or no longer available.", "disconnected");
+  let claimId = "";
   try {
-    await pocketBaseFetch(CLAIMS, { method: "POST", body: JSON.stringify({ proposal: proposal.id, user: input.actorId }) });
+    const claim = await pocketBaseFetch<{ id?: string }>(CLAIMS, { method: "POST", body: JSON.stringify({ proposal: proposal.id, user: input.actorId }) });
+    claimId = typeof claim?.id === "string" ? claim.id : "";
   } catch (error) {
-    if (error instanceof PocketBaseRequestError && error.status === 400) throw Object.assign(new Error("MCP proposal was already used."), { code: "already_used" });
+    if (error instanceof PocketBaseRequestError && error.status === 400) throw coded("MCP proposal was already used.", "already_used");
     throw error;
   }
+  const releaseClaim = async () => {
+    if (claimId) await pocketBaseFetch(`${CLAIMS}/${claimId}`, { method: "DELETE" }).catch(() => undefined);
+  };
 
-  // Recheck after the durable claim. If a user disconnected while this request waited, do not execute.
-  const currentCredentials = await getCustomMcpCredentials(input.actorId, proposal.connection, input.businessId);
-  if (!currentCredentials || currentCredentials.url !== credentials.url) throw Object.assign(new Error("MCP server is disconnected or no longer available."), { code: "disconnected" });
-  const opened = await openCustomMcp(currentCredentials, { signal });
+  let opened: Awaited<ReturnType<typeof openCustomMcp>> | undefined;
+  let callStarted = false;
+  let raw: unknown;
   try {
-    if (!opened.tools.some((tool) => tool.name === proposal.operation)) throw Object.assign(new Error("The remote tool is no longer available."), { code: "disconnected" });
-    const raw = await opened.callTool(proposal.operation, proposal.arguments);
-    const record = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
-    const content = Array.isArray(record.content) ? record.content : [];
-    const secret = currentCredentials.token;
-    const result = content.filter((item): item is { type: "text"; text: string } => Boolean(item && typeof item === "object" && (item as Record<string, unknown>).type === "text" && typeof (item as Record<string, unknown>).text === "string"))
-      .map((item) => item.text
-        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
-        .replace(/\b(authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret)\s*([:=])\s*[^\s,;]+/gi, "$1$2 [redacted]")
-        .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]")
-        .replace(secret ? new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g") : /(?!) /g, "[redacted]"))
-      .join("\n").trim().slice(0, MAX_RESULT_CHARS);
-    return { text: result || (record.isError === true ? "The MCP server reported an error." : "The MCP tool completed without a text result."), isError: record.isError === true };
-  } finally { await opened.close().catch(() => undefined); }
+    opened = await openCustomMcp(credentials, { signal });
+    const tool = opened.tools.find((item) => item.name === proposal.operation);
+    if (!tool) throw coded("The remote tool is no longer available.", "disconnected");
+    if (credentials.readOnlyOnly && !tool.readOnly) throw coded("Only read-only tools are available for this member.", "forbidden");
+    callStarted = true;
+    raw = await opened.callTool(proposal.operation, proposal.arguments);
+  } catch (error) {
+    if (!callStarted) { await releaseClaim(); throw error; }
+    throw coded("The MCP call did not finish and may have been applied.", "unknown_outcome");
+  } finally { await opened?.close().catch(() => undefined); }
+
+  const record = isRecord(raw) ? raw : {};
+  const content = Array.isArray(record.content) ? record.content : [];
+  const secret = credentials.token;
+  const result = content.filter((item): item is { type: "text"; text: string } => Boolean(item && typeof item === "object" && (item as Record<string, unknown>).type === "text" && typeof (item as Record<string, unknown>).text === "string"))
+    .map((item) => item.text
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
+      .replace(/\b(authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret)\s*([:=])\s*[^\s,;]+/gi, "$1$2 [redacted]")
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]")
+      .replace(secret ? new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g") : /(?!) /g, "[redacted]"))
+    .join("\n").trim().slice(0, MAX_RESULT_CHARS);
+  return { text: result || (record.isError === true ? "The MCP server reported an error." : "The MCP tool completed without a text result."), isError: record.isError === true };
 }

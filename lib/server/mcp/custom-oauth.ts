@@ -225,8 +225,25 @@ export async function completeCustomMcpOAuth(input: { actorId: string; state: st
   const finalScope = await resolveBusinessScope(state.actorId);
   const finalBusinessAllowed = state.scope !== "business" || finalScope.businessId === state.businessId && finalScope.role === "owner" && (finalScope.ownerUserId ?? state.actorId) === ownerId;
   if (finalScope.businessId !== state.activeBusinessId || !finalBusinessAllowed || !(await hasActivePlan(ownerId)) || !(await findCustomMcpConnection(ownerId, row.id, state.scope, state.scope === "business" ? state.businessId : undefined))) return false;
-  await updateCustomMcpAuthData(row, next);
+  await updateCustomMcpAuthData(row, { ...next, refreshFailure: undefined });
   return true;
+}
+
+const REFRESH_BACKOFF_BASE_MS = 60_000;
+const REFRESH_BACKOFF_MAX_MS = 60 * 60_000;
+
+/**
+ * Records a failed refresh (count + next allowed attempt) inside the encrypted auth data; no schema change.
+ * Skipped if the row changed meanwhile (the user reconnected, or another instance already refreshed).
+ */
+async function markRefreshFailure(row: CustomMcpRow, data: CustomMcpAuthData) {
+  try {
+    const count = (data.refreshFailure?.count ?? 0) + 1;
+    const retryAtMs = Date.now() + Math.min(REFRESH_BACKOFF_BASE_MS * 2 ** (count - 1), REFRESH_BACKOFF_MAX_MS);
+    const latest = await findCustomMcpConnection(row.user, row.id, row.scope, row.scope === "business" ? row.business : undefined);
+    if (!latest || latest.auth_data_enc !== row.auth_data_enc) return;
+    await updateCustomMcpAuthData(latest, { ...data, refreshFailure: { count, retryAtMs } });
+  } catch { /* the mark is best effort; the next attempt retries */ }
 }
 
 export async function refreshCustomMcpCredentials(row: CustomMcpRow, data: CustomMcpAuthData): Promise<{ token: string; data: CustomMcpAuthData; changed: boolean } | null> {
@@ -234,6 +251,8 @@ export async function refreshCustomMcpCredentials(row: CustomMcpRow, data: Custo
   const expires = data.tokens?.expires_at_ms;
   if (typeof token === "string" && (typeof expires !== "number" || expires > Date.now() + REFRESH_MARGIN_MS)) return { token, data, changed: false };
   if (!data.tokens?.refresh_token) return null;
+  // Backoff after failures: no network call to the authorization server until the retry time.
+  if (data.refreshFailure && data.refreshFailure.retryAtMs > Date.now()) return null;
   const existing = refreshFlights.get(row.id);
   if (existing) return existing;
   const flight = (async () => {
@@ -241,11 +260,12 @@ export async function refreshCustomMcpCredentials(row: CustomMcpRow, data: Custo
     const provider = clientProvider({ redirectUrl: callbackUrl(), initial: data, onSave: (saved) => { next = saved; } });
     try {
       const result = await auth(provider, { serverUrl: normalizeCustomMcpUrl(row.url), fetchFn: safeMcpFetch, ...(await oauthChallenge(row.url)) });
-      if (result !== "AUTHORIZED") return null;
       const refreshed = next.tokens?.access_token;
-      return typeof refreshed === "string" ? { token: refreshed, data: next, changed: true } : null;
+      if (result !== "AUTHORIZED" || typeof refreshed !== "string") { await markRefreshFailure(row, data); return null; }
+      return { token: refreshed, data: { ...next, refreshFailure: undefined }, changed: true };
     } catch (error) {
       console.error("Custom MCP OAuth refresh failed", row.id, error instanceof Error ? error.name : "unknown");
+      await markRefreshFailure(row, data);
       return null;
     }
   })().finally(() => refreshFlights.delete(row.id));

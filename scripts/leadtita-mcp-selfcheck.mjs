@@ -82,4 +82,13 @@ try {
   }
 } finally { await actual.close(); }
 console.log(`leadtita MCP real catalog OK: ${leadSuiteTools.length} application tools discovered with original schemas`);
+// A third-party tool with a schema that cannot be compiled is skipped (optional); the rest of the session works.
+const invalidTool = { type: "function", optional: true, function: { name: "mcp_invalid_tool", description: "x", parameters: { type: "object", properties: { a: { $ref: "#/definitions/missing" } } } } };
+const mixed = await connectLeadtitaMcp([...definitions, invalidTool], async () => ({ ok: true }));
+try {
+  assert.deepEqual(mixed.tools.map((tool) => tool.function.name), ["record_contact"], "invalid optional tool dropped alone");
+  assert.deepEqual(await mixed.callTool("record_contact", '{"leadRef":"L1"}'), { ok: true });
+} finally { await mixed.close(); }
+await assert.rejects(connectLeadtitaMcp([{ ...invalidTool, optional: false }], async () => ({})), "a non-optional (application) tool with a bad schema still fails loudly");
+
 console.log("leadtita MCP selfcheck OK: discovery, calls, cards, validation, failures, closure isolation, cancellation, timeout, cleanup");

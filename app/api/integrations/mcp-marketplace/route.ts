@@ -4,6 +4,10 @@ import { connectCustomMcp } from "@/lib/server/mcp/custom-connect";
 import { resolveLocale } from "@/lib/server/locale";
 import { sameOrigin } from "@/app/api/integrations/google/_shared";
 import { findMcpMarketplaceItem } from "@/lib/mcp-marketplace";
+import { rateLimited } from "@/lib/server/rate-limit";
+
+/** Same bucket as POST /api/integrations/custom-mcp: both connect a server and do outbound network work. */
+const CONNECT_RATE = { max: 10, windowMs: 60_000 } as const;
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -17,6 +21,7 @@ export async function POST(request: Request) {
   let user;
   try { user = (await getCurrentUser(request))?.user ?? null; } catch { user = null; }
   if (!user) return json({ error: "sign_in_required" }, 401);
+  if (rateLimited(`custom-mcp-connect:${user.id}`, CONNECT_RATE.max, CONNECT_RATE.windowMs)) return json({ error: "rate_limited" }, 429);
   let body: Record<string, unknown>;
   try {
     const raw = await request.text();

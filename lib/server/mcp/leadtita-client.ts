@@ -1,9 +1,12 @@
 import { Client } from "@modelcontextprotocol/client";
 import { fromJsonSchema, InMemoryTransport, McpServer, type JsonSchemaType } from "@modelcontextprotocol/server";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 
 export type McpFunctionTool = {
   type: string;
   function: { name: string; description: string; parameters: Record<string, unknown> };
+  /** Third-party tool: if its schema cannot be compiled it is skipped instead of failing the whole connection. */
+  optional?: boolean;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -30,12 +33,14 @@ export async function connectLeadtitaMcp(
   };
   const abort = () => { void close(); };
 
+  // One validator per connection: fromJsonSchema would otherwise share a process-wide Ajv that keeps every remote schema compiled forever.
+  const validator = new AjvJsonSchemaValidator();
   try {
     for (const definition of definitions) {
       const tool = definition.function;
-      server.registerTool(tool.name, {
+      const register = () => server.registerTool(tool.name, {
         description: tool.description,
-        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.parameters as JsonSchemaType),
+        inputSchema: fromJsonSchema<Record<string, unknown>>(tool.parameters as JsonSchemaType, validator),
       }, async (args) => {
         options.signal?.throwIfAborted();
         if (closed) throw new Error("Leadtita MCP connection is closed.");
@@ -52,6 +57,9 @@ export async function connectLeadtitaMcp(
           ...(isObject(result) && typeof result.error === "string" ? { isError: true } : {}),
         };
       });
+      if (!definition.optional) { register(); continue; }
+      try { register(); }
+      catch (error) { console.warn("Leadtita MCP skipped a tool with an invalid schema", error instanceof Error ? error.name : "unknown"); }
     }
     options.signal?.addEventListener("abort", abort, { once: true });
     options.signal?.throwIfAborted();

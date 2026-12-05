@@ -13,9 +13,16 @@ const MAX_REQUEST_BYTES = 1_048_576;
 const MAX_RESPONSE_BYTES = 2_097_152;
 const MAX_TOOLS = 100;
 const MAX_TOOL_SCHEMA_BYTES = 65_536;
+const MAX_DESCRIPTION_CHARS = 500;
 const REQUEST_TIMEOUT_MS = 15_000;
+/** tools/call can run a real operation on the remote side: wait longer for its response headers. */
+const TOOL_CALL_REQUEST_TIMEOUT_MS = 45_000;
 const DNS_TIMEOUT_MS = 5_000;
 const TOTAL_TIMEOUT_MS = 45_000;
+const TOOL_CALL_TOTAL_TIMEOUT_MS = 60_000;
+const SESSION_CLOSE_TIMEOUT_MS = 2_000;
+/** Headers kept when a redirect leaves the origin: nothing session- or vendor-specific travels to a third party. */
+const CROSS_ORIGIN_HEADERS = new Set(["accept", "content-type", "content-length", "user-agent"]);
 const STREAM_IDLE_TIMEOUT_MS = 30_000;
 
 function assertGlobalIPv4(address: string): void {
@@ -140,7 +147,7 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
   request.signal.addEventListener("abort", relayAbort, { once: true });
   if (request.signal.aborted) relayAbort();
   const operationSignal = controller.signal;
-  const totalTimer = setTimeout(() => controller.abort(new Error("MCP request timed out.")), TOTAL_TIMEOUT_MS);
+  let totalTimer = setTimeout(() => controller.abort(new Error("MCP request timed out.")), TOTAL_TIMEOUT_MS);
   const cleanup = () => { clearTimeout(totalTimer); request.signal.removeEventListener("abort", relayAbort); };
   const fail = (error: unknown): never => { cleanup(); throw error; };
   // Node's https.request never follows redirects. 3xx responses are returned as-is;
@@ -178,6 +185,13 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
   try { body = await readBounded(request.body, MAX_REQUEST_BYTES, operationSignal); }
   catch (error) { return fail(error); }
   if (operationSignal.aborted) return fail(operationSignal.reason ?? new DOMException("Aborted", "AbortError"));
+  // SDK serializes compact JSON, so this is an exact match for a tools/call request.
+  const isToolCall = method === "POST" && body.includes('"method":"tools/call"');
+  if (isToolCall) {
+    clearTimeout(totalTimer);
+    totalTimer = setTimeout(() => controller.abort(new Error("MCP request timed out.")), TOOL_CALL_TOTAL_TIMEOUT_MS);
+  }
+  const headersTimeoutMs = isToolCall ? TOOL_CALL_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
 
   return await new Promise<Response>((resolve, reject) => {
     let settled = false;
@@ -246,7 +260,7 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
       settled = true;
       resolve(new Response(stream, { status, statusText: res.statusMessage, headers: responseHeaders }));
     });
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error("MCP request timed out.")));
+    req.setTimeout(headersTimeoutMs, () => req.destroy(new Error("MCP request timed out.")));
     req.on("error", finishReject);
     operationSignal.addEventListener("abort", () => req.destroy(operationSignal.reason instanceof Error ? operationSignal.reason : new DOMException("Aborted", "AbortError")), { once: true });
     if (operationSignal.aborted) { req.destroy(new DOMException("Aborted", "AbortError")); return; }
@@ -266,10 +280,12 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
     let next: URL;
     try { next = new URL(location, request.url); } catch { throw new Error("MCP server returned an invalid redirect."); }
     normalizeCustomMcpUrl(next.toString());
+    const crossOrigin = next.origin !== new URL(request.url).origin;
+    if (crossOrigin && next.port && next.port !== "443") throw new CustomMcpUrlError("MCP redirects to another origin must use the default HTTPS port.");
     const keepBody = response.status === 307 || response.status === 308;
     if (!keepBody && request.method !== "GET" && request.method !== "POST") throw new Error("MCP server redirects are disabled.");
     const headers = new Headers(request.headers);
-    if (next.origin !== new URL(request.url).origin) { headers.delete("authorization"); headers.delete("cookie"); }
+    if (crossOrigin) for (const key of [...headers.keys()]) if (!CROSS_ORIGIN_HEADERS.has(key.toLowerCase())) headers.delete(key);
     const toGet = !keepBody && request.method === "POST";
     if (toGet) { headers.delete("content-type"); headers.delete("content-length"); }
     request = new Request(next, {
@@ -281,11 +297,44 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
   }
 };
 
+export type CustomMcpTool = {
+  name: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+  /** annotations.destructiveHint === true. */
+  destructive?: boolean;
+  /** annotations.readOnlyHint === true. Missing annotations mean NOT read-only (MCP spec: assume the worst). */
+  readOnly: boolean;
+};
+
+/** One bad tool must not discard the whole server: invalid, duplicate and oversized tools are dropped and the first MAX_TOOLS are kept. */
+export function sanitizeRemoteTools(listed: ReadonlyArray<{ name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: { destructiveHint?: unknown; readOnlyHint?: unknown } }>): CustomMcpTool[] {
+  const tools: CustomMcpTool[] = [];
+  const seen = new Set<string>();
+  for (const tool of listed) {
+    if (tools.length >= MAX_TOOLS) break;
+    if (typeof tool.name !== "string" || tool.name.length < 1 || tool.name.length > 128 || seen.has(tool.name) || !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) continue;
+    const schema = tool.inputSchema as Record<string, unknown>;
+    let schemaBytes: number;
+    try { schemaBytes = Buffer.byteLength(JSON.stringify(schema), "utf8"); } catch { continue; }
+    if (schemaBytes > MAX_TOOL_SCHEMA_BYTES) continue;
+    seen.add(tool.name);
+    tools.push({
+      name: tool.name,
+      ...(typeof tool.description === "string" ? { description: tool.description.slice(0, MAX_DESCRIPTION_CHARS) } : {}),
+      inputSchema: schema,
+      ...(tool.annotations?.destructiveHint === true ? { destructive: true } : {}),
+      readOnly: tool.annotations?.readOnlyHint === true,
+    });
+  }
+  return tools;
+}
+
 export async function openCustomMcp(
   credentials: { url: string; token?: string },
   options: { signal?: AbortSignal } = {},
 ): Promise<{
-  tools: Array<{ name: string; description?: string; inputSchema: Record<string, unknown>; destructive?: boolean }>;
+  tools: CustomMcpTool[];
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;
 }> {
@@ -307,13 +356,7 @@ export async function openCustomMcp(
     await client.connect(transport, { signal: options.signal });
     if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
     const listing = await client.listTools(undefined, { signal: options.signal, cacheMode: "refresh" });
-    if (listing.tools.length > MAX_TOOLS) throw new Error("MCP server exposes too many tools.");
-    const tools = listing.tools.map((tool) => {
-      if (typeof tool.name !== "string" || tool.name.length < 1 || tool.name.length > 128 || !tool.inputSchema || typeof tool.inputSchema !== "object") throw new Error("MCP server returned an invalid tool.");
-      const schema = tool.inputSchema as Record<string, unknown>;
-      if (Buffer.byteLength(JSON.stringify(schema), "utf8") > MAX_TOOL_SCHEMA_BYTES) throw new Error("MCP tool schema is too large.");
-      return { name: tool.name, ...(typeof tool.description === "string" ? { description: tool.description.slice(0, 4_000) } : {}), inputSchema: schema, ...(tool.annotations?.destructiveHint === true ? { destructive: true } : {}) };
-    });
+    const tools = sanitizeRemoteTools(listing.tools);
     return {
       tools,
       async callTool(name, args) {
@@ -322,7 +365,19 @@ export async function openCustomMcp(
         if (!args || typeof args !== "object" || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args), "utf8") > MAX_REQUEST_BYTES) throw new Error("Invalid MCP tool arguments.");
         return client.callTool({ name, arguments: args }, { signal: options.signal });
       },
-      async close() { if (!closed) { closed = true; await client.close(); } },
+      /** Returns at once. The session DELETE (short timeout) and the transport shutdown finish in the background. */
+      async close() {
+        if (closed) return;
+        closed = true;
+        void (async () => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            await Promise.race([transport.terminateSession(), new Promise<void>((resolve) => { timer = setTimeout(resolve, SESSION_CLOSE_TIMEOUT_MS); })]);
+          } catch { /* the server may not support session termination */ }
+          finally { if (timer) clearTimeout(timer); }
+          await client.close().catch(() => undefined);
+        })();
+      },
     };
   } catch (error) {
     closed = true;
