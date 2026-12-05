@@ -800,6 +800,12 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 }
 .ls-chat__result-actions .ls-chat__result-download:hover:not(:disabled) { background: var(--ash-50); color: var(--ink); }
 .ls-chat__result-actions button:hover:not(:disabled) { border-color: var(--ash-400); background: var(--ash-50); }
+.ls-chat__result-actions .ls-chat__result-menu-trigger { max-width: 100%; }
+.ls-chat__result-actions .ls-chat__result-menu-trigger[aria-expanded="true"] { border-color: transparent; background: var(--lime); color: var(--ink); }
+.ls-chat__result-menu { display: grid; gap: 2px; width: max-content; min-width: 220px; max-width: calc(100vw - 24px); padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 32px rgb(32 35 32 / 14%); }
+.ls-chat__result-actions .ls-chat__result-menu-item { justify-content: flex-start; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-weight: 600; }
+.ls-chat__result-actions .ls-chat__result-menu-item svg { flex: none; }
+.ls-chat__result-actions .ls-chat__result-menu-item:hover:not(:disabled), .ls-chat__result-actions .ls-chat__result-menu-item:focus-visible:not(:disabled) { border: 0; background: var(--lime); color: var(--ink); outline: none; }
 .ls-chat__result-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
 .ls-chat__draft-batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ls-chat__draft-batch-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--ash-50); }

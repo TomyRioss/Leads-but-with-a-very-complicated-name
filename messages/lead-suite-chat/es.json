@@ -539,6 +539,7 @@
       "pains": "Dolores detectados",
       "noPains": "Sin dolores con evidencia.",
       "viewMore": "Ver más",
+      "actions": "Acciones",
       "openInHistory": "Ver el lote en historial",
       "filter": "Filtrar por nombre, rubro, zona o contacto",
       "noMatch": "Ningún lead coincide con el filtro.",

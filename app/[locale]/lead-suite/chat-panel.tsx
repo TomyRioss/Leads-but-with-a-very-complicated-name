@@ -22,6 +22,7 @@ import { deactivateConversations, fetchConversationList, loadConversation, loadH
 import { GoogleDriveConnect, GoogleFeatureConnectButton, type ConnectedDriveFile } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { Popover } from "@/app/ui/popover";
+import { ResultActionsMenu } from "./result-actions-menu";
 import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 import { humanizeOperation } from "@/lib/mcp-display";
@@ -2263,7 +2264,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         <div className="ls-chat__result-row-head">
           <span className="ls-chat__result-name">
             <strong>{lead.name}</strong>
-            {lead.category || lead.address ? <small>{[lead.category, lead.address].filter(Boolean).join(" · ")}</small> : null}
+            {lead.category ? <small>{lead.category}</small> : null}
           </span>
           {lead.id && !lead.enriched ? (
             <button type="button" className="ls-chat__result-analyze" onClick={() => void enrich(batchId, lead.id)} disabled={enrichState === "busy"} aria-label={t("result.enrichLead", { lead: lead.name })}>
@@ -2826,20 +2827,13 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       <div className="ls-chat__result-actions">
                         <button type="button" className="ls-chat__result-primary" onClick={() => { setModalQuery(""); setModal({ batchId: action.batchId, kind: action.kind, count: action.count }); }}>{t("result.viewMore")}<Maximize2 aria-hidden="true" size={15} /></button>
                         {action.kind !== "search_people" ? (
-                          rows.some((lead) => !lead.saved) ? <button type="button" onClick={() => void saveBatchLeads(action.batchId, undefined, rows)} disabled={state.save === "busy" || state.analyze === "busy"}>
-                            {state.save === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <Bookmark aria-hidden="true" size={15} />}{t("result.saveAll", { count: action.count })}
-                          </button> : null
-                        ) : null}
-                        {action.kind !== "search_people" && rows.some((lead) => lead.saved) ? (
-                          <button type="button" onClick={() => void unsaveBatchLeads(action.batchId, rows)} disabled={state.save === "busy" || state.analyze === "busy"}>
-                            {state.save === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <Bookmark aria-hidden="true" size={15} />}{t("result.unsaveAll")}
-                          </button>
-                        ) : null}
-                        {action.kind !== "search_people" ? (
-                          <button type="button" onClick={() => setFocusAsk({ batchId: action.batchId, value: serviceOffering })} disabled={state.analyze === "busy" || state.analyze === "done"}>
-                            {state.analyze === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <Sparkles aria-hidden="true" size={15} />}
-                            {state.analyze === "busy" ? t("result.analyzing") : t("result.analyzeBatch")}
-                          </button>
+                          <ResultActionsMenu label={t("result.actions")} items={[
+                            ...(rows.some((lead) => !lead.saved) ? [{ key: "save", label: t("result.saveAll", { count: action.count }), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void saveBatchLeads(action.batchId, undefined, rows) }] : []),
+                            ...(rows.some((lead) => lead.saved) ? [{ key: "unsave", label: t("result.unsaveAll"), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void unsaveBatchLeads(action.batchId, rows) }] : []),
+                            { key: "analyze", label: state.analyze === "busy" ? t("result.analyzing") : t("result.analyzeBatch"), icon: <Sparkles aria-hidden="true" size={15} />, busy: state.analyze === "busy", disabled: state.analyze === "busy" || state.analyze === "done", onSelect: () => setFocusAsk({ batchId: action.batchId, value: serviceOffering }) },
+                            { key: "enrich", label: state.enrich === "busy" ? t("result.enriching") : t("result.enrichBatch"), icon: <AtSign aria-hidden="true" size={15} />, busy: state.enrich === "busy", disabled: state.enrich === "busy" || state.enrich === "done", onSelect: () => void enrich(action.batchId) },
+                            { key: "wa", label: state.wa === "busy" ? t("result.waChecking") : t("result.waCheck"), icon: <FaWhatsapp aria-hidden="true" size={15} />, busy: state.wa === "busy", disabled: state.wa === "busy" || state.waReplace === "busy" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== "")), onSelect: () => void checkWhatsApp(action.batchId) },
+                          ]} />
                         ) : null}
                         {action.kind !== "search_people" && state.analyze === "done" && (state.analyzed?.findings ?? 0) > 0 ? (
                           <div className="ls-chat__draft-batch-actions">
@@ -2854,18 +2848,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                               </div>
                             ) : null}
                           </div>
-                        ) : null}
-                        {action.kind !== "search_people" ? (
-                          <button type="button" onClick={() => void enrich(action.batchId)} disabled={state.enrich === "busy" || state.enrich === "done"}>
-                            {state.enrich === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <AtSign aria-hidden="true" size={15} />}
-                            {state.enrich === "busy" ? t("result.enriching") : t("result.enrichBatch")}
-                          </button>
-                        ) : null}
-                        {action.kind !== "search_people" ? (
-                          <button type="button" onClick={() => void checkWhatsApp(action.batchId)} disabled={state.wa === "busy" || state.waReplace === "busy" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== ""))}>
-                            {state.wa === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <FaWhatsapp aria-hidden="true" size={15} />}
-                            {state.wa === "busy" ? t("result.waChecking") : t("result.waCheck")}
-                          </button>
                         ) : null}
                         {action.kind !== "search_people" && rows.some((lead) => lead.whatsappStatus === "none") ? (
                           <button type="button" onClick={() => void replaceNoWhatsApp(action.batchId)} disabled={state.wa === "busy" || state.waReplace === "busy"}>
@@ -3127,7 +3109,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       {modal ? (() => {
         const rows = batchLeads[modal.batchId] ?? [];
         const query = modalQuery.trim().toLowerCase();
-        const visible = query ? rows.filter((lead) => [lead.name, lead.category, lead.address, lead.email, lead.phone].some((value) => value.toLowerCase().includes(query))) : rows;
+        const visible = query ? rows.filter((lead) => [lead.name, lead.category, lead.email, lead.phone].some((value) => value.toLowerCase().includes(query))) : rows;
         const state = results[modal.batchId] ?? {};
         return (
           <dialog ref={modalRef} className="ls-chat__batch-dialog" aria-labelledby="ls-chat-batch-title" onClose={() => setModal(null)} onClick={(event) => { if (event.target === event.currentTarget) modalRef.current?.close(); }}>

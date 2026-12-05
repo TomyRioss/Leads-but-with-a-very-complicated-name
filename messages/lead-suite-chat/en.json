@@ -539,6 +539,7 @@
       "pains": "Pains found",
       "noPains": "No pains with evidence.",
       "viewMore": "See more",
+      "actions": "Actions",
       "openInHistory": "Open the batch in history",
       "filter": "Filter by name, category, area or contact",
       "noMatch": "No lead matches the filter.",

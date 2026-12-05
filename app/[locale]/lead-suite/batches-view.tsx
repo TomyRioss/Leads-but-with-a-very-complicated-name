@@ -92,7 +92,7 @@ function LeadSpreadsheet({ full, leads, onEnrich, enrichingKey }: { full: boolea
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : format.dateTime(date, { dateStyle: "medium" });
   };
-  const allColumns = getLeadColumns(leads, [], true, columnLabel);
+  const allColumns = getLeadColumns(leads, [], true, columnLabel).filter((column) => column.key !== "address");
   // Vista simple: mismas columnas esenciales que /buscar (+ WhatsApp junto al teléfono). Completa: todas.
   const columns: { key: LeadColumnKey | "whatsapp"; label: string }[] = full ? allColumns : (["name", "phone", "whatsapp", "email", "average_rating", "pain_points"] as const).map((key) =>
     key === "whatsapp"

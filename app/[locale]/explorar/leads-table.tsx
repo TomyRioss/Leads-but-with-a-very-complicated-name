@@ -42,7 +42,7 @@ export function compactCount(value: number) {
   return `${(Math.round(value / 100) / 10).toString()}K`;
 }
 
-/** Bandera + "País, Ciudad, Distrito"; corridas viejas sin esos campos muestran la dirección. */
+/** Bandera + "País, Ciudad, Distrito"; corridas viejas sin esos campos muestran el fallback. */
 function LeadLocation({ lead, locale, fallback }: { lead: ExploreLead; locale: string; fallback: ReactNode }) {
   const code = /^[A-Z]{2}$/.test(lead.country_code ?? "") ? lead.country_code! : "";
   let country = "";
@@ -52,7 +52,7 @@ function LeadLocation({ lead, locale, fallback }: { lead: ExploreLead; locale: s
     country = "";
   }
   const parts = [...new Set([country, lead.city ?? "", lead.district ?? ""].flatMap((part) => part.split(",")).map((part) => part.trim()).filter(Boolean))];
-  if (!parts.length) return lead.address ? <span className="line-clamp-2" title={lead.address}>{lead.address}</span> : <>{fallback}</>;
+  if (!parts.length) return <>{fallback}</>;
   return (
     <span className="flex min-w-0 items-center gap-2">
       {code ? (

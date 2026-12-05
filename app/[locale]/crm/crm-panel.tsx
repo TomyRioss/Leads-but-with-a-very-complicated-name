@@ -180,7 +180,6 @@ function InfoTab({ detail, lists, showSeller, locale, patch }: { detail: CrmDeta
         <Row label={t("email")} value={contact.email || dash} />
         <Row label={t("website")} value={contact.website || dash} />
         <Row label={t("category")} value={contact.category || dash} />
-        <Row label={t("address")} value={contact.address || dash} />
         {showSeller ? <Row label={t("seller")} value={contact.sellerName || dash} /> : null}
         <div className="flex items-center justify-between gap-4 py-2">
           <dt className="shrink-0 text-xs font-semibold text-(color:--muted)"><label htmlFor="crm-panel-list">{t("list")}</label></dt>
