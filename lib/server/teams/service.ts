@@ -119,13 +119,16 @@ export async function updateMember(scope: BusinessScope, id: string, patch: Memb
   if (id.startsWith("owner:")) return fail(403, "forbidden"); // fila sintética del dueño
   const row = await readMember(scope, id);
   if (!row || !isTeamRole(row.role)) return fail(404, "not_found");
+  if (row.role === "owner") return fail(403, "forbidden"); // el dueño no se edita ni se desactiva (ni a sí mismo)
   if (row.user !== undefined && row.user === scope.actorId) {
     // Un admin solo puede darse de baja a sí mismo: ni cambia su rol ni su tope (eso es del dueño).
     if (!(patch.active === false && patch.role === undefined && patch.monthlyCap === undefined)) return fail(403, "forbidden");
   } else if (!canManageTarget(scope.role, row.role)) return fail(403, "forbidden");
   // El rol admin solo lo da el dueño.
   if (patch.role !== undefined && !canGrantRole(scope.role, patch.role)) return fail(403, "forbidden");
-  if (patch.active === true && row.active !== true && (await countActiveMembers(scope.businessId)) >= Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(scope.userId))) return fail(409, "team_full");
+  const reactivating = patch.active === true && row.active !== true;
+  const memberLimit = reactivating ? Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(scope.userId)) : 0;
+  if (reactivating && (await countActiveMembers(scope.businessId)) >= memberLimit) return fail(409, "team_full");
   // Quitar o degradar a quien creó links: sus invitaciones vigentes dejan de servir (antes de tocar al miembro: si falla, no se quita).
   if (row.user && (patch.active === false || (patch.role === "seller" && row.role === "admin"))) await revokeInvitesCreatedBy(scope.businessId, row.user);
   const data: Record<string, unknown> = {};
@@ -133,6 +136,11 @@ export async function updateMember(scope: BusinessScope, id: string, patch: Memb
   if (patch.monthlyCap !== undefined) data.monthly_cap = patch.monthlyCap;
   if (patch.active !== undefined) data.active = patch.active;
   await pocketBaseFetch(`/api/collections/business_members/records/${encodeURIComponent(row.id)}`, { method: "PATCH", body: JSON.stringify(data) });
+  // Tope atómico: tras reactivar se recuenta; si carreras paralelas lo excedieron, se deshace esta reactivación.
+  if (reactivating && (await countActiveMembers(scope.businessId)) > memberLimit) {
+    await pocketBaseFetch(`/api/collections/business_members/records/${encodeURIComponent(row.id)}`, { method: "PATCH", body: JSON.stringify({ active: false }) });
+    return fail(409, "team_full");
+  }
   logTeamActivity(scope, action, {
     targetType: "member",
     targetId: row.user ?? "",

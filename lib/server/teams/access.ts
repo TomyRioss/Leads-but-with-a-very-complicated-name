@@ -135,6 +135,13 @@ export async function addMember(businessId: string, userId: string, role: Exclud
   return true;
 }
 
+/** Deshace un alta recién hecha (carrera contra el tope del equipo): borra la fila del miembro no-owner. */
+export async function removeNewMember(businessId: string, userId: string): Promise<void> {
+  const row = await findMemberRow(userId, businessId);
+  if (!row || row.role === "owner") return;
+  await pocketBaseFetch(`/api/collections/business_members/records/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+}
+
 /** Fila owner de un negocio nuevo (best-effort: resolveAccess no depende de ella). */
 export async function ensureOwnerMembership(businessId: string, userId: string): Promise<void> {
   try {

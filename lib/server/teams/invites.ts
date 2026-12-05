@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { addMember, countActiveMembers, findMemberRow, isId } from "@/lib/server/teams/access";
+import { addMember, countActiveMembers, findMemberRow, isId, removeNewMember } from "@/lib/server/teams/access";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 import { getTeamMembersLimit } from "@/lib/server/usage-limits";
 import { INVITE_MAIL_DAILY_MAX, inviteExpiresAt, TEAM_MEMBERS_MAX, type InviteRole } from "@/lib/teams";
@@ -207,7 +207,7 @@ export type AcceptResult =
 
 /**
  * Acepta la invitación para un usuario ya autenticado. Idempotente para quien ya es miembro (no cambia su rol ni gasta el uso).
- * El uso único del mail se reclama con un incremento atómico de PocketBase ("uses+") y solo gana quien lo deja en 1.
+ * El uso (mail único o link con max_uses) se reclama con un incremento atómico de PocketBase ("uses+") antes del alta; si excede, se revierte. El tope de equipo se recuenta tras el alta.
  */
 export async function acceptInvite(token: string, user: { id: string; email: string }): Promise<AcceptResult> {
   const found = await resolveInvite(token);
@@ -224,26 +224,40 @@ export async function acceptInvite(token: string, user: { id: string; email: str
   }
   // Quien fue quitado no vuelve con un link: solo el dueño o un admin lo reactivan desde /teams.
   if (existing && existing.active === false) return { ok: false, code: "removed" };
-  if ((await countActiveMembers(business.id)) >= Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(business.user))) return { ok: false, code: "team_full" };
+  const memberLimit = Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(business.user));
+  if ((await countActiveMembers(business.id)) >= memberLimit) return { ok: false, code: "team_full" };
 
   const patch = (data: Record<string, unknown>) => pocketBaseFetch<InviteRow>(`/api/collections/team_invites/records/${encodeURIComponent(row.id)}?fields=id,uses`, { method: "PATCH", body: JSON.stringify(data) });
-  if (invite.kind === "email") {
-    // Reclamo atómico: dos aceptaciones simultáneas del mismo mail no pasan las dos.
-    const claimed = await patch({ "uses+": 1 });
-    if (claimed.uses !== 1) return { ok: false, code: "invalid_token" };
+  const releaseUse = () =>
+    patch({ "uses-": 1 }).catch((error) => {
+      console.error("Leadta team invite use release failed:", error instanceof Error ? error.message : "unknown error");
+    });
+  // Reclamo atómico del uso ("uses+" de PocketBase) ANTES de dar de alta: mail = un solo uso; link con max_uses = hasta el tope. Un fallo acá se propaga (no se traga).
+  const claimed = await patch({ "uses+": 1 });
+  const maxUses = typeof row.max_uses === "number" && row.max_uses > 0 ? row.max_uses : 0;
+  const claimOk = invite.kind === "email" ? claimed.uses === 1 : maxUses === 0 || (typeof claimed.uses === "number" && claimed.uses <= maxUses);
+  if (!claimOk) {
+    await releaseUse();
+    return { ok: false, code: "invalid_token" };
   }
   let added = false;
   try {
     added = await addMember(business.id, user.id, invite.role);
+    // Tope de equipo atómico: tras el alta se recuenta; si carreras paralelas lo excedieron, se deshace esta alta.
+    if (added && (await countActiveMembers(business.id)) > memberLimit) {
+      await removeNewMember(business.id, user.id);
+      await releaseUse();
+      return { ok: false, code: "team_full" };
+    }
   } catch (error) {
-    if (invite.kind === "email") await patch({ "uses-": 1 }).catch(() => undefined);
+    await releaseUse();
     throw error;
   }
   if (!added) {
-    if (invite.kind === "email") await patch({ "uses-": 1 }).catch(() => undefined);
+    await releaseUse();
     return { ok: false, code: "forbidden" };
   }
-  await patch(invite.kind === "email" ? { accepted_by: user.id, accepted_at: toPbDate(new Date().toISOString()) } : { "uses+": 1, accepted_by: user.id, accepted_at: toPbDate(new Date().toISOString()) }).catch((error) => {
+  await patch({ accepted_by: user.id, accepted_at: toPbDate(new Date().toISOString()) }).catch((error) => {
     console.error("Leadta team invite bookkeeping failed:", error instanceof Error ? error.message : "unknown error");
   });
   logTeamActivity(
