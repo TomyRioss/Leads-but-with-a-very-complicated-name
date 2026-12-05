@@ -111,7 +111,7 @@ function MemberRow({ member, viewerRole, actorId, onChanged, onRemoved, onError 
               <input id={`${uid}-cap`} type="number" inputMode="numeric" min={0} max={1000000} step={1} value={cap} aria-label={t("capAria", { name: member.name || member.email })}
                 aria-describedby={`${uid}-cap-hint`} aria-invalid={!capValid} disabled={busy !== ""} className={`${FIELD} min-w-0`} onChange={(event) => setCap(event.target.value)} />
               {dirty ? (
-                <button type="submit" disabled={busy !== ""} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-(--ash-950) px-3 text-sm font-semibold text-(color:--paper) hover:bg-(--ash-800) disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">
+                <button type="submit" disabled={busy !== ""} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-(--lime) px-3 text-sm font-semibold text-(color:--ink) hover:bg-(--lime-dark) disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)">
                   {busy === "cap" ? <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-label={t("saving")} /> : t("save")}
                 </button>
               ) : null}
