@@ -6,11 +6,7 @@ import { errorResponse, filterString, isValidRecordId, pocketBaseNotReady } from
 
 export const excerptLength = 160;
 
-export const asObject = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-
-/** Plain string capped at `max` characters ("" for non-strings). */
-export const clip = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
+export { asObject, clip, generatedGroups, type GeneratedGroup, type GeneratedMessage } from "@/lib/server/leadtita-transcript";
 
 /** Single-line preview of at most 160 characters. */
 export function excerpt(value: unknown, max = excerptLength) {
@@ -20,23 +16,6 @@ export function excerpt(value: unknown, max = excerptLength) {
 }
 
 export const ownedBy = (userId: string) => `user = ${filterString(userId)}`;
-
-export type GeneratedMessage = { channel: "whatsapp" | "email"; subject: string; text: string };
-export type GeneratedGroup = { leadName: string; messages: GeneratedMessage[] };
-
-/** `message_suggestions` actions of a chat turn result, normalized (the result json is model output: never trusted). */
-export function generatedGroups(result: unknown, textMax: number): GeneratedGroup[] {
-  const actions = asObject(result).actions;
-  if (!Array.isArray(actions)) return [];
-  return actions.slice(0, 20).map(asObject).filter((action) => action.type === "message_suggestions").map((action) => ({
-    leadName: clip(action.leadName, 255),
-    messages: (Array.isArray(action.messages) ? action.messages : []).slice(0, 10).map(asObject).map((message) => ({
-      channel: message.channel === "email" ? "email" as const : "whatsapp" as const,
-      subject: clip(message.subject, 300),
-      text: clip(message.text, textMax),
-    })),
-  }));
-}
 
 /**
  * Owner check + user lookup for a full-content read. Returns the owner, the target user and a translator, or the

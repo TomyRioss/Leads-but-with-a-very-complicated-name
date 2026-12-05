@@ -101,7 +101,7 @@ export function TeamsView() {
             <InvitesList invites={data.invites} onRevoked={revoked} onError={setActionError} />
           </div>
           <div role="tabpanel" id="teams-panel-activity" aria-labelledby="teams-tab-activity" hidden={tab !== "activity"}>
-            {tab === "activity" ? <ActivityPanel members={members} /> : null}
+            {tab === "activity" ? <ActivityPanel members={members} viewerRole={data.role} /> : null}
           </div>
           <div role="tabpanel" id="teams-panel-metrics" aria-labelledby="teams-tab-metrics" hidden={tab !== "metrics"}>
             {tab === "metrics" ? <MetricsPanel members={members.filter((member) => member.active)} /> : null}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { errorResponse, filterString, findUserSummary, isValidRecordId, listRecords } from "../../../../_shared";
-import { driveRedactionFlags } from "@/lib/server/owner-drive-redaction";
-import { asObject, auditRead, clip, generatedGroups, ownedBy, ownerReadContext } from "../../activity/shared";
+import { toTranscript } from "@/lib/server/leadtita-transcript";
+import { auditRead, clip, ownedBy, ownerReadContext } from "../../activity/shared";
 
 // Full Leadtita transcript of one user conversation, for the owner. Every successful read is written to the audit log
 // first (fail closed). Attachment contents (file text, CSV rows, Drive files) and conversation `extra` are never
@@ -10,58 +10,7 @@ import { asObject, auditRead, clip, generatedGroups, ownedBy, ownerReadContext }
 // the reply right after a user message with a Drive attachment) is withheld (`redacted: "drive"`).
 
 type Row = { id: string; title?: string; messages?: unknown; message_count?: number; last_message_at?: string; created: string; is_active?: boolean };
-type Attachment = { name: string; kind: string; rows: number | null; source: "drive" | "upload" };
-type TranscriptMessage = {
-  role: "user" | "assistant";
-  content: string;
-  redacted?: "drive";
-  at: number | null;
-  attachments: Attachment[];
-  tools: string[];
-  generated: ReturnType<typeof generatedGroups>;
-};
-
 const maxMessages = 200;
-const maxContent = 20_000;
-const attachmentKinds = new Set(["image", "pdf", "text", "csv"]);
-
-const rowCount = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null);
-
-/** Metadata only: the name, kind and row count are copied field by field, so text/csv/preview never leave the server. */
-function attachmentMeta(value: unknown): Attachment | null {
-  const item = asObject(value);
-  const name = clip(item.name, 200);
-  if (!name) return null;
-  const kind = typeof item.kind === "string" && attachmentKinds.has(item.kind) ? item.kind : "text";
-  // Drive files go through driveToContext, which stores size 0; device uploads keep their byte size.
-  return { name, kind, rows: rowCount(asObject(item.csv).totalRows), source: item.size === 0 ? "drive" : "upload" };
-}
-
-function toMessage(raw: unknown, redact: boolean): TranscriptMessage {
-  const message = asObject(raw);
-  const actions = (Array.isArray(message.actions) ? message.actions : []).slice(0, 20).map(asObject);
-  const driveFiles = actions.filter((action) => action.type === "drive_file").map((action) => {
-    const name = clip(action.name, 200);
-    return name ? { name, kind: action.kind === "csv" ? "csv" : "text", rows: rowCount(action.rows), source: "drive" as const } : null;
-  });
-  const role = message.role === "user" ? "user" : "assistant";
-  return {
-    role,
-    content: redact ? "" : clip(message.content, maxContent),
-    ...(redact ? { redacted: "drive" as const } : {}),
-    at: typeof message.at === "number" && Number.isFinite(message.at) ? message.at : null,
-    attachments: [...(Array.isArray(message.attachments) ? message.attachments.slice(0, 20).map(attachmentMeta) : []), ...driveFiles]
-      .filter((item): item is Attachment => item !== null),
-    tools: [...new Set(actions.map((action) => clip(action.type === "pending_change" ? asObject(action.change).kind : action.type, 40)).filter(Boolean))],
-    // Generated suggestions are assistant output too: withheld together with the content.
-    generated: redact ? [] : generatedGroups({ actions }, 5000),
-  };
-}
-
-function toTranscript(raw: unknown[]) {
-  const flags = driveRedactionFlags(raw);
-  return raw.map((item, index) => toMessage(item, flags[index]));
-}
 
 type Context = { params: Promise<{ id: string; conversationId: string }> };
 
