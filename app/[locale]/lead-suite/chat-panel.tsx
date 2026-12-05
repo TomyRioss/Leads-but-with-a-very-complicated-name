@@ -2878,7 +2878,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                 }
                 if (action.type === "message_model_choice") {
                   const choiceKey = `${message.id}-${index}`;
-                  const selected = modelChoice[choiceKey] ?? (action.models.length ? action.models[0].id : "none");
+                  const selected = modelChoice[choiceKey] ?? action.models.find((model) => !model.id.startsWith("preset-"))?.id ?? "none"; // los predefinidos se ofrecen, pero no se preseleccionan
                   const draft = newModelDraft[choiceKey] ?? { text: "" };
                   const generate = async () => {
                     let modelId: string | null = null;

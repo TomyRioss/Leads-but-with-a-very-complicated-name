@@ -5,6 +5,7 @@ import { isClientId, isConversationInactive } from "@/lib/server/leadtita-conver
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator, resolveLocale } from "@/lib/server/locale";
 import { CustomMcpSchemaError, DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
+import { isMessageModelPresetId } from "@/lib/message-model-presets";
 import { ChatTurnResultError, claimChatTurn, finishChatTurn, type ChatTurnOutcome } from "@/lib/server/leadtita-chat-turns";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
   const permission = body?.permission === undefined ? "ask" : body.permission;
   const messageModelId = body?.messageModelId === undefined || body.messageModelId === null ? null : body.messageModelId;
   const messageModelChoiceMade = body?.messageModelChoiceMade === true;
-  if (!messages || !timeZone || !["seller", "generator", "planner"].includes(String(mode)) || !(salesChannel === null || salesChannel === "whatsapp" || salesChannel === "gmail") || !(permission === "ask" || permission === "skip" || permission === "danger") || !(messageModelId === null || typeof messageModelId === "string" && /^[a-zA-Z0-9]{15}$/.test(messageModelId)) || (body?.messageModelChoiceMade !== undefined && typeof body.messageModelChoiceMade !== "boolean")) {
+  if (!messages || !timeZone || !["seller", "generator", "planner"].includes(String(mode)) || !(salesChannel === null || salesChannel === "whatsapp" || salesChannel === "gmail") || !(permission === "ask" || permission === "skip" || permission === "danger") || !(messageModelId === null || typeof messageModelId === "string" && (/^[a-zA-Z0-9]{15}$/.test(messageModelId) || isMessageModelPresetId(messageModelId))) || (body?.messageModelChoiceMade !== undefined && typeof body.messageModelChoiceMade !== "boolean")) {
     return NextResponse.json({ error: t("invalidRequestBody"), code: "invalid_request" }, { status: 400 });
   }
 

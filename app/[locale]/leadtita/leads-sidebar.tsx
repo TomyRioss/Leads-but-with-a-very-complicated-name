@@ -1,20 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { AtSign, ChevronRight, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
+import { AtSign, ChevronRight, Copy, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
-import { MESSAGE_MODEL_PRESETS } from "@/lib/message-model-presets";
+import { getMessageModelPresets } from "@/lib/message-model-presets";
 import { LEAD_DRAG_TYPE, requestLeadMention, type MentionLeadOption } from "@/app/[locale]/lead-suite/lead-mention-popover";
 
 type View = "saved" | "recent" | "contacted";
 type SidebarTab = "leads" | "messages";
-type MessageModel = { id: string; name: string; text: string; isDefault: boolean; context?: string };
+type MessageModel = { id: string; name: string; text: string; isDefault: boolean; context?: string; scope?: string };
 type Lead = MentionLeadOption;
 const VIEWS: View[] = ["saved", "recent", "contacted"];
-// Predefinidos del sistema (solo lectura): se listan siempre junto a los del usuario.
-const PRESET_MODELS: MessageModel[] = MESSAGE_MODEL_PRESETS.map((preset) => ({ ...preset, isDefault: false }));
+// Predefinidos del sistema (solo lectura, en el idioma activo): se listan siempre junto a los del usuario.
 
 // Open/closed survives reloads; starts closed (memory fallback when storage is blocked).
 const OPEN_KEY = "leadta:leadtita-leads-open";
@@ -38,6 +37,7 @@ export function LeadsSidebar() {
   const t = useTranslations("leadSuiteChat.leadsSidebar");
   const ts = useTranslations("leadSuiteChat");
   const locale = useLocale();
+  const presetModels = useMemo<MessageModel[]>(() => getMessageModelPresets(locale).map((preset) => ({ ...preset, isDefault: false })), [locale]);
   const open = useSyncExternalStore(subscribeOpen, readOpen, () => false);
   const [view, setView] = useState<View>("saved");
   const [activeTab, setActiveTab] = useState<SidebarTab>("leads");
@@ -220,6 +220,12 @@ export function LeadsSidebar() {
       </div> : <div id="leads-sidebar-panel-messages" role="tabpanel" aria-labelledby="leads-sidebar-tab-messages" className="leads-sidebar__tab-panel leads-sidebar__models">
         {modelsStatus === "loading" || modelsStatus === "idle" ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{t("loadingModels")}</p>
           : modelsStatus === "error" ? <p className="leads-sidebar__state" role="alert">{t("modelError")} <button type="button" onClick={() => { setModelsStatus("idle"); }}>{ts("retry")}</button></p> : null}
+        {modelError && modelsStatus === "ready" ? <p className="leads-sidebar__model-error" role="alert">{modelError}</p> : null}
+        {addingModel ? <form className="leads-sidebar__model-form" onSubmit={(event) => void saveModel(event)}>
+          <label>{t("modelText")}<textarea value={modelText} onChange={(event) => setModelText(event.target.value)} placeholder={t("textPlaceholder")} maxLength={4096} rows={5} required /></label>
+          <p>{t("nameGenerated")}</p>
+          <div><button type="submit" disabled={modelsAction || !modelText.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModel")}</button><button type="button" onClick={() => { setAddingModel(false); setModelText(""); }}>{t("cancel")}</button></div>
+        </form> : <button type="button" className="leads-sidebar__add-model" onClick={() => setAddingModel(true)}><Plus aria-hidden="true" size={16} />{t("addModel")}</button>}
         <ul className="leads-sidebar__model-list">
           {(modelsStatus === "ready" ? models : []).map((model) => <li key={model.id} className="leads-sidebar__model">
                 <div className="leads-sidebar__model-heading"><strong>{model.name}</strong>{model.isDefault ? <span className="leads-sidebar__default">{t("defaultBadge")}</span> : null}</div>
@@ -234,24 +240,17 @@ export function LeadsSidebar() {
                   <div><button type="submit" disabled={modelsAction || !editModelName.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModelName")}</button><button type="button" onClick={() => setEditingModel(null)}>{t("cancel")}</button></div>
                 </form> : null}
               </li>)}
-          {PRESET_MODELS.map((model) => <li key={model.id} className="leads-sidebar__model" data-preset="">
+          {presetModels.map((model) => <li key={model.id} className="leads-sidebar__model" data-preset="">
             <div className="leads-sidebar__model-heading"><strong>{model.name}</strong><span className="shrink-0 rounded-full bg-(--ash-150) px-[7px] py-[3px] text-[10px] font-bold text-(color:--ash-700)">{t("presetBadge")}</span></div>
+            {model.scope ? <p className="m-0 mt-0.5 text-[11px] leading-snug text-(color:--ash-600)">{model.scope}</p> : null}
             <button type="button" className="leads-sidebar__model-preview" onClick={() => setExpandedModel(model)} aria-label={t("readFullMessage", { name: model.name })}>{model.text}</button>
-            {model.context ? <details className="mb-2 rounded-lg bg-(--ash-50) px-2.5 py-2 text-xs leading-normal text-(color:--ash-700)">
-              <summary className="cursor-pointer font-semibold text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--lime-dark)">{t("presetContext")}</summary>
-              <p className="mt-1.5 whitespace-pre-wrap">{model.context}</p>
+            <button type="button" disabled={modelsAction || modelsStatus !== "ready"} onClick={() => void updateModel("POST", { name: model.name, text: model.text }, "modelError")} className="flex min-h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--ash-300) bg-(--paper) px-3 py-1.5 text-xs font-semibold text-(color:--ink) transition-colors hover:bg-(--ash-100) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--lime-dark) disabled:cursor-wait disabled:opacity-55"><Copy aria-hidden="true" size={14} />{t("duplicateModel")}</button>
+            {model.context ? <details className="group mt-2.5 text-[11px] leading-normal text-(color:--ash-600)">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded font-semibold text-(color:--ash-600) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--lime-dark) [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" size={13} className="transition-transform group-open:rotate-90" />{t("presetContext")}</summary>
+              <p className="m-0 mt-1.5 whitespace-pre-wrap border-l-2 border-(--lime) pl-2.5">{model.context}</p>
             </details> : null}
-            <div className="leads-sidebar__model-actions">
-              <button type="button" disabled={modelsAction || modelsStatus !== "ready"} onClick={() => void updateModel("POST", { name: model.name, text: model.text }, "modelError")}>{t("duplicateModel")}</button>
-            </div>
           </li>)}
         </ul>
-        {modelError && modelsStatus === "ready" ? <p className="leads-sidebar__model-error" role="alert">{modelError}</p> : null}
-        {addingModel ? <form className="leads-sidebar__model-form" onSubmit={(event) => void saveModel(event)}>
-          <label>{t("modelText")}<textarea value={modelText} onChange={(event) => setModelText(event.target.value)} placeholder={t("textPlaceholder")} maxLength={4096} rows={5} required /></label>
-          <p>{t("nameGenerated")}</p>
-          <div><button type="submit" disabled={modelsAction || !modelText.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModel")}</button><button type="button" onClick={() => { setAddingModel(false); setModelText(""); }}>{t("cancel")}</button></div>
-        </form> : <button type="button" className="leads-sidebar__add-model" onClick={() => setAddingModel(true)}><Plus aria-hidden="true" size={16} />{t("addModel")}</button>}
       </div>}
       </div>
     </aside>

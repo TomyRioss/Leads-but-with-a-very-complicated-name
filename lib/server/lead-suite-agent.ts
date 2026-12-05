@@ -25,6 +25,7 @@ import { businessPromptBlock, profileFromBusiness } from "@/lib/workspace/busine
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, parseAttachmentContexts, type AttachmentContext } from "@/lib/server/leadtita-attachments";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 import { getAccountMemory, rememberAccountFacts } from "@/lib/server/leadtita-memory";
+import { getMessageModelPresets } from "@/lib/message-model-presets";
 import { addMessageModel, listMessageModels, updateMessageModel, type MessageModel } from "@/lib/server/leadtita-message-models";
 import { getLeadtitaSkillBundle } from "@/lib/server/leadtita-skills";
 import { buildFixedSystemPrompt, buildPromptMessages, buildTurnContext } from "@/lib/server/leadtita-prompt";
@@ -708,8 +709,10 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
   // Every attachment in the conversation, by name (latest wins), for the import tools.
   const attachments = new Map(opts.messages.flatMap((m) => m.attachments ?? []).map((attachment) => [attachment.name, attachment]));
   const latestUserText = [...opts.messages].reverse().find((message) => message.role === "user")?.content ?? "";
+  // Predefinidos del sistema (en código): se ofrecen en la elección de modelo y se pueden elegir como base, junto a los propios.
+  const presetModels: MessageModel[] = getMessageModelPresets(opts.locale).map(({ id, name, text }) => ({ id, name, text, isDefault: false }));
   const activeMessageModel = opts.messageModelId
-    ? messageModels.find((model) => model.id === opts.messageModelId)
+    ? messageModels.find((model) => model.id === opts.messageModelId) ?? presetModels.find((model) => model.id === opts.messageModelId)
     : opts.messageModelChoiceMade ? undefined : messageModels.find((model) => model.isDefault);
   const ctx: ToolContext = { userId: opts.userId, scope, locale: opts.locale ?? "es", directory, actions: [], leadRefs: new Map(), contactRefs: new Map(), hiddenIds: new Set(), proposals: 0, timeZone: opts.timeZone, attachments, driveRefs: new Map(), batchRefs: new Map(), latestUserText, messageModels, activeMessageModel, messageModelChoiceMade: opts.messageModelChoiceMade === true && !opts.messageModelId, internalCall: opts.internalCall, onToolProgress: opts.onToolProgress };
   // Rank against the latest user turns so follow-ups ("es el de Miami", "cambiale el canal") keep the lead in context.
@@ -773,7 +776,7 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
       });
       if (!toolCalls.length || last) return { reply: sanitizeReply(content, ctx.hiddenIds), actions: ctx.actions };
       if (!ctx.activeMessageModel && !ctx.messageModelChoiceMade && toolCalls.some((call) => ["suggest_messages", "suggest_batch_messages"].includes(call.function?.name ?? ""))) {
-        ctx.actions.push({ type: "message_model_choice", models: ctx.messageModels.map(({ id, name }) => ({ id, name })) });
+        ctx.actions.push({ type: "message_model_choice", models: [...ctx.messageModels, ...presetModels].map(({ id, name }) => ({ id, name })) });
         return { reply: "", actions: ctx.actions };
       }
       messages.push({ role: "assistant", content: content || null, tool_calls: toolCalls });
