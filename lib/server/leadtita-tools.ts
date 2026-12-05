@@ -1431,18 +1431,25 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
       if (await emailedSince(owner, row.leadId, since)) replayed++;
       else pending.push(row);
     }
+    // Atomic claim of this exact card before sending: of two concurrent confirmations only one wins and sends.
+    const claim = pending.length ? await claimSend(ownerId, payload) : null;
+    if (claim && !claim.won) return { kind: payload.kind, leadName: "", summary: { delivered: 0, skipped: rows.length, replayed: true } };
     // Spaced out to stay far from Gmail limits; ≤10 × 20 s fits the route's maxDuration.
-    const quota = await reserveGmailDailyUsage(ownerId, pending.length);
+    const quota = await reserveGmailDailyUsage(ownerId, pending.length).catch(async (error) => { await claim?.release(); throw error; });
     const permitted = pending.slice(0, quota.granted);
     let result: Awaited<ReturnType<typeof sendGmailBatch>>;
-    // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
-    const businessId = await sendBusinessId(actorId, rows[0]?.leadId);
     try {
+      // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
+      const businessId = await sendBusinessId(actorId, rows[0]?.leadId);
       result = await sendGmailBatch(ownerId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, businessId) });
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
+      // Nothing was sent: free the card so the user can confirm it again.
+      await claim?.release();
       throw error;
     }
+    // Nothing went out (no quota left, or every send failed): free the card. With any delivery the claim stays so a replay can't resend.
+    if (!result.sent) await claim?.release();
     await quota.settle(result.sent).catch(() => undefined);
     for (const item of result.results) {
       if (!item.ok) continue;
@@ -1467,7 +1474,11 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     email: typeof extra.attendee === "string" ? extra.attendee : "",
   });
   const notes = calendarUrl ? `Calendario: ${calendarUrl}` : "";
-  const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "other", status: "meeting", message: title, notes, contactedAt: new Date().toISOString() });
+  // Atomic claim of this exact card: of two concurrent confirmations only one logs the meeting.
+  const claim = await claimSend(ownerId, payload);
+  if (!claim.won) return { kind: payload.kind, leadName: payload.leadName, summary: { replayed: true } };
+  // Not logged: free the card so the user can confirm it again.
+  const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "other", status: "meeting", message: title, notes, contactedAt: new Date().toISOString() }).catch(async (error) => { await claim.release(); throw error; });
   return { kind: payload.kind, leadName: payload.leadName, contact, summary: { ...(calendarUrl ? { calendarUrl } : {}) } };
 }
 
