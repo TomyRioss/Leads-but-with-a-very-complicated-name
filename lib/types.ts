@@ -1,4 +1,3 @@
-import type { PeopleSearchPlan } from "@/lib/people";
 import { cleanWebsiteUrl } from "@/lib/url-display";
 
 export type AnalysisEvidence = {
@@ -102,7 +101,6 @@ export type LeadBatch = {
   /** Buscar Personas: vacío/ausente = negocio. */
   kind?: "" | "business" | "person";
   query?: string;
-  plan?: PeopleSearchPlan | null;
 };
 
 export type LeadColumnKey = keyof Lead | `review_${1 | 2 | 3 | 4 | 5}` | `rating_${1 | 2 | 3 | 4 | 5}` | `social_${SocialNetwork}`;

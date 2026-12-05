@@ -843,7 +843,7 @@ function toBatch(row: BatchRow): BatchSummary {
   };
 }
 
-/** Only batches created by /api/search can be topped up (not the Manual batch, imports or people searches). */
+/** Only batches created by /api/search can be topped up (not the Manual batch or imports). */
 export const isSearchBatch = (batch: BatchSummary) =>
   batch.kind !== "person" && batch.country !== MANUAL_BATCH_COUNTRY && batch.country !== IMPORT_BATCH_COUNTRY && batch.keywords.length > 0;
 

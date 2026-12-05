@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/server/owner";
 import { CREDITS_PER_LEAD } from "@/lib/server/credits";
-import { CREDITS_PER_PERSON } from "@/lib/people";
 import { PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { countRecords, filterString, listAllRecords, listRecords, pocketBaseDate, pocketBaseNotReady } from "../_shared";
 import { errorTranslator } from "@/lib/server/locale";
@@ -167,6 +166,8 @@ export async function GET(request: Request) {
       countRecords("users", `created >= ${since}`),
     ]);
 
+    // People search was removed; its past batches keep their historical price (4 credits per person) in the owner report.
+    const LEGACY_CREDITS_PER_PERSON = 4;
     const business = { id: "business_search", count: 0, units: 0, credits: 0 };
     const people = { id: "people_search", count: 0, units: 0, credits: 0 };
     for (const batch of batches) {
@@ -174,7 +175,7 @@ export async function GET(request: Request) {
       const target = batch.kind === "person" ? people : business;
       target.count++;
       target.units += delivered;
-      target.credits += delivered * (batch.kind === "person" ? CREDITS_PER_PERSON : CREDITS_PER_LEAD);
+      target.credits += delivered * (batch.kind === "person" ? LEGACY_CREDITS_PER_PERSON : CREDITS_PER_LEAD);
     }
 
     const features: Feature[] = [business, people, { id: "signups", count: newUsers }];

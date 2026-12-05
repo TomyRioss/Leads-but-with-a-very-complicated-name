@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { BrandMark } from "@/app/brand-logo";
 import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
-import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, BrainCircuit, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarPlus, ChartNoAxesCombined, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, ClipboardPlus, Coins, ContactRound, Copy, Download, FilePlus2, FileSearch, FileText, FileUp, Filter, FolderOpen, Globe, History, Image as ImageIcon, Layers3, ListChecks, ListFilter, ListPlus, LoaderCircle, Mail, MailPlus, Mails, MessagesSquare, Maximize2, MessageCircle, MessageSquarePlus, MessageSquareText, PackagePlus, PencilLine, Plus, RotateCcw, ScanSearch, Search, Send, Sheet, Sparkles, Square, SquarePen, Star, StickyNote, Tag, Trash2, Upload, UserPen, UserPlus, UserRoundPen, UserRoundPlus, UserRoundX, UserSearch, X, Wrench } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, BrainCircuit, BriefcaseBusiness, Building2, CalendarCheck, CalendarClock, CalendarPlus, ChartNoAxesCombined, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, ClipboardPlus, Coins, ContactRound, Copy, Download, FilePlus2, FileSearch, FileText, FileUp, Filter, FolderOpen, Globe, History, Image as ImageIcon, Layers3, ListChecks, ListFilter, ListPlus, LoaderCircle, Mail, MailPlus, Mails, MessagesSquare, Maximize2, MessageCircle, MessageSquarePlus, MessageSquareText, PackagePlus, PencilLine, Plus, RotateCcw, ScanSearch, Search, Send, Sheet, Sparkles, Square, SquarePen, Star, StickyNote, Tag, Trash2, Upload, UserPen, UserPlus, UserRoundPen, UserRoundPlus, UserRoundX, X, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { ContactChannel, ContactStatus } from "@/lib/lead-suite";
 import { renderMarkdown } from "@/lib/markdown";
@@ -78,7 +78,7 @@ const TOOL_HISTORY_ICON: Record<string, LucideIcon> = {
   propose_update_status: BadgeCheck, propose_add_note: StickyNote, remember_account_context: BrainCircuit,
   followup_feedback: ChartNoAxesCombined, lead_brief: FileSearch, suggest_messages: MessageSquareText,
   enrich_leads: Globe, propose_analyze_pains: Sparkles, propose_add_lead: UserRoundPlus,
-  propose_search_businesses: Building2, propose_search_people: UserSearch, list_batches: Layers3,
+  propose_search_businesses: Building2, list_batches: Layers3,
   analyze_batch_pains: ScanSearch, suggest_batch_messages: MessagesSquare, propose_filter_batch: ListFilter,
   propose_update_lead: UserPen, propose_unsave_saved_leads: Bookmark, update_commercial_profile: BriefcaseBusiness, propose_import_leads: FilePlus2,
   propose_import_contacts: ClipboardPlus, propose_send_email: MailPlus, propose_send_email_batch: Mails,
@@ -219,7 +219,7 @@ function MessageQuotaMeter({ channel, used, limit, label, today, detail, descrip
 type ChatRole = "user" | "assistant";
 type ChangeData = { channel?: ContactChannel; message?: string; contactedAt?: string; status?: ContactStatus; notes?: string };
 type MentionLead = MentionLeadOption;
-type PendingKind = "record_contact" | "update_contact" | "delete_contact" | "update_status" | "add_note" | "add_lead" | "analyze_pains" | "search_businesses" | "search_people" | "import_leads" | "import_contacts" | "send_email" | "send_email_batch" | "send_whatsapp_batch" | "create_meeting" | "update_commercial_profile" | "topup_batch" | "filter_batch" | "update_lead" | "unsave_saved_leads";
+type PendingKind = "record_contact" | "update_contact" | "delete_contact" | "update_status" | "add_note" | "add_lead" | "analyze_pains" | "search_businesses" | "import_leads" | "import_contacts" | "send_email" | "send_email_batch" | "send_whatsapp_batch" | "create_meeting" | "update_commercial_profile" | "topup_batch" | "filter_batch" | "update_lead" | "unsave_saved_leads";
 type ChangeExtra = Record<string, string | number>;
 type ChatAction =
   | { type: "pending_change"; token: string; change: { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[]; autoAllowed?: false } }
@@ -352,9 +352,9 @@ async function readAnalysisPayload<T>(response: Response, onProgress?: (event: A
 const batchHref = (_kind: PendingKind, batchId: string) => `/lead-suite?tab=leads&view=lotes&batch=${encodeURIComponent(batchId)}`;
 /** WhatsAppContact expects an international number; a wa.me link carries the digits. */
 const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.phone || (lead.whatsapp.match(/(\d{8,15})/)?.[1] ? `+${lead.whatsapp.match(/(\d{8,15})/)![1]}` : "");
-const RESULT_KINDS: PendingKind[] = ["search_businesses", "search_people", "import_leads", "topup_batch"];
+const RESULT_KINDS: PendingKind[] = ["search_businesses", "import_leads", "topup_batch"];
 type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; calendarUrl?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
-const SPEND_KINDS: PendingKind[] = ["search_businesses", "search_people", "analyze_pains", "topup_batch"];
+const SPEND_KINDS: PendingKind[] = ["search_businesses", "analyze_pains", "topup_batch"];
 /** Lead fields update_lead can change (the card shows one chip per changed field). */
 const LEAD_EDIT_FIELDS = ["name", "phone", "email", "website", "category", "address"] as const;
 type AttachmentKind = "image" | "pdf" | "text" | "csv";
@@ -387,7 +387,6 @@ const ACTION_ICON = {
   add_lead: UserPlus,
   analyze_pains: Sparkles,
   search_businesses: Search,
-  search_people: UserSearch,
   import_leads: FileUp,
   import_contacts: ListPlus,
   send_email: Send,
@@ -401,7 +400,7 @@ const ACTION_ICON = {
   unsave_saved_leads: Bookmark,
 } as const;
 /** Pixels from the bottom that still count as "reading the latest message". */
-const STICK_TO_BOTTOM_PX = 96;
+const STICK_TO_BOTTOM_PX = 80;
 /** Message time, taken in event handlers (never during render). */
 const timestamp = () => Date.now();
 /** Narrow screens get the short placeholder so it fits on one line. */
@@ -860,9 +859,19 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     setFade(Boolean(input && input.scrollHeight - input.scrollTop - input.clientHeight > 2));
   };
 
-  // Follow new messages only while the reader is at the bottom (or just sent one); otherwise offer "jump to latest".
+  // Follow new messages only while the reader is at the bottom (or just sent one); otherwise offer "new messages".
   const [unseen, setUnseen] = useState(false);
   const atBottom = useRef(true);
+  /** Last own message already scrolled to: progress/reply updates of the same turn must not count as "just sent". */
+  const followedOwnId = useRef<number | null>(null);
+  /** Pixels between the viewport bottom and the end of the log; the log itself, or the page when the log doesn't scroll (auto-height layouts). */
+  const distanceFromEnd = () => {
+    const log = listRef.current;
+    if (!log) return 0;
+    if (log.scrollHeight > log.clientHeight + 1) return log.scrollHeight - log.scrollTop - log.clientHeight;
+    const last = log.lastElementChild;
+    return last ? last.getBoundingClientRect().bottom - window.innerHeight : 0;
+  };
   const scrollToEnd = (behavior: ScrollBehavior) => {
     const log = listRef.current;
     if (!log) return;
@@ -870,22 +879,27 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     // When the log doesn't scroll on its own (auto-height layouts), bring its last item into view instead.
     if (log.scrollHeight <= log.clientHeight + 1) log.lastElementChild?.scrollIntoView({ block: "end", behavior: smooth });
     else log.scrollTo({ top: log.scrollHeight, behavior: smooth });
+    atBottom.current = true;
     setUnseen(false);
   };
   useEffect(() => {
     const log = listRef.current;
     if (!log) return;
     const onScroll = () => {
-      atBottom.current = log.scrollHeight - log.scrollTop - log.clientHeight < STICK_TO_BOTTOM_PX;
+      atBottom.current = distanceFromEnd() < STICK_TO_BOTTOM_PX;
       if (atBottom.current) setUnseen(false);
     };
     log.addEventListener("scroll", onScroll, { passive: true });
-    return () => log.removeEventListener("scroll", onScroll);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { log.removeEventListener("scroll", onScroll); window.removeEventListener("scroll", onScroll); };
   }, []);
   useEffect(() => {
     if (!messages.length && !sending) return;
-    const ownMessage = messages[messages.length - 1]?.role === "user";
-    if (atBottom.current || ownMessage) scrollToEnd("smooth");
+    const last = messages[messages.length - 1];
+    const ownMessage = last?.role === "user" && last.id !== followedOwnId.current;
+    if (last?.role === "user") followedOwnId.current = last.id;
+    // Instant while content streams in (smooth scrolling toward a moving end would fight the next update).
+    if (ownMessage || atBottom.current) scrollToEnd(ownMessage ? "smooth" : "auto");
     else setUnseen(true);
   }, [messages, sending, failed, progress]);
 
@@ -2905,10 +2919,10 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                           ))}
                         </div>
                       </header>
-                      {action.tags.length || (action.kind !== "search_people" && serviceOffering) ? (
+                      {action.tags.length || serviceOffering ? (
                         <div className="flex flex-col gap-2.5">
                           {action.tags.length ? renderChips(action.tags, `ls-chat-result-${message.id}-${index}`) : null}
-                          {action.kind !== "search_people" && serviceOffering ? <p className="m-0 text-[12.5px] leading-snug text-(color:--muted) [overflow-wrap:anywhere] sm:truncate">{t("filters.focus", { focus: serviceOffering })}</p> : null}
+                          {serviceOffering ? <p className="m-0 text-[12.5px] leading-snug text-(color:--muted) [overflow-wrap:anywhere] sm:truncate">{t("filters.focus", { focus: serviceOffering })}</p> : null}
                         </div>
                       ) : null}
                       {rows.length ? (
@@ -2918,16 +2932,14 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       ) : null}
                       <div className="ls-chat__result-actions">
                         <button type="button" className="ls-chat__result-primary" onClick={() => { setModalQuery(""); setModal({ batchId: action.batchId, kind: action.kind, count: action.count }); }}>{t("result.viewMore")}<Maximize2 aria-hidden="true" size={15} /></button>
-                        {action.kind !== "search_people" ? (
-                          <ResultActionsMenu label={t("result.actions")} items={[
-                            ...(rows.some((lead) => !lead.saved) ? [{ key: "save", label: t("result.saveAll", { count: action.count }), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void saveBatchLeads(action.batchId, undefined, rows) }] : []),
-                            ...(rows.some((lead) => lead.saved) ? [{ key: "unsave", label: t("result.unsaveAll"), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void unsaveBatchLeads(action.batchId, rows) }] : []),
-                            { key: "analyze", label: state.analyze === "busy" ? t("result.analyzing") : t("result.analyzeBatch"), icon: <Sparkles aria-hidden="true" size={15} />, busy: state.analyze === "busy", disabled: state.analyze === "busy" || state.analyze === "done", onSelect: () => setFocusAsk({ batchId: action.batchId, value: serviceOffering }) },
-                            { key: "enrich", label: state.enrich === "busy" ? t("result.enriching") : t("result.enrichBatch"), icon: <AtSign aria-hidden="true" size={15} />, busy: state.enrich === "busy", disabled: state.enrich === "busy" || state.enrich === "done", onSelect: () => void enrich(action.batchId) },
-                            { key: "wa", label: state.wa === "busy" ? t("result.waChecking") : t("result.waCheck"), icon: <FaWhatsapp aria-hidden="true" size={15} />, busy: state.wa === "busy", disabled: state.wa === "busy" || state.waReplace === "busy" || state.waError === "notConnected" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== "")), onSelect: () => void checkWhatsApp(action.batchId) },
-                          ]} />
-                        ) : null}
-                        {action.kind !== "search_people" && state.analyze === "done" && (state.analyzed?.findings ?? 0) > 0 ? (
+                        <ResultActionsMenu label={t("result.actions")} items={[
+                          ...(rows.some((lead) => !lead.saved) ? [{ key: "save", label: t("result.saveAll", { count: action.count }), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void saveBatchLeads(action.batchId, undefined, rows) }] : []),
+                          ...(rows.some((lead) => lead.saved) ? [{ key: "unsave", label: t("result.unsaveAll"), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void unsaveBatchLeads(action.batchId, rows) }] : []),
+                          { key: "analyze", label: state.analyze === "busy" ? t("result.analyzing") : t("result.analyzeBatch"), icon: <Sparkles aria-hidden="true" size={15} />, busy: state.analyze === "busy", disabled: state.analyze === "busy" || state.analyze === "done", onSelect: () => setFocusAsk({ batchId: action.batchId, value: serviceOffering }) },
+                          { key: "enrich", label: state.enrich === "busy" ? t("result.enriching") : t("result.enrichBatch"), icon: <AtSign aria-hidden="true" size={15} />, busy: state.enrich === "busy", disabled: state.enrich === "busy" || state.enrich === "done", onSelect: () => void enrich(action.batchId) },
+                          { key: "wa", label: state.wa === "busy" ? t("result.waChecking") : t("result.waCheck"), icon: <FaWhatsapp aria-hidden="true" size={15} />, busy: state.wa === "busy", disabled: state.wa === "busy" || state.waReplace === "busy" || state.waError === "notConnected" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== "")), onSelect: () => void checkWhatsApp(action.batchId) },
+                        ]} />
+                        {state.analyze === "done" && (state.analyzed?.findings ?? 0) > 0 ? (
                           <div className="ls-chat__draft-batch-actions">
                             <button type="button" onClick={() => setDraftBatchPickerOpen((current) => ({ ...current, [action.batchId]: !current[action.batchId] }))} disabled={sending || rows.length === 0}>
                               <Sparkles aria-hidden="true" size={15} />{t("result.draftBatch")}
@@ -2941,7 +2953,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                             ) : null}
                           </div>
                         ) : null}
-                        {action.kind !== "search_people" && rows.some((lead) => lead.whatsappStatus === "none") ? (
+                        {rows.some((lead) => lead.whatsappStatus === "none") ? (
                           <button type="button" onClick={() => void replaceNoWhatsApp(action.batchId)} disabled={state.wa === "busy" || state.waReplace === "busy" || state.waError === "notConnected"}>
                             {state.waReplace === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <PackagePlus aria-hidden="true" size={15} />}
                             {state.waReplace === "busy" ? t("result.waReplacing") : t("result.waReplace", { count: rows.filter((lead) => lead.whatsappStatus === "none").length })}

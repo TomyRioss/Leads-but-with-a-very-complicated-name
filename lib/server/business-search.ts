@@ -9,7 +9,6 @@ import { isDevOnlyEnabled } from "@/lib/env-features";
 import { getTranslator, type Locale } from "@/lib/server/locale";
 import { countriesLabel, planRandomSearch, remainingCallTimeoutMs, splitEvenly, MAX_SEARCH_COUNTRIES, RANDOM_LOCATION_COUNTRIES, type RandomSearchSlot } from "@/lib/search-random-location";
 import { cleanWebsiteUrl } from "@/lib/url-display";
-import { parseCardKey } from "@/lib/people";
 import { resolveLocation, type LocationResolution, type ResolvedLocation } from "@/lib/server/geography";
 import { isFreeTopUp, isWaReplaceAllowed, matchesLeadRules, parseLeadRules, TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { verifyPendingChange } from "@/lib/server/lead-suite-agent";
@@ -37,6 +36,9 @@ const locationErrorKeys: Record<Extract<LocationResolution, { ok: false }>["fiel
   province: "geoStateNotInCountry",
   district: "searchCountryRequired",
 };
+
+/** Leadtita card fingerprint (32 hex) that ties a batch to the card that launched it; anything else is ignored. */
+const parseCardKey = (value: unknown) => (typeof value === "string" && /^[a-f0-9]{32}$/.test(value) ? value : undefined);
 
 export type ActorPlace = Record<string, unknown>;
 export type SearchFilters = {

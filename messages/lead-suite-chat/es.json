@@ -186,7 +186,6 @@
       "add_lead": "Listo: agregué **{lead}** a tu lote Manual. [Ver en historial]({href})",
       "analyze_pains": "Listo: analicé **{lead}**. Dolores: {tags}. ¿Te armo un mensaje?",
       "search_businesses": "Listo: {delivered} leads entregados, {charged} créditos cobrados. [Ver el lote]({href})",
-      "search_people": "Listo: {delivered} personas entregadas, {charged} créditos cobrados. [Ver el lote]({href})",
       "import_leads": "Listo: cargué {created, plural, one {# lead} other {# leads}} de **{lead}**; omití {skipped} (ya existían o sin nombre){failed, plural, =0 {} other {, # fallaron}}. [Ver en historial]({href})",
       "import_contacts": "Listo: registré {created, plural, one {# contacto} other {# contactos}} de **{lead}**; omití {skipped} ya registrados{failed, plural, =0 {} other {, # fallaron}}.",
       "send_email": "Listo: envié el correo a **{lead}** desde tu Gmail y lo registré en Lead Suite.",
@@ -382,7 +381,7 @@
     "irreversible": "Esto no se puede deshacer.",
     "typing": "Pensando",
     "typingElapsed": "Tiempo transcurrido: {time}",
-    "jumpToLatest": "Ir al final",
+    "jumpToLatest": "Nuevos mensajes",
     "summary": "Resumen",
     "titles": {
       "record_contact": "Registrar contacto con {lead}",
@@ -393,7 +392,6 @@
       "add_lead": "Agregar {lead} a tus leads",
       "analyze_pains": "Analizar los dolores de {lead}",
       "search_businesses": "Buscar {count} {query}{hasPlace, select, yes { en {place}} other {}}",
-      "search_people": "Buscar {count, plural, one {# persona} other {# personas}}: {query}{hasPlace, select, yes { en {place}} other {}}",
       "import_leads": "Cargar {count, plural, one {# lead} other {# leads}} de {file}",
       "import_contacts": "Registrar {count, plural, one {# contacto} other {# contactos}} de {file}",
       "send_email": "Enviar correo a {lead}",
@@ -490,7 +488,6 @@
     "result": {
       "title": {
         "search_businesses": "{count, plural, one {# lead entregado} other {# leads entregados}}",
-        "search_people": "{count, plural, one {# persona entregada} other {# personas entregadas}}",
         "import_leads": "{count, plural, one {# lead cargado} other {# leads cargados}}",
         "topup_batch": "{count, plural, one {# lead sumado al lote} other {# leads sumados al lote}}"
       },

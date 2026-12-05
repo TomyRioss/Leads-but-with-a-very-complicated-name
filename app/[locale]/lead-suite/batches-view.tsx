@@ -72,16 +72,6 @@ function useDisplayDate() {
   };
 }
 
-function KindTag({ kind }: { kind?: LeadBatch["kind"] }) {
-  const s = useTranslations("Search");
-  const person = kind === "person";
-  return (
-    <span className={`inline-flex min-h-5 w-fit items-center whitespace-nowrap rounded-full px-2 text-[11px] font-[650] ${person ? "bg-(--ash-800) text-(color:--paper)" : "bg-(--ash-150) text-(color:--ash-700)"}`}>
-      {s(person ? "batchKindPeople" : "batchKindBusiness")}
-    </span>
-  );
-}
-
 // Hoja de cálculo del lote: columnas por getLeadColumns/getLeadColumnValue, WhatsApp junto al teléfono y análisis bajo demanda.
 function LeadSpreadsheet({ full, leads, onEnrich, enrichingKey }: { full: boolean; leads: Lead[]; onEnrich: (lead: Lead, action: AnalysisColumn) => void; enrichingKey: string }) {
   const t = useTranslations("History");
@@ -214,7 +204,7 @@ export function LeadSuiteBatches() {
     let active = true;
     (async () => {
       try {
-        const firstResponse = await fetch("/api/batches?kind=all&page=1&perPage=100", { cache: "no-store" });
+        const firstResponse = await fetch("/api/batches?page=1&perPage=100", { cache: "no-store" });
         const firstPage = await firstResponse.json().catch(() => null) as { batches?: LeadBatch[]; totalPages?: number; error?: string; businessId?: string } | null;
         if (!active || !isForActiveBusiness(businessId, firstPage?.businessId)) return;
         if (!firstResponse.ok || !firstPage?.batches) throw new Error(firstPage?.error || t("errLoadHistory"));
@@ -223,7 +213,7 @@ export function LeadSuiteBatches() {
         for (let startPage = 2; startPage <= totalPages; startPage += 4) {
           const pageNumbers = Array.from({ length: Math.min(4, totalPages - startPage + 1) }, (_, index) => startPage + index);
           const pages = await Promise.all(pageNumbers.map(async (page) => {
-            const response = await fetch(`/api/batches?kind=all&page=${page}&perPage=100`, { cache: "no-store" });
+            const response = await fetch(`/api/batches?page=${page}&perPage=100`, { cache: "no-store" });
             const payload = await response.json().catch(() => null) as { batches?: LeadBatch[]; error?: string } | null;
             if (!response.ok || !payload?.batches) throw new Error(payload?.error || t("errLoadBatches"));
             return payload.batches;
@@ -332,7 +322,6 @@ export function LeadSuiteBatches() {
                 >
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <strong className="text-[13px] font-[650]">{t("tabTitle", { date: displayDate(batch.created_at), lot: batches.length - index })}</strong>
-                    <KindTag kind={batch.kind} />
                   </span>
                   {topic && <span className="truncate text-[13px] text-(color:--ink)">{topic}</span>}
                   <span className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs text-(color:--muted)">
@@ -363,7 +352,6 @@ export function LeadSuiteBatches() {
         <div className="min-w-0">
           <h3 id="ls-batch-heading" ref={headingRef} tabIndex={-1} className="m-0 flex flex-wrap items-center gap-2 text-[17px] font-[650] leading-tight text-(color:--ink) outline-none">
             {t("batchHeading", { lot: activeLotNumber, date: displayDate(activeBatch.created_at) })}
-            <KindTag kind={activeBatch.kind} />
           </h3>
           <p className="ls-muted mt-1! text-xs!">{[zoneOf(activeBatch), topicOf(activeBatch)].filter(Boolean).join(" · ")}</p>
         </div>

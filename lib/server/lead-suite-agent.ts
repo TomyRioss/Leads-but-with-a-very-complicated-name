@@ -29,6 +29,7 @@ import { getAccountMemory, rememberAccountFacts } from "@/lib/server/leadtita-me
 import { getMessageModelPresets } from "@/lib/message-model-presets";
 import { addMessageModel, listMessageModels, updateMessageModel, type MessageModel } from "@/lib/server/leadtita-message-models";
 import { getLeadtitaSkillBundle } from "@/lib/server/leadtita-skills";
+import { chatCacheRouting } from "@/lib/server/openrouter-cache";
 import { buildFixedSystemPrompt, buildPromptMessages, buildTurnContext, untrustedBlock } from "@/lib/server/leadtita-prompt";
 import { createTaint, isMcpResultMessage, isUntrustedSourceTool, MCP_CHAIN_LIMIT, mcpChainDepth, splitMcpResult } from "@/lib/leadtita-trust";
 import { CREDITS_PER_PAIN_ANALYSIS } from "@/lib/server/credits";
@@ -40,7 +41,7 @@ import { createCustomMcpProposal, discoverCustomMcpChatTools, revokeCustomMcpAut
 /** `hidden`: a user-role message the client fed back with an external MCP result (never typed by the person): untrusted data. */
 export type ChatMessage = { role: "user" | "assistant"; content: string; attachments?: AttachmentContext[]; hidden?: true };
 
-export const PENDING_KINDS = ["record_contact", "update_contact", "delete_contact", "update_status", "add_note", "add_lead", "analyze_pains", "search_businesses", "search_people", "import_leads", "import_contacts", "send_email", "send_email_batch", "create_meeting", "update_commercial_profile", "send_whatsapp_batch", "topup_batch", "filter_batch", "update_lead", "unsave_saved_leads", "delete_leads", "delete_message_model"] as const;
+export const PENDING_KINDS = ["record_contact", "update_contact", "delete_contact", "update_status", "add_note", "add_lead", "analyze_pains", "search_businesses", "import_leads", "import_contacts", "send_email", "send_email_batch", "create_meeting", "update_commercial_profile", "send_whatsapp_batch", "topup_batch", "filter_batch", "update_lead", "unsave_saved_leads", "delete_leads", "delete_message_model"] as const;
 export type PendingKind = (typeof PENDING_KINDS)[number];
 /** Contact fields a change may set. Every write goes through a signed proposal the user confirms. */
 export type ChangeData = { channel?: ContactChannel; message?: string; contactedAt?: string; status?: ContactStatus; notes?: string };
@@ -402,7 +403,7 @@ function pendingAction(userId: string, payload: ProposalInput): LeadSuiteAction 
 }
 
 /** Tarjetas que crean lotes o leads: llevan firmado el negocio donde se propusieron (si el usuario cambia de negocio antes de confirmar, no se mezclan). */
-const BUSINESS_CARD_KINDS: ReadonlySet<string> = new Set(["search_businesses", "search_people", "import_leads", "add_lead"]);
+const BUSINESS_CARD_KINDS: ReadonlySet<string> = new Set(["search_businesses", "import_leads", "add_lead"]);
 
 function propose(ctx: ToolContext, payload: ProposalInput) {
   if (ctx.proposals >= MAX_PROPOSALS_PER_TURN) return { error: "Too many changes in one turn; ask the user to confirm these first." };
@@ -663,7 +664,7 @@ export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessSc
 }
 
 /** `noTools`: the turn's tool budget is spent, so the model must answer in text (tool_choice "none"). */
-async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false) {
+async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false, conversationId?: string) {
   const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
   // UTF-8 bytes provide a conservative upper bound on text tokens; reserve space for provider chat wrappers.
   const promptBytes = Buffer.byteLength(JSON.stringify({ messages, tools }), "utf8");
@@ -674,7 +675,8 @@ async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFun
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: MODEL,
-      provider: { require_parameters: true, sort: "price" },
+      // No provider sort/order (they bypass sticky routing); stable session_id keeps the conversation on the provider with the warm cache.
+      ...chatCacheRouting({ conversationId, userId }),
       tools,
       ...(noTools ? { tool_choice: "none" } : {}),
       messages,
@@ -815,7 +817,8 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
     // A separate MCP session per turn keeps refs, attachments, proposals and the authenticated user isolated.
     // The model only sees tools discovered through MCP, and cannot access confirmation tools.
     let customProposalCount = 0;
-    const definitions = [...leadSuiteTools, ...remote.tools];
+    // Remote tools sorted by function name: the tools array is part of the cached prefix, so its order must not depend on discovery order.
+    const definitions = [...leadSuiteTools, ...[...remote.tools].sort((a, b) => (a.function.name < b.function.name ? -1 : a.function.name > b.function.name ? 1 : 0))];
     let mcp: Awaited<ReturnType<typeof connectLeadtitaMcp>>;
     try {
       mcp = await connectLeadtitaMcp(definitions, async (name, args) => {
@@ -849,7 +852,7 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
         // reported "conversation too long" (e.g. "a proposal for each lead" needs several tools per lead).
         const last = iteration === MAX_TOOL_ITERATIONS || toolCallsUsed >= MAX_TOOL_CALLS_PER_TURN;
         if (last) transcript.push({ role: "system", content: "Tool budget for this turn is used up. Reply now in the user's language: say briefly what you already did and what is still pending, and offer to continue with the rest in the next message. Do not call tools." });
-        const { content, toolCalls } = await callModel(opts.apiKey, transcript, mcp.tools, opts.signal, opts.userId, last).catch((error: unknown) => {
+        const { content, toolCalls } = await callModel(opts.apiKey, transcript, mcp.tools, opts.signal, opts.userId, last, opts.conversationId).catch((error: unknown) => {
           // A third-party MCP with a schema the AI provider rejects: retry once without it (nothing ran yet), else name the MCP.
           if (remote.tools.length && error instanceof Error && /^OpenRouter responded 400/.test(error.message) && /schema|tool|function|parameter/i.test(error.message)) {
             if (toolCallsUsed === 0 && !opts.signal?.aborted) throw new RemoteToolsUnavailable(customServerNames(remote));
@@ -951,7 +954,6 @@ function toolProgressLabel(name: string, locale: "es" | "en", remoteOperation?: 
     suggest_messages: ["Redactando mensajes…", "Drafting messages…"],
     propose_add_lead: ["Preparando el nuevo lead…", "Preparing new lead…"],
     propose_search_businesses: ["Preparando la búsqueda de negocios…", "Preparing business search…"],
-    propose_search_people: ["Preparando la búsqueda de personas…", "Preparing people search…"],
     propose_filter_batch: ["Preparando el filtro del lote…", "Preparing batch filter…"],
     propose_update_lead: ["Preparando el cambio del lead…", "Preparing lead update…"],
     update_commercial_profile: ["Guardando el perfil comercial…", "Saving commercial profile…"],
@@ -993,7 +995,7 @@ function toolProgressDetail(name: string, rawArgs: string, ctx: ToolContext) {
     const description = [keywords, place].filter(Boolean).join(" · ");
     if (description) parts.push(`${ctx.locale === "en" ? "Batch" : "Lote"}: ${description}`);
   }
-  if ((name === "search_leads" || name === "propose_search_people") && typeof args.query === "string") {
+  if (name === "search_leads" && typeof args.query === "string") {
     parts.push(`${ctx.locale === "en" ? "Search" : "Búsqueda"}: ${args.query.slice(0, 90)}`);
   }
   if (name === "propose_search_businesses") {

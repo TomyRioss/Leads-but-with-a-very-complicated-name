@@ -10,7 +10,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return { title: t("pageTitle"), robots: { index: false, follow: false } };
 }
 
-// Shell estático: la sesión se resuelve en el cliente (getSession/peekSessionUser), igual que lead-suite y personas.
+// Shell estático: la sesión se resuelve en el cliente (getSession/peekSessionUser), igual que lead-suite.
 export default async function Page({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);

@@ -449,7 +449,6 @@ const AGENT_TOOLS: { name: string; agent: string; scope: Scope; annotations: Too
   { name: "update_commercial_profile", agent: "update_commercial_profile", scope: "write", annotations: WRITE, proposal: true },
   { name: "propose_delete_contact", agent: "propose_delete_contact", scope: "write", annotations: DESTRUCTIVE, proposal: true },
   { name: "propose_search_businesses", agent: "propose_search_businesses", scope: "credits", annotations: WRITE, proposal: true },
-  { name: "propose_search_people", agent: "propose_search_people", scope: "credits", annotations: WRITE, proposal: true },
   // Free analyses run right away (the chat does the same); paid ones are proposed.
   { name: "propose_analyze_pains", agent: "propose_analyze_pains", scope: CREDITS_PER_PAIN_ANALYSIS > 0 ? "credits" : "write", annotations: WRITE, proposal: CREDITS_PER_PAIN_ANALYSIS > 0 },
   { name: "propose_filter_batch", agent: "propose_filter_batch", scope: "credits", annotations: DESTRUCTIVE, proposal: true },

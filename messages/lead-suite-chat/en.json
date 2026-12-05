@@ -186,7 +186,6 @@
       "add_lead": "Done: added **{lead}** to your Manual batch. [Open history]({href})",
       "analyze_pains": "Done: analyzed **{lead}**. Pains: {tags}. Want me to draft a message?",
       "search_businesses": "Done: {delivered} leads delivered, {charged} credits charged. [Open the batch]({href})",
-      "search_people": "Done: {delivered} people delivered, {charged} credits charged. [Open the batch]({href})",
       "import_leads": "Done: loaded {created, plural, one {# lead} other {# leads}} from **{lead}**; skipped {skipped} (already existed or no name){failed, plural, =0 {} other {, # failed}}. [Open history]({href})",
       "import_contacts": "Done: logged {created, plural, one {# contact} other {# contacts}} from **{lead}**; skipped {skipped} already logged{failed, plural, =0 {} other {, # failed}}.",
       "send_email": "Done: emailed **{lead}** from your Gmail and logged it in Lead Suite.",
@@ -382,7 +381,7 @@
     "irreversible": "This can't be undone.",
     "typing": "Thinking",
     "typingElapsed": "Elapsed: {time}",
-    "jumpToLatest": "Jump to latest",
+    "jumpToLatest": "New messages",
     "summary": "Summary",
     "titles": {
       "record_contact": "Log contact with {lead}",
@@ -393,7 +392,6 @@
       "add_lead": "Add {lead} to your leads",
       "analyze_pains": "Analyze the pains of {lead}",
       "search_businesses": "Find {count} {query}{hasPlace, select, yes { in {place}} other {}}",
-      "search_people": "Find {count, plural, one {# person} other {# people}}: {query}{hasPlace, select, yes { in {place}} other {}}",
       "import_leads": "Load {count, plural, one {# lead} other {# leads}} from {file}",
       "import_contacts": "Log {count, plural, one {# contact} other {# contacts}} from {file}",
       "send_email": "Email {lead}",
@@ -490,7 +488,6 @@
     "result": {
       "title": {
         "search_businesses": "{count, plural, one {# lead delivered} other {# leads delivered}}",
-        "search_people": "{count, plural, one {# person delivered} other {# people delivered}}",
         "import_leads": "{count, plural, one {# lead loaded} other {# leads loaded}}",
         "topup_batch": "{count, plural, one {# lead added to the batch} other {# leads added to the batch}}"
       },

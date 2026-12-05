@@ -26,17 +26,13 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const page = Number(query.get("page") || 1);
   const perPage = Number(query.get("perPage") || defaultPerPage);
-  const kind = query.get("kind") || "business";
-  if (kind !== "business" && kind !== "person" && kind !== "all") {
-    return NextResponse.json({ error: t("invalidRequestBody") }, { status: 400 });
-  }
   if (!Number.isInteger(page) || page < 1 || page > 100_000 || !Number.isInteger(perPage) || perPage < 1 || perPage > 100) {
     return NextResponse.json({ error: t("invalidPage") }, { status: 400 });
   }
 
   try {
-    // kind: business (default; legacy batches have kind ""), person, or all. Fixed literals only; user and business ids come from the verified scope.
-    const kindFilter = kind === "all" ? "" : kind === "person" ? ` && kind = "person"` : ` && (kind = "" || kind = "business")`;
+    // Business batches only (legacy batches have kind ""). Fixed literals only; user and business ids come from the verified scope.
+    const kindFilter = ` && (kind = "" || kind = "business")`;
     const scope = await resolveBusinessScope(session.user.id);
     const response = await withScope(scope, (filters) => pocketBaseFetch<{
       items: LeadBatch[];

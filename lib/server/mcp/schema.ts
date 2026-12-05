@@ -47,7 +47,7 @@ export function toMcpDescription(description: string, proposal: boolean) {
 }
 
 const SEND_KINDS = new Set(["send_email", "send_email_batch", "send_whatsapp_batch", "create_meeting"]);
-const CREDIT_KINDS = new Set(["search_businesses", "search_people", "topup_batch"]);
+const CREDIT_KINDS = new Set(["search_businesses", "topup_batch"]);
 
 /** Scope a signed change needs at confirm time (also checked when it's proposed). */
 export function scopeForKind(kind: string, credits: number): Scope {

@@ -18,7 +18,7 @@ Medido con curl contra el dev server local (`localhost:3000`) con la cuenta de p
 
 | Qué | Dónde | Vigencia | Invalidación | Por qué es seguro |
 |---|---|---|---|---|
-| Sesión `/api/auth/me`: una sola promesa compartida por pestaña | `lib/client/session.ts` (`getSession`) | 15 s; los errores y "sin sesión" no se reutilizan | `invalidateSession()` en logout (buscar, historial, personas) y antes de releer créditos (personas). `setSessionCredits()` cuando search/analysis devuelven créditos (buscar, historial, personas). Si analysis no devuelve créditos en historial, se invalida. | Vive en la memoria del módulo de esa pestaña. No es una caché HTTP ni compartida. El logout la borra, así que otro usuario en la misma pestaña no la ve. El TTL de 15 s acota la desactualización entre pestañas. |
+| Sesión `/api/auth/me`: una sola promesa compartida por pestaña | `lib/client/session.ts` (`getSession`) | 15 s; los errores y "sin sesión" no se reutilizan | `invalidateSession()` en logout (buscar, historial) y antes de releer créditos. `setSessionCredits()` cuando search/analysis devuelven créditos (buscar, historial). Si analysis no devuelve créditos en historial, se invalida. | Vive en la memoria del módulo de esa pestaña. No es una caché HTTP ni compartida. El logout la borra, así que otro usuario en la misma pestaña no la ve. El TTL de 15 s acota la desactualización entre pestañas. |
 | Carga inicial de /buscar: auth, `/api/status` y `/api/batches` en paralelo (antes, en serie) | `app/[locale]/buscar/page.tsx` | n/a | n/a | El servidor sigue validando la sesión en cada request. Sin sesión, `/api/batches` responde 401 y se descarta. |
 | `/api/stats` (métricas públicas de la landing) | `app/api/stats/route.ts`: `Cache-Control: public, max-age=30, s-maxage=30, stale-while-revalidate=60`. `app/landing/live-metrics.tsx` dejó de usar `cache: "no-store"`. | 30 s, más 60 s de SWR | Por tiempo | Datos globales sin usuario, con el mismo TTL que la caché en memoria que ya existía. Ahora el CDN y el navegador absorben el polling de 15 s. |
 
@@ -44,7 +44,6 @@ Requests a `/api/auth/me` por carga:
 |---|---|---|
 | /buscar | 2 en dev (StrictMode duplica el effect); 1 en prod | 1. Navegar desde otra página en menos de 15 s: 0 |
 | /historial | 2 en dev / 1 en prod | 1. Navegación en menos de 15 s: 0 (ahorra unos 240 ms) |
-| /personas | 2 en dev / 1 en prod, más 1 tras cada búsqueda | 1, y 1 al releer créditos |
 | landing `/api/stats` | 1 request de red cada 15 s | 1 cada 30 s (las demás salen de la caché del navegador) |
 
 ## ORQ-1-0124: consumidores restantes e invalidación en login

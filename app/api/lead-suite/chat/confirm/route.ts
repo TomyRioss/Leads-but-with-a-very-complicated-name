@@ -6,7 +6,7 @@ import { uiError } from "@/lib/server/public-error";
 import { errorTranslator, resolveLocale } from "@/lib/server/locale";
 import { confirmLeadtitaViaMcp } from "@/lib/server/mcp/leadtita-confirm";
 
-// Confirmed lead searches run here (through /api/search and /api/people/search), so allow their full duration.
+// Confirmed lead searches run here (through /api/search), so allow their full duration.
 export const maxDuration = 300;
 // Import cards carry their signed rows (up to 2,000).
 const MAX_BODY_BYTES = 3_000_000;

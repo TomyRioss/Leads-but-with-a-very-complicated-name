@@ -11,7 +11,7 @@ export function isDevEnvironment(): boolean {
  * Dev features: funcionalidades en prueba que saldrán a producción pronto.
  * Para lanzar una, sacala de esta lista.
  */
-export const DEV_FEATURES = ["people_search"] as const;
+export const DEV_FEATURES = [] as const;
 export type DevFeature = (typeof DEV_FEATURES)[number];
 
 export function isDevFeatureEnabled(name: DevFeature | string): boolean {
