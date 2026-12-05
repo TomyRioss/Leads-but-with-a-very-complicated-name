@@ -2,13 +2,14 @@
 
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Mail, MessageCircle, type LucideIcon } from "lucide-react";
+import type { IconType } from "react-icons";
+import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { CARD, FOCUS, requestJson } from "@/app/workspace/workspace-ui";
 import { useTeamError } from "./team-ui";
 import type { SellerChannels } from "./teams-types";
 
 type Channel = keyof SellerChannels;
-const CHANNELS: { key: Channel; Icon: LucideIcon }[] = [{ key: "gmail", Icon: Mail }, { key: "whatsapp", Icon: MessageCircle }];
+const CHANNELS: { key: Channel; Icon: IconType; color: string }[] = [{ key: "gmail", Icon: SiGmail, color: "#ea4335" }, { key: "whatsapp", Icon: SiWhatsapp, color: "var(--whatsapp)" }];
 
 type Props = {
   value: SellerChannels;
@@ -42,13 +43,13 @@ export function ChannelsPanel({ value, onChange, onError }: Props) {
       <h2 id={`${uid}-title`} className="text-lg font-bold tracking-tight">{t("title")}</h2>
       <p className="mt-1 text-sm text-(color:--muted)">{t("intro")}</p>
       <ul className="mt-4 divide-y divide-(color:--line)">
-        {CHANNELS.map(({ key, Icon }) => {
+        {CHANNELS.map(({ key, Icon, color }) => {
           const on = value[key];
           const labelId = `${uid}-${key}-label`;
           const hintId = `${uid}-${key}-hint`;
           return (
             <li key={key} className="flex items-start gap-4 py-4 first:pt-0 last:pb-0">
-              <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-(--ash-100) text-(color:--ash-800)"><Icon size={18} aria-hidden="true" /></span>
+              <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg bg-(--ash-100)"><Icon size={18} color={color} aria-hidden="true" /></span>
               <div className="min-w-0 flex-1">
                 <p id={labelId} className="text-sm font-semibold text-(color:--ink)">{t(`${key}.label`)}</p>
                 <p id={hintId} className="mt-0.5 text-sm text-(color:--muted)">{t(`${key}.hint`)}</p>
