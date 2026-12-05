@@ -24,9 +24,10 @@ export function ChannelIcon({ channel, size = 16 }: { channel: TemplateChannel; 
 type Form = { name: string; subject: string; body: string };
 type Mode = "manual" | "ai";
 
-/** Crear (con `template` ausente) o editar una plantilla. Crear permite escribirla a mano o pedirle el borrador a Leadtita. */
-export function TemplateDialog({ template, initialChannel, businessName, businessDomain = "", onClose, onSaved }: {
+/** Crear (con `template` ausente) o editar una plantilla. Crear permite escribirla a mano o pedirle el borrador a Leadtita; `seed` precarga nombre y mensaje (duplicar un predefinido). */
+export function TemplateDialog({ template, seed, initialChannel, businessName, businessDomain = "", onClose, onSaved }: {
   template: ProposalTemplate | null;
+  seed?: { name: string; body: string };
   initialChannel: TemplateChannel;
   businessName: string;
   businessDomain?: string;
@@ -39,7 +40,7 @@ export function TemplateDialog({ template, initialChannel, businessName, busines
   const editing = template !== null;
   const [channel, setChannel] = useState<TemplateChannel>(template?.channel ?? initialChannel);
   const [mode, setMode] = useState<Mode>("manual");
-  const [form, setForm] = useState<Form>({ name: template?.name ?? "", subject: template?.subject ?? "", body: template?.body ?? "" });
+  const [form, setForm] = useState<Form>({ name: template?.name ?? seed?.name ?? "", subject: template?.subject ?? "", body: template?.body ?? seed?.body ?? "" });
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "generate">("");
   const [error, setError] = useState("");

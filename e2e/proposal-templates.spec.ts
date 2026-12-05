@@ -15,6 +15,9 @@ const seed = () => [
   template("t2", "whatsapp", "Seguimiento corto", "Hola, ¿pudieron ver el catálogo?", "2026-11-23T10:00:00.000Z"),
 ];
 
+// Predefinidas de código (lib/message-model-presets.ts): se ven siempre en la pestaña, en el idioma activo.
+const PRESETS = ["Desarrollo Web", "SaaS", "Agencias"];
+
 type Options = { templates?: ReturnType<typeof template>[]; businesses?: unknown[]; listStatus?: number; listError?: string; generateStatus?: number };
 
 async function mockApi(page: Page, options: Options = {}) {
@@ -118,7 +121,7 @@ test("PLANTILLAS PROPUESTAS: filtra por canal", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Seguimiento corto" })).toHaveCount(0);
   await filter.getByRole("button", { name: /Todas/ }).click();
-  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(2);
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(2 + PRESETS.length);
 });
 
 test("PLANTILLAS PROPUESTAS > Crear (a mano): guarda una plantilla de WhatsApp", async ({ page }) => {
@@ -203,11 +206,85 @@ test("PLANTILLAS PROPUESTAS > Eliminar: pide confirmación y borra", async ({ pa
   expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
 });
 
-test("PLANTILLAS PROPUESTAS: estado vacío invita a crear", async ({ page }) => {
+test("PLANTILLAS PROPUESTAS: sin plantillas propias muestra las predefinidas y un aviso", async ({ page }) => {
   await mockApi(page, { templates: [] });
   await page.goto("/campanas?tab=plantillas");
-  await expect(page.getByRole("heading", { name: "Todavía no tenés plantillas" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Crear" })).toHaveCount(2);
+  await expect(page.getByText("Todavía no creaste plantillas propias")).toBeVisible();
+  for (const name of PRESETS) await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  await expect(page.getByText("3 plantillas", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crear", exact: true })).toBeEnabled();
+});
+
+test("PLANTILLAS PROPUESTAS: las predefinidas llevan badge, cuentan en el contador y en los filtros", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await expect(page.getByText("5 plantillas", { exact: true })).toBeVisible();
+  const presetCards = page.locator("[data-preset]");
+  await expect(presetCards).toHaveCount(3);
+  await expect(presetCards.getByText("Predefinido", { exact: true })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /Editar (Desarrollo Web|SaaS|Agencias)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Eliminar (Desarrollo Web|SaaS|Agencias)/ })).toHaveCount(0);
+  const filter = page.getByRole("group", { name: "Filtrar por canal" });
+  await expect(filter.getByRole("button", { name: /Todas/ })).toContainText("5");
+  await expect(filter.getByRole("button", { name: /Gmail/ })).toContainText("4");
+  await filter.getByRole("button", { name: /WhatsApp/ }).click();
+  await expect(page.getByRole("heading", { name: "Seguimiento corto" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Primer contacto" })).toHaveCount(0);
+  for (const name of PRESETS) await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+});
+
+test("PLANTILLAS PROPUESTAS > Duplicar predefinida: abre el diálogo con el texto y se guarda como plantilla propia", async ({ page }) => {
+  const calls = await mockApi(page, { templates: [] });
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Duplicar SaaS" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await expect(dialog.getByLabel("Nombre de la plantilla")).toHaveValue("SaaS (copia)");
+  await expect(dialog.getByLabel("Mensaje")).toHaveValue(/^Hola, ¿qué tal\? Soy \[nombre\], de \[producto\]\./);
+  await dialog.getByRole("button", { name: "WhatsApp" }).click();
+  await dialog.getByLabel("Mensaje").fill("Hola [nombre], mi versión editada");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByRole("heading", { name: "SaaS (copia)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "SaaS", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByText("4 plantillas", { exact: true })).toBeVisible();
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ channel: "whatsapp", name: "SaaS (copia)", subject: "", body: "Hola [nombre], mi versión editada" });
+});
+
+test("PLANTILLAS PROPUESTAS: la predefinida muestra el contexto de uso desplegable", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  const card = page.getByRole("article", { name: "Desarrollo Web" });
+  await expect(card.getByText("Lo que lo hace funcionar")).toBeHidden();
+  await card.getByText("Cómo usarlo").click();
+  await expect(card.getByText("Lo que lo hace funcionar")).toBeVisible();
+});
+
+test("PLANTILLAS PROPUESTAS: las predefinidas salen en inglés con locale en", async ({ page }) => {
+  await mockApi(page, { templates: [] });
+  await page.goto("/en/campanas?tab=plantillas");
+  await expect(page.getByRole("heading", { name: "Web Development", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agencies", level: 2 })).toBeVisible();
+  await expect(page.locator("[data-preset]").first().getByText("Preset", { exact: true })).toBeVisible();
+});
+
+test("PLANTILLAS PROPUESTAS: si la caché del negocio activo quedó vieja, se alinea en vez de cargar para siempre", async ({ page }) => {
+  await mockApi(page);
+  let listCalls = 0;
+  let businessCalls = 0;
+  // La caché de la sesión apunta a b-viejo; el servidor responde con b1 y la lista de negocios refrescada ya trae b1 activo.
+  await page.addInitScript(() => sessionStorage.setItem("leadta.businesses", JSON.stringify({ businesses: [{ id: "b-viejo", name: "Viejo", domain: "", summary: "", location: "", country: "", headline: "", valueProps: [], buyerSearches: [], competitors: [], created: "2026-11-01T10:00:00.000Z" }], activeId: "b-viejo" })));
+  await page.route(/\/api\/businesses(\/|\?|$)/, async (route) => {
+    businessCalls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 1200)); // la lista llega después que las plantillas: el id de la caché sigue viejo
+    return route.fulfill({ json: { businesses: [{ id: "b1", name: "Loruppa", domain: "loruppa.com", summary: "", location: "", country: "", headline: "", valueProps: [], buyerSearches: [], competitors: [], created: "2026-11-20T10:00:00.000Z" }], activeId: "b1" } });
+  });
+  await page.route(/\/api\/proposal-templates(\?|$)/, (route) => {
+    listCalls += 1;
+    return route.fulfill({ json: { businessId: "b1", templates: [template("t1", "gmail", "Primer contacto", "Hola {nombre_lead}", "2026-11-24T10:00:00.000Z")] } });
+  });
+  await page.goto("/campanas?tab=plantillas");
+  await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
+  expect(businessCalls).toBeGreaterThan(0);
+  expect(listCalls).toBeGreaterThan(1);
 });
 
 test("PLANTILLAS PROPUESTAS: sin negocio pide crear uno", async ({ page }) => {
@@ -296,4 +373,14 @@ test("PLANTILLAS PROPUESTAS > Crear: el diálogo con vista previa no desborda en
   await dialog.getByLabel("Mensaje").fill("Hola {nombre_lead}");
   await expect(dialog.getByTestId("template-preview")).toBeVisible();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test("PLANTILLAS PROPUESTAS: en móvil las predefinidas se ven, cuentan y no desbordan", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await mockApi(page, { templates: [] });
+  await page.goto("/campanas?tab=plantillas");
+  await expect(page.getByText("3 plantillas", { exact: true })).toBeVisible();
+  for (const name of PRESETS) await expect(page.getByRole("heading", { name, level: 2 })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Duplicar Desarrollo Web" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 });
