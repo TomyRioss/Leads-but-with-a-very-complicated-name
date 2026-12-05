@@ -76,13 +76,14 @@ export async function HowItWorks() {
         <h2 id="lp-how-title">{t.rich("title", { green: (chunks) => <span className="text-(color:--lime-dark)">{chunks}</span> })}</h2>
         <p className="lp-lead">{t("intro")}</p>
       </div>
-      {/* Riel: vertical en mobile (línea a la izquierda de los nodos), horizontal desde md (línea entre los nodos). */}
+      {/* Riel: en mobile cada paso menos el último dibuja su tramo hasta el círculo siguiente (la línea termina en el último paso); desde md, una línea horizontal entre los nodos. */}
       <ol className="relative m-0 grid list-none gap-10 p-0 md:grid-cols-3 md:gap-8">
-        <span aria-hidden="true" className="absolute top-2 bottom-2 left-[17px] w-px bg-(--ash-300) md:top-[calc(10rem+2.375rem)] md:right-[16.6%] md:bottom-auto md:left-[16.6%] md:h-px md:w-auto" />
+        <span aria-hidden="true" className="absolute top-[calc(10rem+2.375rem)] right-[16.6%] left-[16.6%] hidden h-px bg-(--ash-300) md:block" />
         {steps.map((step, index) => {
           const Preview = PREVIEWS[index];
           return (
             <li key={step.title} className="relative grid grid-cols-[36px_minmax(0,1fr)] gap-x-4 gap-y-4 md:grid-cols-1 md:content-start md:justify-items-center md:gap-y-5 md:text-center">
+              {index < steps.length - 1 ? <span aria-hidden="true" className="absolute top-[18px] -bottom-[58px] left-[17px] w-px bg-(--ash-300) md:hidden" /> : null}
               <div className="col-start-2 w-full md:col-start-1">{Preview ? <Preview preview={preview} /> : null}</div>
               <span className="relative z-10 col-start-1 row-start-1 grid size-9 place-items-center self-start rounded-full bg-(--ash-950) text-sm font-semibold text-(color:--lime) tabular-nums ring-4 ring-(--ash-100) md:row-start-2" aria-hidden="true">{index + 1}</span>
               <div className="col-start-2 grid gap-1.5 md:col-start-1 md:max-w-[30ch]">

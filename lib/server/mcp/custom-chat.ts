@@ -165,7 +165,7 @@ export async function confirmCustomMcpProposal(input: { actorId: string; convers
     perPage: "1", skipTotal: "1", fields: "id,user,conversation_id,business,connection,operation,arguments,expires_at",
   });
   const proposal = (await pocketBaseFetch<{ items: ProposalRow[] }>(`${PROPOSALS}?${params}`)).items[0];
-  if (!proposal || proposal.user !== input.actorId || proposal.conversation_id !== input.conversationId || (proposal.business ?? "") !== input.businessId) throw Object.assign(new Error("MCP proposal is unavailable."), { code: "unavailable" });
+  if (!proposal || proposal.user !== input.actorId || proposal.conversation_id !== input.conversationId || (proposal.business ?? "") !== input.businessId) throw Object.assign(new Error("MCP proposal is unavailable."), { code: "not_found" });
   if (Date.parse(proposal.expires_at.replace(" ", "T")) <= Date.now()) throw Object.assign(new Error("MCP proposal expired."), { code: "expired" });
 
   // Re-read credentials now. The service enforces current account/business plan and active membership.

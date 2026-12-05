@@ -3,6 +3,11 @@ import { isIP } from "node:net";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
+/** The server URL or the address it resolves to is not acceptable. Routes map this type to a 400, never match on messages. */
+export class CustomMcpUrlError extends Error {
+  constructor(message: string) { super(message); this.name = "CustomMcpUrlError"; }
+}
+
 const MAX_URL_LENGTH = 2_048;
 const MAX_REQUEST_BYTES = 1_048_576;
 const MAX_RESPONSE_BYTES = 2_097_152;
@@ -15,7 +20,7 @@ const STREAM_IDLE_TIMEOUT_MS = 30_000;
 
 function assertGlobalIPv4(address: string): void {
   const n = address.split(".").map(Number);
-  if (n.length !== 4 || n.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) throw new Error("Invalid MCP server address.");
+  if (n.length !== 4 || n.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) throw new CustomMcpUrlError("Invalid MCP server address.");
   const [a, b, c] = n;
   const denied = a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
@@ -24,20 +29,20 @@ function assertGlobalIPv4(address: string): void {
     (a === 192 && b === 88 && c === 99) || (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) ||
     (a === 203 && b === 0 && c === 113) || a === 255;
-  if (denied) throw new Error("MCP server must resolve only to public IP addresses.");
+  if (denied) throw new CustomMcpUrlError("MCP server must resolve only to public IP addresses.");
 }
 
 function ipv6Words(address: string): number[] {
   const halves = address.toLowerCase().split("::");
-  if (halves.length > 2) throw new Error("Invalid MCP server address.");
+  if (halves.length > 2) throw new CustomMcpUrlError("Invalid MCP server address.");
   const parse = (part: string) => part ? part.split(":").map((word) => {
-    if (!/^[0-9a-f]{1,4}$/.test(word)) throw new Error("Invalid MCP server address.");
+    if (!/^[0-9a-f]{1,4}$/.test(word)) throw new CustomMcpUrlError("Invalid MCP server address.");
     return Number.parseInt(word, 16);
   }) : [];
   const left = parse(halves[0]);
   const right = parse(halves[1] ?? "");
   const zeros = halves.length === 2 ? 8 - left.length - right.length : 0;
-  if (zeros < 0 || (halves.length === 1 && left.length !== 8)) throw new Error("Invalid MCP server address.");
+  if (zeros < 0 || (halves.length === 1 && left.length !== 8)) throw new CustomMcpUrlError("Invalid MCP server address.");
   return [...left, ...Array(zeros).fill(0), ...right];
 }
 
@@ -50,7 +55,7 @@ function assertGlobalAddress(address: string): number {
     if (mapped) {
       const v4 = `${words[6] >> 8}.${words[6] & 255}.${words[7] >> 8}.${words[7] & 255}`;
       assertGlobalIPv4(v4);
-      throw new Error("IPv4-mapped MCP server addresses are not allowed.");
+      throw new CustomMcpUrlError("IPv4-mapped MCP server addresses are not allowed.");
     }
     // Global unicast only. Exclude IANA special-purpose 2001::/23,
     // documentation, and 6to4 (which can encapsulate private IPv4).
@@ -58,16 +63,16 @@ function assertGlobalAddress(address: string): number {
     const special2001 = words[0] === 0x2001 && words[1] <= 0x01ff;
     const documentation = words[0] === 0x2001 && words[1] === 0x0db8;
     const sixToFour = words[0] === 0x2002;
-    if (!globalUnicast || special2001 || documentation || sixToFour) throw new Error("MCP server must resolve only to public IP addresses.");
-  } else throw new Error("Invalid MCP server address.");
+    if (!globalUnicast || special2001 || documentation || sixToFour) throw new CustomMcpUrlError("MCP server must resolve only to public IP addresses.");
+  } else throw new CustomMcpUrlError("Invalid MCP server address.");
   return family;
 }
 
 export function normalizeCustomMcpUrl(input: string): string {
-  if (typeof input !== "string" || input.length === 0 || input.length > MAX_URL_LENGTH) throw new Error("Invalid MCP server URL.");
+  if (typeof input !== "string" || input.length === 0 || input.length > MAX_URL_LENGTH) throw new CustomMcpUrlError("Invalid MCP server URL.");
   let url: URL;
-  try { url = new URL(input); } catch { throw new Error("Invalid MCP server URL."); }
-  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error("MCP server URL must use HTTPS and must not contain credentials or a fragment.");
+  try { url = new URL(input); } catch { throw new CustomMcpUrlError("Invalid MCP server URL."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new CustomMcpUrlError("MCP server URL must use HTTPS and must not contain credentials or a fragment.");
   const host = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
   if (isIP(host)) assertGlobalAddress(host);
   return url.toString();
@@ -84,7 +89,7 @@ export async function validatePublicMcpUrl(input: string): Promise<string> {
       timeout = setTimeout(() => reject(new Error("MCP DNS lookup timed out.")), DNS_TIMEOUT_MS);
     });
     const addresses = await Promise.race([lookup(hostname, { all: true, verbatim: true }), timedOut]);
-    if (addresses.length === 0) throw new Error("MCP server has no public DNS address.");
+    if (addresses.length === 0) throw new CustomMcpUrlError("MCP server has no public DNS address.");
     for (const record of addresses) assertGlobalAddress(record.address);
     return normalized;
   } finally { if (timeout) clearTimeout(timeout); }
@@ -165,7 +170,7 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
     catch (error) { return fail(error); }
     finally { if (timeout) clearTimeout(timeout); if (onAbort) operationSignal.removeEventListener("abort", onAbort); }
   }
-  if (addresses.length === 0) return fail(new Error("MCP server has no public DNS address."));
+  if (addresses.length === 0) return fail(new CustomMcpUrlError("MCP server has no public DNS address."));
   try { for (const record of addresses) assertGlobalAddress(record.address); }
   catch (error) { return fail(error); }
   const pinned = addresses[0];

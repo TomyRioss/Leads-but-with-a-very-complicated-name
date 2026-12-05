@@ -3,10 +3,10 @@ import { getCurrentUser } from "@/lib/server/auth";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { getBusiness } from "@/lib/server/workspace/repository";
-import { createCustomMcpConnection, deleteCustomMcpConnection, listCustomMcpConnectionsForManagement, getCustomMcpCredentials, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
+import { createCustomMcpConnection, CustomMcpLimitError, deleteCustomMcpConnection, listCustomMcpConnectionsForManagement, getCustomMcpCredentials, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { startCustomMcpOAuth } from "@/lib/server/mcp/custom-oauth";
 import { sameOrigin } from "@/app/api/integrations/google/_shared";
-import { openCustomMcp } from "@/lib/server/mcp/custom-transport";
+import { CustomMcpUrlError, openCustomMcp } from "@/lib/server/mcp/custom-transport";
 import { resolveLocale } from "@/lib/server/locale";
 
 const noStore = (response: NextResponse) => { response.headers.set("Cache-Control", "no-store"); return response; };
@@ -133,8 +133,8 @@ export async function POST(request: Request) {
   } catch (error) {
     // A server that cannot initialize and list tools is not stored as a successful connection.
     if (createdRowId) await deleteCustomMcpConnection(ownerId, createdRowId, scope as CustomMcpScope, businessId).catch(() => false);
-    if (error instanceof Error && /URL|HTTPS|query|fragment/i.test(error.message)) return json({ error: "invalid_url" }, 400);
-    if (error instanceof Error && /Connection limit reached/.test(error.message)) return json({ error: "connection_limit" }, 409);
+    if (error instanceof CustomMcpUrlError) return json({ error: "invalid_url" }, 400);
+    if (error instanceof CustomMcpLimitError) return json({ error: "connection_limit" }, 409);
     console.error("Custom MCP connection create failed", error instanceof Error ? error.name : "unknown");
     return json({ error: "service_unavailable" }, 503);
   }

@@ -5,7 +5,7 @@ import { useId, useRef, useState } from "react";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { useTranslations } from "next-intl";
 
-function getWhatsAppNumber(phone: string) {
+export function getWhatsAppNumber(phone: string) {
   const normalized = phone.trim();
   if (!/^(?:\+|00)[\d\s().-]+$/.test(normalized)) return null;
 

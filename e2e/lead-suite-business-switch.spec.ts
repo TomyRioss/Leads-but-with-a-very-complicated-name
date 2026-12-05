@@ -68,7 +68,7 @@ const shot = async (page: Page, name: string) => { if (process.env.SHOTS_DIR) aw
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Navegación principal" });
 async function switchTo(page: Page, from: string, to: string) {
-  await nav(page).getByRole("button", { name: `Negocio activo: ${from}`, exact: true }).click();
+  await nav(page).getByRole("button", { name: `Espacio de Trabajo: ${from}`, exact: true }).click();
   await page.getByRole("menu", { name: "Tus negocios" }).getByRole("menuitem", { name: to }).click();
 }
 

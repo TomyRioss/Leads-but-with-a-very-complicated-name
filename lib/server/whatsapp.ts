@@ -3,7 +3,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/min";
 import { getUserLead } from "@/lib/server/lead-suite";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { getActiveBusinessId } from "@/lib/server/workspace/active";
-import { getBusiness } from "@/lib/server/workspace/repository";
+import { getBusiness, listOwnedBusinesses } from "@/lib/server/workspace/repository";
 
 // Client for the WhatsApp worker (services/whatsapp-worker, Baileys). One linked WhatsApp per business (the user's
 // active one, resolved here on the server); plan, credits and the worker's monthly cap stay per account, so every call
@@ -165,12 +165,34 @@ async function getCheckAccountId() {
   return checkAccountId;
 }
 
-/** Staff checking session, resolved per call (the staff may switch its active business). */
+const CHECK_SESSION_TTL_MS = 60_000;
+const CHECK_SESSION_CANDIDATES_MAX = 8;
+let checkSession: { key: string; at: number } | null = null;
+
+/**
+ * Staff checking session: the first of the staff's own sessions that is connected (active business first, then its other
+ * businesses, then the legacy user-keyed one). The active business alone is not enough: the staff creates/switches businesses
+ * (explore flow) and the new one has no linked WhatsApp, which left every check "unavailable" while a linked session existed.
+ */
 async function checkSessionPath(suffix = "") {
   const staffId = await getCheckAccountId();
-  // ponytail: staff without an active business keeps its legacy user-keyed session.
-  const key = (await getActiveBusinessId(staffId).catch(() => "")) || staffId;
-  return workerSessionPath(key, staffId, suffix);
+  const now = Date.now();
+  if (checkSession && now - checkSession.at < CHECK_SESSION_TTL_MS) return workerSessionPath(checkSession.key, staffId, suffix);
+  const active = await getActiveBusinessId(staffId).catch(() => "");
+  const owned = await listOwnedBusinesses(staffId).catch(() => []);
+  const keys = [...new Set([active, ...owned.map((business) => business.id), staffId].filter(Boolean))].slice(0, CHECK_SESSION_CANDIDATES_MAX);
+  for (const key of keys) {
+    const state = await worker<WhatsAppSession>(workerSessionPath(key, staffId)).catch((error) => {
+      if (error instanceof WhatsAppNotConnectedError) return null;
+      throw error;
+    });
+    if (state?.status === "connected") {
+      checkSession = { key, at: now };
+      return workerSessionPath(key, staffId, suffix);
+    }
+  }
+  checkSession = null;
+  throw new WhatsAppNotConnectedError();
 }
 
 /** phone digits (see whatsAppDigits) -> registered on WhatsApp; null when the lookup failed. Throws when the staff session is down. */
@@ -182,7 +204,10 @@ export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string
   for (let offset = 0; offset < unique.length; offset += CHECK_CHUNK) {
     if (offset) await new Promise((resolve) => setTimeout(resolve, CHECK_PAUSE_MS));
     const chunk = unique.slice(offset, offset + CHECK_CHUNK);
-    const { results } = await worker<{ results: Record<string, boolean | null> }>(path, { method: "POST", body: JSON.stringify({ phones: chunk }) }, ENQUEUE_TIMEOUT_MS);
+    const { results } = await worker<{ results: Record<string, boolean | null> }>(path, { method: "POST", body: JSON.stringify({ phones: chunk }) }, ENQUEUE_TIMEOUT_MS).catch((error) => {
+      checkSession = null; // the cached session may be the one that just dropped: resolve again next time
+      throw error;
+    });
     for (const phone of chunk) out.set(phone, typeof results[phone] === "boolean" ? results[phone] : null);
   }
   return out;
@@ -192,8 +217,11 @@ export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string
 export async function isWhatsAppCheckAvailable() {
   if (!isWhatsAppConfigured()) return false;
   try {
-    return (await worker<WhatsAppSession>(await checkSessionPath())).status === "connected";
-  } catch {
+    await checkSessionPath();
+    return true;
+  } catch (error) {
+    // Not connected / worker down / staff account missing: log the reason (never the secret) so "unavailable" can be told apart.
+    console.error("WhatsApp check session unavailable:", error instanceof Error ? `${error.name}: ${error.message}` : "unknown");
     return false;
   }
 }

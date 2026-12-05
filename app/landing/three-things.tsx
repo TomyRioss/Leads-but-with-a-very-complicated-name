@@ -15,7 +15,7 @@ export async function ThreeThings() {
   return (
     <section className="lp-section" id="edge" aria-labelledby="lp-edge-title">
       <div className="lp-wrap grid items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-16">
-        <h2 id="lp-edge-title" className="text-left font-medium! text-[clamp(2rem,1.3rem+2.6vw,3.5rem)]! leading-[1.05]!">
+        <h2 id="lp-edge-title" className="text-center font-medium! text-[clamp(2rem,1.3rem+2.6vw,3.5rem)]! leading-[1.05]! lg:text-left">
           {t.rich("title", { mark: (chunks) => <mark className="whitespace-nowrap decoration-[0.16em]!">{chunks}</mark> })}
         </h2>
         <ul className="m-0 grid list-none gap-5 p-0">

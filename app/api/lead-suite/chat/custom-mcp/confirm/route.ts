@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     return withRefreshedSession(NextResponse.json({ result: result.text, isError: result.isError }, { headers: { "Cache-Control": "no-store" } }), session.token);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "unavailable";
-    const status = code === "already_used" ? 409 : code === "invalid" ? 400 : code === "expired" ? 410 : code === "disconnected" ? 409 : 503;
+    const status = code === "already_used" ? 409 : code === "invalid" ? 400 : code === "not_found" ? 404 : code === "expired" ? 410 : code === "disconnected" ? 409 : 503;
     return withRefreshedSession(NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } }), session.token);
   }
 }

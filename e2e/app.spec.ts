@@ -26,6 +26,11 @@ test("EXPORTAR LEADS CSV/XLSX exige sesión", async ({ request }) => {
   expect((await request.get("/api/export/xlsx")).status()).toBe(401);
 });
 
+test("VERIFICAR NÚMEROS DEL LOTE exige sesión", async ({ request }) => {
+  const response = await request.post("/api/lead-suite/leads/whatsapp", { data: { batchId: "abcdefghijklmno", action: "check" } });
+  expect(response.status()).toBe(401);
+});
+
 test("REEMPLAZAR LEADS SIN WHATSAPP exige sesión", async ({ request }) => {
   const response = await request.post("/api/lead-suite/leads/whatsapp", { data: { batchId: "abcdefghijklmno", action: "replace" } });
   expect(response.status()).toBe(401);
