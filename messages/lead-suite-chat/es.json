@@ -536,6 +536,8 @@
       "waDone": "{verified, plural, one {# lead tiene} other {# leads tienen}} WhatsApp y {none, plural, =0 {ninguno carece} one {# no tiene} other {# no tienen}}.{unknown, plural, =0 {} other { No pude verificar #.}}",
       "waReplaced": "{count, plural, =0 {No encontré leads nuevos con WhatsApp para reponer.} one {Repuse # lead con WhatsApp verificado, sin costo.} other {Repuse # leads con WhatsApp verificado, sin costo.}}{remaining, plural, =0 {} other { Quedan # sin reponer.}}",
       "waUnavailable": "La verificación de WhatsApp no está disponible ahora. Prueba de nuevo en un rato.",
+      "waNotConnected": "Conectá WhatsApp para verificar números.",
+      "waConnect": "Conectar WhatsApp",
       "waError": "No se pudo verificar WhatsApp. Prueba de nuevo en un rato.",
       "pains": "Dolores detectados",
       "noPains": "Sin dolores con evidencia.",

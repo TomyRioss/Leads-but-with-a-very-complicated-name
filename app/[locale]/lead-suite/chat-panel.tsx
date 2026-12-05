@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ErrorReportButton } from "@/app/feedback-dialog";
@@ -18,6 +18,8 @@ import WhatsAppContact from "@/app/whatsapp-contact";
 import type { IconType } from "react-icons";
 import { FaFacebook, FaInstagram, FaLinkedin, FaWhatsapp, FaYoutube } from "react-icons/fa";
 import { getSession, refreshSession } from "@/lib/client/session";
+import { invalidateLeadSuite, useSwr } from "@/lib/client/use-swr";
+import { messageModelsQuery, type MessageModel } from "../leadtita/leads-sidebar-queries";
 import { deactivateConversations, fetchConversationList, loadConversation, loadHistory, MAX_STORED_MESSAGES, mergeHistory, newConversationId, saveConversation, scheduleServerSave, setActiveConversation, syncWithServer, type HistoryItem, type StoredConversation } from "@/lib/client/leadtita-history";
 import { GoogleDriveConnect, GoogleFeatureConnectButton, type ConnectedDriveFile } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
@@ -236,7 +238,7 @@ type ChatAction =
 /** Summary chip; `hint` = longer explanation shown on hover, keyboard focus or tap. */
 type Chip = { label: string; hint?: string };
 type LeadPreview = { id: string; name: string; phone: string; whatsapp: string; email: string; socialProfiles: string };
-type ResultState = { download?: "xlsx" | "csv"; downloadError?: boolean; analyze?: "busy" | "done" | "error"; analyzed?: { analyzed: number; total: number; findings: number; skipped: number; limited: number; failed: number }; enrich?: "busy" | "done" | "error"; enriched?: number; enrichError?: string; save?: "busy" | "error"; saved?: number; wa?: "busy" | "done" | "error"; waCounts?: { verified: number; none: number; unknown: number }; waReplace?: "busy" | "done" | "error"; waReplaced?: { replaced: number; remaining: number }; waError?: "unavailable" | "generic" };
+type ResultState = { download?: "xlsx" | "csv"; downloadError?: boolean; analyze?: "busy" | "done" | "error"; analyzed?: { analyzed: number; total: number; findings: number; skipped: number; limited: number; failed: number }; enrich?: "busy" | "done" | "error"; enriched?: number; enrichError?: string; save?: "busy" | "error"; saved?: number; wa?: "busy" | "done" | "error"; waCounts?: { verified: number; none: number; unknown: number }; waReplace?: "busy" | "done" | "error"; waReplaced?: { replaced: number; remaining: number }; waError?: "unavailable" | "notConnected" | "generic" };
 /** A detected pain with its evidence (review quote or website note) when the analysis cites one. */
 type PainSource = { label: string; quote: string; url: string };
 type Pain = { tag: string; detail: string; sources: PainSource[] };
@@ -258,6 +260,10 @@ function cleanWebsite(raw: string): { href: string; label: string } | null {
 /** enriched: the email/social enrichment already ran on this lead (same rule as /buscar). analyzed: the pain analysis ran, even if it found nothing. */
 type RowLead = { id: string; name: string; phone: string; whatsapp: string; email: string; socialProfiles: string; category: string; address: string; website: string; websiteKnown: boolean; pains: Pain[]; proposals: Proposal[]; enriched: boolean; analyzed: boolean; saved: boolean; whatsappStatus: "" | "verified" | "none" };
 const rowFromPreview = (lead: LeadPreview): RowLead => ({ ...lead, category: "", address: "", website: "", websiteKnown: false, pains: [], proposals: [], enriched: false, analyzed: false, saved: false, whatsappStatus: "" });
+/** Lead rows: the container (@container on the list) decides the layout, not the viewport. >= 40rem: dense table-like row with a fixed action column; below: stacked card with a full-width, touch-sized action bar. */
+const ROW_BTN = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-(--line) bg-(--paper) text-[13px] font-semibold leading-tight text-(--ink) transition-colors hover:not-disabled:border-(--lime-dark) hover:not-disabled:bg-[color-mix(in_srgb,var(--lime)_20%,var(--paper))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ash-950) disabled:cursor-default disabled:opacity-70 @[40rem]:rounded-lg @[40rem]:text-xs";
+const ROW_TXT_BTN = `${ROW_BTN} min-h-11 min-w-0 px-3 @[40rem]:min-h-8 @[40rem]:px-2.5`;
+const ROW_LINK = "inline-flex min-w-0 items-center gap-1.5 text-(--ash-800) no-underline [overflow-wrap:anywhere] hover:text-(--ink) hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ash-950)";
 
 /** Old analyses stored the internal website-audit instruction as the WEB source text: never show it as a quote. */
 const LEGACY_WEB_TEXT = new Set([
@@ -287,6 +293,9 @@ function painsOf(lead: Pick<Lead, "pain_points" | "pain_points_detail">): { pain
   const proposals = (detail?.proposals ?? []).slice(0, 2).map(({ variant, service, message }) => ({ variant, service, message }));
   return { pains, proposals };
 }
+/** WhatsApp check failure (see checkWhatsApp): 503 worker down, 409 no linked WhatsApp (connecting one fixes it). */
+const waErrorOf = (error: unknown): NonNullable<ResultState["waError"]> => error instanceof Error && (error.message === "unavailable" || error.message === "notConnected") ? error.message : "generic";
+
 const rowFromLead = (lead: Lead): RowLead => ({
   id: lead.id,
   name: lead.name,
@@ -532,7 +541,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     setMentionLoading(false);
   }
   const [sending, setSending] = useState(false);
-  const [messageModels, setMessageModels] = useState<Record<string, string>>({});
   const [messageModelBusy, setMessageModelBusy] = useState<Record<string, boolean>>({});
   const [messageModelError, setMessageModelError] = useState<Record<string, "failed" | "limit">>({});
   const [messageModelDeleteState, setMessageModelDeleteState] = useState<Record<string, "busy" | "done" | "cancelled" | "error">>({});
@@ -541,13 +549,18 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const [modelChoice, setModelChoice] = useState<Record<string, string>>({});
   const [newModelDraft, setNewModelDraft] = useState<Record<string, { text: string }>>({});
   const [modelChoiceError, setModelChoiceError] = useState<Record<string, boolean>>({});
-  useEffect(() => {
-    let active = true;
-    void fetch("/api/lead-suite/chat/message-models").then((response) => response.ok ? response.json() : null).then((data) => {
-      if (active && Array.isArray(data?.items)) setMessageModels(Object.fromEntries(data.items.filter((item: { id?: unknown; text?: unknown }) => typeof item.id === "string" && typeof item.text === "string").map((item: { id: string; text: string }) => [item.text, item.id])));
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
+  // Un solo pedido compartido con el panel Lead Suite (caché SWR): { texto -> id } derivado de los modelos guardados.
+  const modelsSwr = useSwr(messageModelsQuery());
+  const { mutate: mutateModels, refresh: refreshModels } = modelsSwr;
+  const messageModels = useMemo<Record<string, string>>(() => Object.fromEntries((modelsSwr.data?.items ?? []).filter((item) => typeof item.id === "string" && typeof item.text === "string").map((item) => [item.text, item.id])), [modelsSwr.data]);
+  const addModelToCache = (model: { id: string; text: string; name?: string }) => {
+    mutateModels((data) => ({ ...data, items: [...data.items.filter((item) => item.id !== model.id), { id: model.id, name: model.name ?? "", text: model.text, isDefault: false } satisfies MessageModel] }));
+    refreshModels();
+  };
+  const removeModelFromCache = (match: (item: MessageModel) => boolean) => {
+    mutateModels((data) => ({ ...data, items: data.items.filter((item) => !match(item)) }));
+    refreshModels();
+  };
   const toggleMessageModel = async (key: string, text: string) => {
     if (messageModelBusy[key]) return;
     setMessageModelBusy((current) => ({ ...current, [key]: true }));
@@ -561,11 +574,11 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         const data = await response.json().catch(() => null) as { code?: string } | null;
         throw new Error(data?.code === "message_model_limit" ? "message_model_limit" : "message_model_save_failed");
       }
-      if (existingId) setMessageModels((current) => { const next = { ...current }; delete next[text]; return next; });
+      if (existingId) removeModelFromCache((item) => item.id === existingId);
       else {
         const data = await response.json() as { item?: { id?: string; text?: string } };
         if (!data.item?.id || !data.item.text) throw new Error("message_model_response_invalid");
-        setMessageModels((current) => ({ ...current, [data.item!.text!]: data.item!.id! }));
+        addModelToCache({ id: data.item.id, text: data.item.text });
       }
     } catch (error) {
       setMessageModelError((current) => ({ ...current, [key]: error instanceof Error && error.message === "message_model_limit" ? "limit" : "failed" }));
@@ -581,7 +594,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     try {
       const response = await fetch(`/api/lead-suite/chat/message-models?id=${encodeURIComponent(action.id)}`, { method: "DELETE" });
       if (!response.ok) throw new Error(response.status === 404 ? "not_found" : "delete_failed");
-      setMessageModels((current) => Object.fromEntries(Object.entries(current).filter(([, modelId]) => modelId !== action.id)));
+      removeModelFromCache((item) => item.id === action.id);
       setMessageModelDeleteState((current) => ({ ...current, [cardKey]: "done" }));
     } catch (error) {
       const code = error instanceof Error && error.message === "not_found" ? "notFound" : "failed";
@@ -958,6 +971,18 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     const dialog = focusRef.current;
     if (focusAsk && dialog && !dialog.open) dialog.showModal();
   }, [focusAsk]);
+  // Móvil: sube el bottom sheet por encima del teclado virtual (visualViewport).
+  const focusOpen = focusAsk !== null;
+  useEffect(() => {
+    const dialog = focusRef.current;
+    const viewport = window.visualViewport;
+    if (!focusOpen || !dialog || !viewport) return;
+    const sync = () => dialog.style.setProperty("--ls-kb", `${Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))}px`);
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => { viewport.removeEventListener("resize", sync); viewport.removeEventListener("scroll", sync); };
+  }, [focusOpen]);
   // CSV / Sheet attachment: table preview of the first rows.
   const [filePreview, setFilePreview] = useState<AttachmentContext | null>(null);
   const filePreviewRef = useRef<HTMLDialogElement>(null);
@@ -1194,7 +1219,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   function submitFocus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!focusAsk) return;
-    const focus = focusAsk.value.trim();
+    const focus = String(new FormData(event.currentTarget).get("focus") ?? "").trim();
     const { batchId, leadId } = focusAsk;
     focusRef.current?.close();
     if (focus !== serviceOffering) {
@@ -1342,12 +1367,12 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     patchResult(batchId, { wa: "busy", waError: undefined, waReplaced: undefined });
     try {
       const response = await fetch("/api/lead-suite/leads/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batchId, action: "check" }) });
-      if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : "generic");
+      if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : response.status === 409 ? "notConnected" : "generic");
       const payload = await response.json() as { statuses: Record<string, "" | "verified" | "none">; verified: number; none: number; unknown: number };
       setBatchLeads((current) => ({ ...current, [batchId]: (current[batchId] ?? []).map((item) => ({ ...item, whatsappStatus: payload.statuses[item.id] ?? item.whatsappStatus })) }));
       patchResult(batchId, { wa: "done", waCounts: { verified: payload.verified, none: payload.none, unknown: payload.unknown } });
     } catch (error) {
-      patchResult(batchId, { wa: "error", waError: error instanceof Error && error.message === "unavailable" ? "unavailable" : "generic" });
+      patchResult(batchId, { wa: "error", waError: waErrorOf(error) });
     }
   }
 
@@ -1356,7 +1381,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     patchResult(batchId, { waReplace: "busy", waError: undefined, waReplaced: undefined });
     try {
       const response = await fetch("/api/lead-suite/leads/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batchId, action: "replace" }) });
-      if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : "generic");
+      if (!response.ok) throw new Error(response.status === 503 ? "unavailable" : response.status === 409 ? "notConnected" : "generic");
       const payload = await response.json() as { replaced: number; remaining: number };
       const list = await fetch(`/api/leads?batchId=${encodeURIComponent(batchId)}`, { cache: "no-store" });
       if (list.ok) {
@@ -1366,7 +1391,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       patchResult(batchId, { waReplace: "done", waReplaced: { replaced: payload.replaced, remaining: payload.remaining }, waCounts: undefined });
       onActivity?.();
     } catch (error) {
-      patchResult(batchId, { waReplace: "error", waError: error instanceof Error && error.message === "unavailable" ? "unavailable" : "generic" });
+      patchResult(batchId, { waReplace: "error", waError: waErrorOf(error) });
     }
   }
 
@@ -1448,6 +1473,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       if (summary.refunded) setBalance((current) => (current === null ? current : current + Number(summary.refunded)));
       if (summary.charged || summary.refunded) void refreshSession(); // pill de créditos del sidebar: saldo real del servidor
       void refreshMessageQuota();
+      invalidateLeadSuite(); // contacto registrado / estado cambiado / envío confirmado: el panel Lead Suite se revalida
       setCards((current) => ({ ...current, [token]: "done" }));
       if (summary.sendAt) {
         // Scheduled instead of sent: it now lives in "Programados".
@@ -1575,6 +1601,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         });
         const sendPayload = await sendResponse.json().catch(() => ({})) as { result?: { summary?: ConfirmedSummary }; code?: string };
         if (!sendResponse.ok) throw new Error(sendPayload.code ?? "generic");
+        invalidateLeadSuite();
         const summary = sendPayload.result?.summary;
         const ref = summary?.refs?.[0];
         const accepted = Boolean(ref && (summary?.queuedRefs ? summary.queuedRefs.includes(ref) : Number(summary?.queued ?? 0) > 0));
@@ -1619,6 +1646,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         });
         const confirmed = await confirmResponse.json().catch(() => ({})) as { result?: { summary?: ConfirmedSummary }; code?: string };
         if (!confirmResponse.ok) throw new Error(confirmed.code ?? "generic");
+        invalidateLeadSuite();
         const refs = confirmed.result?.summary?.refs ?? [];
         queued += Number(confirmed.result?.summary?.queued ?? refs.length);
         chunk.forEach((target) => {
@@ -2261,52 +2289,60 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     const proposals = pains?.status === "done" ? pains.proposals ?? [] : lead.proposals;
     const analyzed = pains?.status === "done" || lead.analyzed || lead.pains.length > 0;
     return (
-      <li key={lead.id || `${lead.name}-${index}`}>
-        <div className="ls-chat__result-row-head">
-          <span className="ls-chat__result-name">
-            <strong>{lead.name}</strong>
-            {lead.category ? <small>{lead.category}</small> : null}
+      <li key={lead.id || `${lead.name}-${index}`} className="mb-2.5 grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-(--line) bg-(--paper) p-3.5 last:mb-0 @[40rem]:mb-0 @[40rem]:grid-cols-[minmax(0,1fr)_auto] @[40rem]:items-center @[40rem]:gap-x-5 @[40rem]:gap-y-2 @[40rem]:rounded-none @[40rem]:border-0 @[40rem]:border-b @[40rem]:bg-transparent @[40rem]:px-3 @[40rem]:py-2.5 @[40rem]:transition-colors @[40rem]:first:border-t @[40rem]:hover:bg-(--ash-50) @[40rem]:hover:shadow-[inset_2px_0_0_var(--lime-dark)] @[40rem]:focus-within:bg-(--ash-50)">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="ls-chat__result-name flex min-w-0 flex-col gap-0.5 @[40rem]:flex-row @[40rem]:flex-wrap @[40rem]:items-baseline @[40rem]:gap-x-2">
+            <strong className="text-base font-bold leading-snug text-(--ink) [overflow-wrap:anywhere] @[40rem]:text-[15px] @[40rem]:font-semibold">{lead.name}</strong>
+            {lead.category ? <small className="text-[12.5px] text-(--muted) [overflow-wrap:anywhere]">{lead.category}</small> : null}
           </span>
-          {lead.id && !lead.enriched ? (
-            <button type="button" className="ls-chat__result-analyze" onClick={() => void enrich(batchId, lead.id)} disabled={enrichState === "busy"} aria-label={t("result.enrichLead", { lead: lead.name })}>
-              {enrichState === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : <AtSign aria-hidden="true" size={14} />}
-              <span>{enrichState === "busy" ? t("result.enriching") : enrichState === "error" ? t("result.enrichRetry") : t("result.enrich")}</span>
-            </button>
-          ) : null}
-          {lead.id && pains?.status === "busy" ? (
-            <button type="button" className="ls-chat__result-analyze" disabled aria-label={t("result.analyzeLead", { lead: lead.name })}>
-              <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /><span>{t("result.analyzing")}</span>
-            </button>
-          ) : lead.id && analyzed ? (
-            <span className={`ls-chat__result-analysis-status${found.length ? "" : " is-empty"}`} role="status">
-              {found.length ? <Check aria-hidden="true" size={14} /> : null}<span>{found.length ? t("result.analyzedOne") : t("result.noPainData")}</span>
-            </span>
-          ) : lead.id ? (
-            <button type="button" className="ls-chat__result-analyze" onClick={() => setFocusAsk({ batchId, leadId: lead.id, value: serviceOffering })} aria-label={t("result.analyzeLead", { lead: lead.name })}>
-              {pains?.status === "error" ? <RotateCcw aria-hidden="true" size={14} /> : <Sparkles aria-hidden="true" size={14} />}
-              <span>{pains?.status === "error" ? t("result.retryAnalysis") : t("result.analyze")}</span>
-            </button>
-          ) : null}
-          {lead.id ? <button type="button" className={`ls-chat__result-save${lead.saved ? " is-saved" : ""}`} onClick={() => void toggleLeadSaved(batchId, lead)} disabled={savingLeadIds.has(lead.id)} aria-pressed={lead.saved} aria-label={t(lead.saved ? "result.unsaveLead" : "result.saveLead", { lead: lead.name })} title={t(lead.saved ? "result.unsaveLead" : "result.saveLead", { lead: lead.name })}>
-            {savingLeadIds.has(lead.id) ? <LoaderCircle className="ls-chat__spin" size={14} aria-hidden="true" /> : <Bookmark size={14} fill={lead.saved ? "currentColor" : "none"} aria-hidden="true" />}
-          </button> : null}
+          <div className="ls-chat__result-contact flex min-w-0 flex-col gap-1.5 text-[13px] text-(--ash-700) @[40rem]:flex-row @[40rem]:flex-wrap @[40rem]:items-center @[40rem]:gap-x-4 @[40rem]:gap-y-1 @[40rem]:text-[12.5px]">
+            {phone ? <span className="compact-phone text-[13px] font-semibold"><FaWhatsapp aria-hidden="true" /><WhatsAppContact phone={phone} />{lead.whatsappStatus === "verified" ? <span role="img" aria-label={t("result.waVerified")} title={t("result.waVerified")} className="inline-flex size-4 flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#8b5cf6,#38bdf8,#34d399)] text-white"><Check aria-hidden="true" size={10} strokeWidth={3.5} /></span> : null}</span> : null}
+            {lead.whatsappStatus === "none" ? <span className="text-(--muted)" role="status">{t("result.waNone")}</span> : null}
+            {lead.email ? <a className={ROW_LINK} href={`mailto:${lead.email}`}><Mail className="flex-none text-(--ash-500)" aria-hidden="true" size={14} />{lead.email}</a> : null}
+            {website ? (
+              <a className={ROW_LINK} href={website.href} target="_blank" rel="noreferrer" aria-label={t("result.openWebsite", { lead: lead.name })}><Globe className="flex-none text-(--ash-500)" aria-hidden="true" size={14} />{website.label}</a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-(--muted)"><Globe className="flex-none" aria-hidden="true" size={14} />{t(lead.websiteKnown ? "result.noWebsite" : "result.websiteUnknown")}</span>
+            )}
+            {socials.length ? (
+              <span className="flex flex-wrap items-center gap-1.5">
+                {socials.map(({ id, label, Icon, url }) => (
+                  <a className={`social-pill is-${id}`} key={id} href={url} target="_blank" rel="noreferrer" title={url}><Icon aria-hidden="true" /><span>{label}</span></a>
+                ))}
+              </span>
+            ) : null}
+            {!phone && !lead.email && !socials.length && !website ? <span>{t("result.noContact")}</span> : null}
+          </div>
         </div>
-        <div className="ls-chat__result-contact">
-          {phone ? <span className="compact-phone"><FaWhatsapp aria-hidden="true" /><WhatsAppContact phone={phone} />{lead.whatsappStatus === "verified" ? <span role="img" aria-label={t("result.waVerified")} title={t("result.waVerified")} className="inline-flex size-4 flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#8b5cf6,#38bdf8,#34d399)] text-white"><Check aria-hidden="true" size={10} strokeWidth={3.5} /></span> : null}</span> : null}
-          {lead.whatsappStatus === "none" ? <span className="ls-chat__result-analysis-status is-empty" role="status">{t("result.waNone")}</span> : null}
-          {lead.email ? <a className="ls-chat__result-email" href={`mailto:${lead.email}`}><Mail aria-hidden="true" size={13} />{lead.email}</a> : null}
-          {website ? (
-            <a className="ls-chat__result-email" href={website.href} target="_blank" rel="noreferrer" aria-label={t("result.openWebsite", { lead: lead.name })}><Globe aria-hidden="true" size={13} />{website.label}</a>
-          ) : (
-            <span className="ls-chat__result-website"><Globe aria-hidden="true" size={13} />{t(lead.websiteKnown ? "result.noWebsite" : "result.websiteUnknown")}</span>
-          )}
-          {socials.map(({ id, label, Icon, url }) => (
-            <a className={`social-pill is-${id}`} key={id} href={url} target="_blank" rel="noreferrer" title={url}><Icon aria-hidden="true" /><span>{label}</span></a>
-          ))}
-          {!phone && !lead.email && !socials.length && !website ? <span>{t("result.noContact")}</span> : null}
-        </div>
+        {lead.id ? (
+          <div className="flex items-stretch gap-2 @[40rem]:grid @[40rem]:grid-cols-[8rem_10.5rem_2rem] @[40rem]:justify-self-end @[40rem]:gap-1.5">
+            {!lead.enriched ? (
+              <button type="button" data-slot="enrich" className={`${ROW_TXT_BTN} flex-1 @[40rem]:col-start-1 @[40rem]:row-start-1`} onClick={() => void enrich(batchId, lead.id)} disabled={enrichState === "busy"} aria-label={t("result.enrichLead", { lead: lead.name })}>
+                {enrichState === "busy" ? <LoaderCircle className="ls-chat__spin flex-none text-(--lime-dark)" aria-hidden="true" size={15} /> : <AtSign className="flex-none text-(--lime-dark)" aria-hidden="true" size={15} />}
+                <span className="@[40rem]:truncate">{enrichState === "busy" ? t("result.enriching") : enrichState === "error" ? t("result.enrichRetry") : t("result.enrich")}</span>
+              </button>
+            ) : null}
+            {pains?.status === "busy" ? (
+              <button type="button" data-slot="analyze" className={`${ROW_TXT_BTN} flex-[1.4] @[40rem]:col-start-2 @[40rem]:row-start-1`} disabled aria-label={t("result.analyzeLead", { lead: lead.name })}>
+                <LoaderCircle className="ls-chat__spin flex-none text-(--lime-dark)" aria-hidden="true" size={15} /><span className="@[40rem]:truncate">{t("result.analyzing")}</span>
+              </button>
+            ) : analyzed ? (
+              <span data-slot="analyze" className={`inline-flex min-h-11 min-w-0 flex-[1.4] items-center justify-center gap-1.5 rounded-xl bg-(--ash-50) px-3 text-[13px] font-semibold @[40rem]:col-start-2 @[40rem]:row-start-1 @[40rem]:min-h-8 @[40rem]:justify-start @[40rem]:bg-transparent @[40rem]:px-1 @[40rem]:text-xs ${found.length ? "text-(--ash-700)" : "font-medium text-(--muted)"}`} role="status">
+                {found.length ? <Check className="flex-none text-(--lime-dark)" aria-hidden="true" size={15} /> : null}<span>{found.length ? t("result.analyzedOne") : t("result.noPainData")}</span>
+              </span>
+            ) : (
+              <button type="button" data-slot="analyze" className={`${ROW_TXT_BTN} flex-[1.4] @[40rem]:col-start-2 @[40rem]:row-start-1`} onClick={() => setFocusAsk({ batchId, leadId: lead.id, value: serviceOffering })} aria-label={t("result.analyzeLead", { lead: lead.name })}>
+                {pains?.status === "error" ? <RotateCcw className="flex-none text-(--lime-dark)" aria-hidden="true" size={15} /> : <Sparkles className="flex-none text-(--lime-dark)" aria-hidden="true" size={15} />}
+                <span className="@[40rem]:truncate">{pains?.status === "error" ? t("result.retryAnalysis") : t("result.analyze")}</span>
+              </button>
+            )}
+            <button type="button" data-slot="save" className={`${ROW_BTN} size-11 flex-none text-(--ash-600) aria-pressed:border-(--lime-dark) aria-pressed:bg-(--lime) aria-pressed:text-(--ash-950) @[40rem]:col-start-3 @[40rem]:row-start-1 @[40rem]:size-8 disabled:cursor-wait`} onClick={() => void toggleLeadSaved(batchId, lead)} disabled={savingLeadIds.has(lead.id)} aria-pressed={lead.saved} aria-label={t(lead.saved ? "result.unsaveLead" : "result.saveLead", { lead: lead.name })} title={t(lead.saved ? "result.unsaveLead" : "result.saveLead", { lead: lead.name })}>
+              {savingLeadIds.has(lead.id) ? <LoaderCircle className="ls-chat__spin" size={15} aria-hidden="true" /> : <Bookmark size={15} fill={lead.saved ? "currentColor" : "none"} aria-hidden="true" />}
+            </button>
+          </div>
+        ) : null}
         {found.length ? (
-          <div className="ls-chat__pains">
+          <div className="ls-chat__pains @[40rem]:col-span-full">
             <p className="ls-chat__pains-title"><Sparkles aria-hidden="true" size={13} />{t("result.pains")}</p>
             <ul className="ls-chat__pain-list">
               {found.map((pain, painIndex) => {
@@ -2338,7 +2374,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           </div>
         )
           : analyzed ? null
-          : pains?.status === "error" ? <p className="ls-chat__result-note" role="alert">{t("result.analyzeError")}</p> : null}
+          : pains?.status === "error" ? <p className="ls-chat__result-note @[40rem]:col-span-full" role="alert">{t("result.analyzeError")}</p> : null}
       </li>
     );
   };
@@ -2372,8 +2408,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   return (
     <section className={`ls-chat ls-chat--${variant} has-quotas${pageEmpty ? " is-empty" : ""}${variant === "page" && !booted ? " is-booting" : ""}${dragging ? " is-dragging" : ""}${leadDragging ? " is-lead-dragging" : ""}`} aria-labelledby="ls-chat-title" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="ls-chat__quotas" aria-label={messageQuota ? `${t("quota.whatsapp")}, ${t("quota.gmail")}` : undefined}>
-          {/* Desktop/tablet: una sola fila sin wrap y "Programados" (flex-basis 100%) debajo. Móvil: order-2, el contador va después de los chips. */}
-          {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap items-center gap-4 max-sm:gap-2 max-md:order-2 md:items-stretch md:gap-3">
+          {/* Desktop/tablet: una sola fila sin wrap y "Programados" (flex-basis 100%) debajo. Móvil: el contador se posiciona bajo los iconos del rincón (columna derecha). */}
+          {messageQuota ? <div className="ls-chat__quota-meters flex min-w-0 basis-full flex-nowrap items-center gap-4 max-sm:gap-2 md:items-stretch md:gap-3">
             <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} short={t("quota.count", messageQuota.whatsapp)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.whatsapp.limit - messageQuota.whatsapp.used), limit: messageQuota.whatsapp.limit })} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.whatsapp }) : undefined} compact />
             <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.email }) : undefined} short={t("quota.count", messageQuota.gmail)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.gmail.limit - messageQuota.gmail.used), limit: messageQuota.gmail.limit })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} short={t("quota.count", messageQuota.ai)} compact /> : null}
@@ -2801,27 +2837,26 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                   const rows = batchLeads[action.batchId] ?? action.preview.map(rowFromPreview);
                   return (
                     <article key={index} className="ls-chat__result" aria-labelledby={titleId}>
-                      <header className="ls-chat__action-head">
-                        <div className="ls-chat__result-heading">
-                          <span className="ls-chat__action-icon is-done" aria-hidden="true"><CircleCheck size={18} /></span>
-                          <div>
-                            <h3 id={titleId}>{t(`result.title.${action.kind}`, { count: action.count })}</h3>
-                            {action.charged > 0 ? <p className="ls-chat__result-meta"><Coins aria-hidden="true" size={14} />{t("result.charged", { count: action.charged })}</p> : null}
-                          </div>
-                        </div>
-                        <div className="ls-chat__result-downloads">
-                          <button type="button" className="ls-chat__result-download" onClick={() => void download(action.batchId, "xlsx")} disabled={Boolean(state.download)}>
-                            {state.download === "xlsx" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={12} /> : <Download aria-hidden="true" size={12} />}{t("result.xlsx")}
-                          </button>
-                          <button type="button" className="ls-chat__result-download" onClick={() => void download(action.batchId, "csv")} disabled={Boolean(state.download)}>
-                            {state.download === "csv" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={12} /> : <Download aria-hidden="true" size={12} />}{t("result.csv")}
-                          </button>
+                      <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                        <span className="ls-chat__action-icon is-done row-span-2 self-start" aria-hidden="true"><CircleCheck size={18} /></span>
+                        <h3 id={titleId} className="m-0 min-w-0 self-end text-base leading-[1.3] font-bold tracking-[-0.02em] text-balance text-(color:--ink)">{t(`result.title.${action.kind}`, { count: action.count })}</h3>
+                        {action.charged > 0 ? <p className="m-0 flex min-w-0 items-center gap-1.5 self-start text-[13px] leading-[1.3] font-semibold tabular-nums text-(color:--ash-700)"><Coins className="shrink-0" aria-hidden="true" size={14} />{t("result.charged", { count: action.charged })}</p> : <span />}
+                        <div className="col-span-2 mt-2.5 grid grid-cols-2 gap-2 sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:flex sm:items-start sm:gap-2">
+                          {(["xlsx", "csv"] as const).map((format) => (
+                            <button key={format} type="button" className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-(--line) bg-(--paper) px-2 text-[12.5px] whitespace-nowrap font-semibold text-(color:--ink) transition-colors hover:not-disabled:border-(--ash-400) hover:not-disabled:bg-(--ash-50) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ash-950) disabled:cursor-wait disabled:opacity-55 sm:min-h-9 sm:gap-2 sm:px-3 sm:text-xs" onClick={() => void download(action.batchId, format)} disabled={Boolean(state.download)}>
+                              {state.download === format ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : <Download aria-hidden="true" size={14} />}{t(`result.${format}`)}
+                            </button>
+                          ))}
                         </div>
                       </header>
-                      {action.tags.length ? renderChips(action.tags, `ls-chat-result-${message.id}-${index}`) : null}
-                      {action.kind !== "search_people" && serviceOffering ? <p className="ls-chat__result-focus">{t("filters.focus", { focus: serviceOffering })}</p> : null}
+                      {action.tags.length || (action.kind !== "search_people" && serviceOffering) ? (
+                        <div className="flex flex-col gap-2.5">
+                          {action.tags.length ? renderChips(action.tags, `ls-chat-result-${message.id}-${index}`) : null}
+                          {action.kind !== "search_people" && serviceOffering ? <p className="m-0 text-[12.5px] leading-snug text-(color:--muted) [overflow-wrap:anywhere] sm:truncate">{t("filters.focus", { focus: serviceOffering })}</p> : null}
+                        </div>
+                      ) : null}
                       {rows.length ? (
-                        <ul className="ls-chat__result-rows is-scroll" aria-label={t("result.preview")} tabIndex={0}>
+                        <ul className="ls-chat__result-rows is-scroll @container" aria-label={t("result.preview")} tabIndex={0}>
                           {rows.map((lead, i) => renderLeadRow(lead, action.batchId, i))}
                         </ul>
                       ) : null}
@@ -2833,7 +2868,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                             ...(rows.some((lead) => lead.saved) ? [{ key: "unsave", label: t("result.unsaveAll"), icon: <Bookmark aria-hidden="true" size={15} />, busy: state.save === "busy", disabled: state.save === "busy" || state.analyze === "busy", onSelect: () => void unsaveBatchLeads(action.batchId, rows) }] : []),
                             { key: "analyze", label: state.analyze === "busy" ? t("result.analyzing") : t("result.analyzeBatch"), icon: <Sparkles aria-hidden="true" size={15} />, busy: state.analyze === "busy", disabled: state.analyze === "busy" || state.analyze === "done", onSelect: () => setFocusAsk({ batchId: action.batchId, value: serviceOffering }) },
                             { key: "enrich", label: state.enrich === "busy" ? t("result.enriching") : t("result.enrichBatch"), icon: <AtSign aria-hidden="true" size={15} />, busy: state.enrich === "busy", disabled: state.enrich === "busy" || state.enrich === "done", onSelect: () => void enrich(action.batchId) },
-                            { key: "wa", label: state.wa === "busy" ? t("result.waChecking") : t("result.waCheck"), icon: <FaWhatsapp aria-hidden="true" size={15} />, busy: state.wa === "busy", disabled: state.wa === "busy" || state.waReplace === "busy" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== "")), onSelect: () => void checkWhatsApp(action.batchId) },
+                            { key: "wa", label: state.wa === "busy" ? t("result.waChecking") : t("result.waCheck"), icon: <FaWhatsapp aria-hidden="true" size={15} />, busy: state.wa === "busy", disabled: state.wa === "busy" || state.waReplace === "busy" || state.waError === "notConnected" || (rows.length > 0 && rows.every((lead) => lead.whatsappStatus !== "")), onSelect: () => void checkWhatsApp(action.batchId) },
                           ]} />
                         ) : null}
                         {action.kind !== "search_people" && state.analyze === "done" && (state.analyzed?.findings ?? 0) > 0 ? (
@@ -2851,7 +2886,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                           </div>
                         ) : null}
                         {action.kind !== "search_people" && rows.some((lead) => lead.whatsappStatus === "none") ? (
-                          <button type="button" onClick={() => void replaceNoWhatsApp(action.batchId)} disabled={state.wa === "busy" || state.waReplace === "busy"}>
+                          <button type="button" onClick={() => void replaceNoWhatsApp(action.batchId)} disabled={state.wa === "busy" || state.waReplace === "busy" || state.waError === "notConnected"}>
                             {state.waReplace === "busy" ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : <PackagePlus aria-hidden="true" size={15} />}
                             {state.waReplace === "busy" ? t("result.waReplacing") : t("result.waReplace", { count: rows.filter((lead) => lead.whatsappStatus === "none").length })}
                           </button>
@@ -2871,7 +2906,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                           : state.analyze === "error" ? t("result.analyzeError")
                           : state.enrich === "done" ? t("result.enrichDone", { count: state.enriched ?? 0 })
                           : state.enrich === "error" ? state.enrichError || t("result.enrichError")
-                          : state.wa === "error" || state.waReplace === "error" ? t(state.waError === "unavailable" ? "result.waUnavailable" : "result.waError")
+                          : state.wa === "error" || state.waReplace === "error" ? (state.waError === "notConnected"
+                            ? <>{t("result.waNotConnected")} <Link className="ls-chat__error-link" href="/integraciones">{t("result.waConnect")}</Link></>
+                            : t(state.waError === "unavailable" ? "result.waUnavailable" : "result.waError"))
                           : state.waReplace === "done" && state.waReplaced ? t("result.waReplaced", { count: state.waReplaced.replaced, remaining: state.waReplaced.remaining })
                           : state.wa === "done" && state.waCounts ? t("result.waDone", { verified: state.waCounts.verified, none: state.waCounts.none, unknown: state.waCounts.unknown })
                           : ""}
@@ -2892,7 +2929,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                       const result = await response.json() as { item?: { id?: string } };
                       if (!result.item?.id) { setModelChoiceError((current) => ({ ...current, [choiceKey]: true })); return; }
                       modelId = result.item.id;
-                      setMessageModels((current) => ({ ...current, [draft.text.trim()]: modelId! }));
+                      addModelToCache({ id: modelId, text: draft.text.trim() });
                     } else if (selected !== "none") modelId = selected;
                     setModelChoiceError((current) => { const next = { ...current }; delete next[choiceKey]; return next; });
                     send(t("modelChoice.continue"), { messageModelId: modelId, messageModelChoiceMade: true });
@@ -3136,9 +3173,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                 </div>
               </div>
               {rows.length ? (
-                <ul className="ls-chat__result-rows ls-chat__batch-rows" aria-label={t("result.preview")}>
+                <ul className="ls-chat__result-rows ls-chat__batch-rows @container" aria-label={t("result.preview")}>
                   {visible.map((lead, i) => renderLeadRow(lead, modal.batchId, i))}
-                  {!visible.length ? <li className="ls-chat__result-note">{t("result.noMatch")}</li> : null}
+                  {!visible.length ? <li className="ls-chat__result-note px-3 py-3">{t("result.noMatch")}</li> : null}
                 </ul>
               ) : <p className="ls-chat__result-note" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> {t("result.loading")}</p>}
             </div>
@@ -3194,7 +3231,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
               <button type="button" className="ls-chat__batch-close" onClick={() => focusRef.current?.close()} aria-label={t("result.close")}><X aria-hidden="true" size={18} /></button>
             </header>
             <label htmlFor="ls-chat-focus-input">{t("result.focusHint")}</label>
-            <input id="ls-chat-focus-input" value={focusAsk.value} onChange={(event) => setFocusAsk({ ...focusAsk, value: event.target.value })} placeholder={t("result.focusPlaceholder")} required minLength={3} maxLength={300} autoFocus />
+            <input id="ls-chat-focus-input" name="focus" defaultValue={focusAsk.value} placeholder={t("result.focusPlaceholder")} required minLength={3} maxLength={300} autoFocus />
             <div className="ls-chat__action-buttons">
               <button type="button" className="ls-chat__action-secondary" onClick={() => focusRef.current?.close()}>{t("result.focusCancel")}</button>
               <button type="submit" className="ls-chat__action-primary"><Sparkles aria-hidden="true" size={14} />{t("result.focusSubmit")}</button>

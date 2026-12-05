@@ -715,52 +715,8 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 
 /* ───────── Resultado de una búsqueda o importación ───────── */
 .ls-chat__result { display: flex; flex-direction: column; gap: 14px; max-width: 760px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 1px 2px rgb(23 25 24 / 0.04), 0 8px 24px -12px rgb(23 25 24 / 0.14); }
-.ls-chat__result .ls-chat__action-head { align-items: flex-start; justify-content: space-between; gap: 8px; }
-.ls-chat__result-heading { display: flex; min-width: 0; align-items: flex-start; gap: 12px; }
-.ls-chat__result .ls-chat__action-head h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; }
-.ls-chat__result-downloads { display: flex; flex: none; align-items: center; gap: 6px; }
-.ls-chat__result-downloads button {
-  display: inline-flex;
-  min-height: 24px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 2px 3px;
-  border: 0;
-  background: transparent;
-  color: var(--ash-600);
-  font-size: 10.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.ls-chat__result-downloads button:hover:not(:disabled) { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
-.ls-chat__result-downloads button:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 1px; }
-.ls-chat__result-downloads button:disabled { cursor: wait; opacity: .55; }
 .ls-chat__action-icon.is-done { background: var(--lime); color: var(--ink); }
-.ls-chat__result-meta { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--ash-700); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ls-chat__result-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.ls-chat__result-rows li { display: flex; min-width: 0; flex-direction: column; gap: 3px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
-.ls-chat__result-rows li { gap: 6px; }
-.ls-chat__result-row-head { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; }
-.ls-chat__result-rows strong { min-width: 0; overflow: hidden; font-size: 14px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.ls-chat__result-analyze { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 650; cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease; }
-.ls-chat__result-analyze svg { color: var(--lime-dark); }
-.ls-chat__result-analyze:hover:not(:disabled) { border-color: var(--lime-dark); background: color-mix(in srgb, var(--lime) 14%, var(--paper)); }
-.ls-chat__result-analyze:disabled { cursor: default; opacity: 0.75; }
-.ls-chat__result-analysis-status { display: inline-flex; flex: none; align-items: center; gap: 5px; min-height: 30px; padding: 0 8px; color: var(--ash-700); font-size: 12px; font-weight: 600; }
-.ls-chat__result-analysis-status svg { color: var(--lime-dark); }
-.ls-chat__result-analysis-status.is-empty { color: var(--muted); font-weight: 500; }
-.ls-chat__result-save { display: inline-grid; flex: none; width: 30px; height: 30px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ash-600); cursor: pointer; }
-.ls-chat__result-save:hover:not(:disabled), .ls-chat__result-save.is-saved { border-color: var(--lime-dark); background: color-mix(in srgb, var(--lime) 20%, var(--paper)); color: var(--ash-950); }
-.ls-chat__result-save:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
-.ls-chat__result-save:disabled { opacity: .6; cursor: wait; }
-.ls-chat__result-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--ash-700); font-size: 12.5px; }
-.ls-chat__result-contact .compact-phone { font-size: 13px; font-weight: 600; }
-.ls-chat__result-email { display: inline-flex; min-width: 0; align-items: center; gap: 5px; color: var(--ash-800); overflow-wrap: anywhere; text-decoration: none; }
-.ls-chat__result-email:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.ls-chat__result-email svg { flex: none; color: var(--ash-500); }
-.ls-chat__result-website { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
-.ls-chat__result-website svg { flex: none; }
+.ls-chat__result-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .ls-chat__pain-tags li { background: color-mix(in srgb, var(--lime) 22%, var(--paper)); color: var(--ink); }
 .ls-chat__result-note { margin: 0; color: var(--muted); font-size: 12.5px; }
 .ls-chat__result-rows .ls-chat__result-more { color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom: 0; }
@@ -929,23 +885,28 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
   .ls-chat--panel .ls-chat__corner { right: 12px; }
   .ls-chat--panel .ls-chat__history-toggle { display: inline-flex; }
 }
-/* Móvil (<768px): los chips (Programados, Canales, Recomendaciones) ocupan la línea de los iconos del rincón; el contador compacto (icono + "usado/límite" + anillo con lo restante) va debajo. Periodo y enviados hoy quedan en title. */
+/* Móvil (<768px): columna izquierda = chips (Programados, Canales, Recomendaciones); columna derecha = iconos del rincón y, directamente debajo y alineado a la derecha, el contador compacto (icono + "usado/límite" + anillo con lo restante). Periodo y enviados hoy quedan en title. */
 @media (max-width: 767px) {
-  .ls-chat__quotas { gap: 4px 12px; padding-top: 12px; padding-bottom: 4px; }
+  .ls-chat__quotas { gap: 4px 12px; padding-top: 12px; padding-bottom: 4px; min-height: 84px; }
+  .ls-chat__quotas .ls-chat__quota-meters { position: absolute; top: 56px; right: 16px; flex-basis: auto; gap: 6px; }
+  .ls-chat__quotas .ls-chat__quota-meter.is-ai { display: none; } /* sin lugar en la columna derecha: solo WhatsApp y Gmail */
+  .ls-chat--panel .ls-chat__quotas .ls-chat__quota-meters { right: 12px; }
   .ls-chat__quotas .ls-scheduled-row { margin-top: 8px; }
-  .ls-chat__quotas .ls-chat__quota-meter.is-compact { flex: none; max-width: none; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+  .ls-chat__quotas .ls-chat__quota-meter.is-compact { flex: none; max-width: none; flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
   .ls-chat__quotas .ls-chat__quota-label { display: contents; }
   .ls-chat__quotas .ls-chat__quota-label > span:not(.ls-chat__quota-ring), .ls-chat__quotas .ls-chat__quota-label .ls-chat__quota-long, .ls-chat__quotas .ls-chat__quota-track, .ls-chat__quotas .ls-chat__quota-detail { display: none; }
-  .ls-chat__quotas .ls-chat__quota-label strong { margin-left: 0; font-size: 12px; }
+  .ls-chat__quotas .ls-chat__quota-label strong { margin-left: 0; font-size: 11px; }
+  .ls-chat__quotas .ls-chat__quota-label svg { width: 13px; height: 13px; }
   .ls-chat__quotas .ls-chat__quota-label .ls-chat__quota-short { display: inline; }
   .ls-chat__quotas .is-low .ls-chat__quota-label strong, .ls-chat__quotas .is-empty .ls-chat__quota-label strong { color: #b42318; }
-  .ls-chat__quotas .ls-chat__quota-ring { display: block; flex: none; width: 17px; height: 17px; border-radius: 50%; background: conic-gradient(var(--lime-dark) var(--ring, 0%), var(--ash-200) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); }
+  .ls-chat__quotas .ls-chat__quota-ring { display: block; flex: none; width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(var(--lime-dark) var(--ring, 0%), var(--ash-200) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); }
 }
 @media (max-width: 640px) {
   /* Móvil: chips en la línea de los iconos del rincón (8px + 44px); contador debajo. */
   .ls-chat { --ls-chat-corner: 148px; }
   .ls-chat--panel { --ls-chat-corner: 112px; }
-  .ls-chat__quotas { gap: 4px 8px; padding: 8px max(var(--ls-chat-corner), 12px) 8px 12px; }
+  .ls-chat__quotas { gap: 4px 8px; padding: 8px max(var(--ls-chat-corner), 12px) 8px 12px; min-height: 80px; }
+  .ls-chat__quotas .ls-chat__quota-meters, .ls-chat--panel .ls-chat__quotas .ls-chat__quota-meters { top: 52px; right: 8px; }
   .ls-chat__corner { top: 8px; right: 8px; }
   .ls-chat--panel .ls-chat__form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .ls-chat--panel .ls-chat__log { overscroll-behavior: contain; }
@@ -1017,13 +978,6 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 /* Lista completa del lote dentro de la tarjeta: ~5 filas visibles, scroll interno con fade al final. */
 .ls-chat__result-rows.is-scroll { max-height: 480px; overflow-y: auto; padding-bottom: 12px; mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); scrollbar-width: thin; scrollbar-color: var(--ash-300) transparent; }
 .ls-chat__result-rows.is-scroll:focus-visible { outline: 3px solid var(--ash-950); outline-offset: 2px; }
-.ls-chat__result-name { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
-.ls-chat__result-name small { overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 640px) {
-  .ls-chat__result-row-head { flex-wrap: wrap; justify-content: flex-start; }
-  .ls-chat__result-row-head .ls-chat__result-name { flex-basis: 100%; }
-  .ls-chat__result-name strong, .ls-chat__result-name small { white-space: normal; overflow-wrap: anywhere; }
-}
 .ls-chat__result-actions button.ls-chat__result-primary { border-color: transparent; background: var(--lime); }
 .ls-chat__result-actions button.ls-chat__result-primary:hover { background: var(--lime-dark); }
 
@@ -1041,7 +995,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__batch-search:focus-within { border-color: var(--lime-dark); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 40%, transparent); }
 .ls-chat__batch-search input { min-width: 0; flex: 1; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; outline: none; }
 .ls-chat__batch-rows { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 20px; border-top: 0; }
-.ls-chat__batch-rows > li { padding: 12px 2px; }
+.ls-chat__batch-rows > li:first-child { border-top-width: 0; } /* la línea de arriba ya la pone .ls-chat__batch-tools */
 @media (max-width: 640px) {
   .ls-chat__batch-dialog { width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; }
   .ls-chat__batch-body { height: 100dvh; max-height: 100dvh; }
@@ -1098,6 +1052,17 @@ button.ls-chat__pain:focus-visible, .ls-chat__proposals-open:focus-visible { out
 .ls-chat__focus-form input { padding: 9px 12px; border: 1px solid var(--ash-300); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; }
 .ls-chat__focus-form input:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
 .ls-chat__focus-form .ls-chat__action-primary { display: inline-flex; align-items: center; gap: 6px; }
+/* Móvil: bottom sheet compacto. .ls-chat__batch-body fija height: 100dvh para los modales de lista; este formulario comparte esa clase, por eso se anula acá. --ls-kb = alto del teclado virtual (lo setea chat-panel.tsx con visualViewport). */
+@media (max-width: 640px) {
+  .ls-chat__focus-dialog { width: 100vw; max-width: 100vw; max-height: calc(100dvh - var(--ls-kb, 0px) - 12px); margin: auto 0 var(--ls-kb, 0px); border-width: 1px 0 0; border-radius: 18px 18px 0 0; }
+  .ls-chat__focus-form { height: auto; max-height: inherit; gap: 12px; padding-bottom: max(16px, env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+  .ls-chat__focus-form > :is(label, input, .ls-chat__action-buttons) { margin: 0 16px; }
+  .ls-chat__focus-form .ls-chat__batch-head h2 { font-size: 1.125rem; }
+  .ls-chat__focus-form input { min-height: 44px; font-size: 16px; }
+  .ls-chat__focus-form .ls-chat__action-buttons { flex-direction: row; }
+  .ls-chat__focus-form .ls-chat__action-buttons button { min-height: 44px; }
+  .ls-chat__focus-form .ls-chat__action-primary { flex: 1.4; }
+}
 
 /* Modal "Ver propuesta": reusa el diálogo del lote, más angosto, un solo scroll. */
 .ls-chat__proposal-dialog { width: min(600px, calc(100vw - 32px)); }
@@ -1113,8 +1078,6 @@ button.ls-chat__pain:focus-visible, .ls-chat__proposals-open:focus-visible { out
 .ls-chat__proposal button { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 650; cursor: pointer; }
 .ls-chat__proposal button.is-copied { border-color: var(--lime-dark); background: var(--lime); }
 
-/* In the full-batch modal, names wrap instead of truncating. */
-.ls-chat__batch-rows .ls-chat__result-name strong, .ls-chat__batch-rows .ls-chat__result-name small { white-space: normal; }
 
 /* Tarjetas editables de mail y reunión (el usuario es autor: edita antes de confirmar). */
 .ls-chat__draft-edit { display: flex; flex-direction: column; gap: 10px; }
@@ -1152,7 +1115,6 @@ button.ls-chat__pain:focus-visible, .ls-chat__proposals-open:focus-visible { out
 .ls-contact-item-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 0; font-size: 13px; }
 .ls-contact-item-links a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 650; text-decoration: underline; text-decoration-color: var(--lime-dark); text-underline-offset: 3px; }
 
-.ls-chat__result-focus { margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ───────── Drag & drop: overlay sobre todo el chat (solo visual) ───────── */
 .ls-chat__dropzone {
