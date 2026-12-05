@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { CircleAlert, LoaderCircle, UserPlus } from "lucide-react";
+import { CircleAlert, LoaderCircle, LogOut, User, UserPlus } from "lucide-react";
 import { getPathname, Link } from "@/i18n/navigation";
 import { requestJson } from "@/app/workspace/workspace-ui";
 import { writeBusinessCache } from "@/app/active-business";
-import { invalidateSession } from "@/lib/client/session";
+import { getSession, invalidateSession } from "@/lib/client/session";
 import { useTeamError } from "../team-ui";
 import type { InviteRole } from "../teams-types";
 
@@ -29,6 +29,9 @@ export function JoinView() {
   const [view, setView] = useState<View>({ kind: "loading" });
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState("");
+  const [sessionEmail, setSessionEmail] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [serverMismatch, setServerMismatch] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
@@ -45,6 +48,15 @@ export function JoinView() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  // Cuenta con sesión abierta: se muestra en la tarjeta y se compara con el email invitado.
+  const hasSession = view.kind === "ready" && view.invite.hasSession;
+  useEffect(() => {
+    if (!hasSession) return;
+    let current = true;
+    getSession().then((result) => { if (current && result.user?.email) setSessionEmail(String(result.user.email)); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [hasSession]);
+
   // El foco pasa al título al cambiar de estado (lectores de pantalla anuncian el resultado).
   useEffect(() => { if (view.kind !== "loading") headingRef.current?.focus(); }, [view.kind]);
 
@@ -56,6 +68,7 @@ export function JoinView() {
       setAccepting(false);
       if (result.error === "expired") { setView({ kind: "expired" }); return; }
       if (result.error === "invalid_token") { setView({ kind: "invalid" }); return; }
+      if (result.error === "email_mismatch") { setServerMismatch(true); return; }
       setAcceptError(errorMessage(result.error, result.status));
       return;
     }
@@ -65,6 +78,17 @@ export function JoinView() {
     writeBusinessCache(null);
     // Navegación completa: la sesión (membresías) y el negocio activo arrancan de cero.
     window.location.assign(getPathname({ href: "/lead-suite", locale }));
+  }
+
+  // Cierra la sesión actual y vuelve a esta invitación en /login para entrar con la cuenta invitada.
+  async function switchAccount() {
+    setSwitching(true);
+    setAcceptError("");
+    const response = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (!response?.ok) { setSwitching(false); setAcceptError(errorMessage("network", 0)); return; }
+    invalidateSession();
+    writeBusinessCache(null);
+    window.location.assign(`${getPathname({ href: "/login", locale })}?invite=${encodeURIComponent(token)}`);
   }
 
   if (view.kind === "loading") {
@@ -94,16 +118,29 @@ export function JoinView() {
 
   const { invite } = view;
   const query = `?invite=${encodeURIComponent(token)}`;
+  const mismatch = serverMismatch || Boolean(invite.email && sessionEmail && invite.email.trim().toLowerCase() !== sessionEmail.trim().toLowerCase());
   return (
     <>
       <div className="auth-verify-icon" aria-hidden="true"><UserPlus size={22} /></div>
       <h1 id="join-title" ref={headingRef} tabIndex={-1}>{t("title", { business: invite.business.name })}<span className="brand-dot" aria-hidden="true">.</span></h1>
       <p className="auth-intro">{t("asRole", { role: roles(invite.role) })} {t("shared")}</p>
       {invite.email ? <p className="auth-intro">{t("forEmail", { email: invite.email })}</p> : null}
+      {invite.hasSession && sessionEmail ? (
+        <p className="flex items-center gap-2 rounded-[7px] border border-(color:--line) bg-(--ash-50) px-3 py-2 text-[13px] text-(color:--ink)" data-testid="join-session">
+          <User size={16} className="shrink-0 text-(color:--muted)" aria-hidden="true" />
+          <span>{t("signedInAs", { email: sessionEmail })}</span>
+        </p>
+      ) : null}
+      {mismatch ? <p className="auth-error" role="alert">{t("mismatch")}</p> : null}
       {acceptError ? <p className="auth-error" role="alert">{acceptError}</p> : null}
       {invite.hasSession ? (
         <div className="auth-verify-actions">
-          <button type="button" className="primary-button auth-submit" disabled={accepting} onClick={() => void accept()}>{accepting ? t("accepting") : t("accept")}</button>
+          {mismatch ? (
+            <button type="button" className="primary-button auth-submit" disabled={switching} onClick={() => void switchAccount()}>
+              <LogOut size={16} aria-hidden="true" />{switching ? t("switching") : t("switchAccount")}
+            </button>
+          ) : null}
+          <button type="button" className={mismatch ? "auth-secondary-button disabled:cursor-not-allowed disabled:opacity-50" : "primary-button auth-submit"} disabled={accepting || mismatch} onClick={() => void accept()}>{accepting ? t("accepting") : t("accept")}</button>
         </div>
       ) : (
         <>

@@ -209,6 +209,28 @@ test.describe("desktop", () => {
     await expect(page).toHaveURL(/\/lead-suite$/);
   });
 
+  test("UNIRSE A EQUIPO: muestra la cuenta con sesión y, si el email no coincide, ofrece cambiar de cuenta", async ({ page }) => {
+    const calls = await mockApi(page, { join: { body: { business: { name: "Loruppa" }, role: "seller", email: "hola@leadta.app", valid: true, hasSession: true } } });
+    await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 200, json: { ok: true } }));
+    await page.goto("/teams/join?token=tok-link");
+    await expect(page.getByText("La invitación es para hola@leadta.app.")).toBeVisible();
+    await expect(page.getByTestId("join-session")).toContainText(`Sesión iniciada como ${user.email}.`);
+    await expect(page.getByText("Esta invitación es para otra cuenta. Cambiá de cuenta para aceptarla.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Aceptar invitación" })).toBeDisabled();
+    if (process.env.TEAMS_SHOT) await page.screenshot({ path: `${process.env.TEAMS_SHOT}-join-mismatch.png` });
+    await page.getByRole("button", { name: "Cambiar de cuenta" }).click();
+    await expect(page).toHaveURL(/\/login\?invite=tok-link$/);
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/teams/join")).toBe(false);
+  });
+
+  test("UNIRSE A EQUIPO: si el email coincide con la sesión no ofrece cambiar de cuenta", async ({ page }) => {
+    await mockApi(page, { join: { body: { business: { name: "Loruppa" }, role: "seller", email: user.email.toUpperCase(), valid: true, hasSession: true } } });
+    await page.goto("/teams/join?token=tok-link");
+    await expect(page.getByTestId("join-session")).toContainText(user.email);
+    await expect(page.getByRole("button", { name: "Aceptar invitación" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Cambiar de cuenta" })).toHaveCount(0);
+  });
+
   test("UNIRSE A EQUIPO: sin sesión ofrece crear cuenta o iniciar sesión con la invitación", async ({ page }) => {
     await mockApi(page, { signedIn: false });
     await page.goto("/teams/join?token=tok-link");
