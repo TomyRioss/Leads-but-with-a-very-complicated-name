@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { isMcpResultMessage } from "@/lib/leadtita-trust";
 
 export type AccountMemoryFact = {
   key: "serviceOffering" | "commercialSectors" | "preferredTone" | "businessContext";
@@ -130,9 +131,11 @@ async function upsertFact(userId: string, fact: AccountMemoryFact): Promise<void
   }
 }
 
-/** Only latestUserText is evidence. Callers must supply the latest user-authored plain text. */
+/** Only latestUserText is evidence. Callers must supply the latest user-authored plain text (never a hidden MCP result). */
 export async function rememberAccountFacts(userId: string, candidates: unknown, latestUserText: string): Promise<AccountMemoryFact[]> {
   if (!validUser(userId) || !Array.isArray(candidates) || candidates.length > MAX_FACTS || typeof latestUserText !== "string") return [];
+  // External MCP output fed back as a user turn is third-party text, not something the person said.
+  if (isMcpResultMessage({ role: "user", content: latestUserText })) return [];
   // Defense in depth for the attachment serialization used by chat; an unclosed block excludes its remainder.
   const userText = latestUserText.replace(/<attachment\b[^>]*>[\s\S]*?(?:<\/attachment\s*>|$)/gi, "");
   if (sensitive(userText)) return [];

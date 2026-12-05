@@ -13,10 +13,7 @@ import { logTeamActivity } from "@/lib/server/teams/activity";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import type { BusinessScope } from "@/lib/business-scope";
 
-const SKIP_NEEDS_CONFIRMATION = new Set<string>(["send_email", "send_email_batch", "send_whatsapp_batch"]);
-const SKIP_CREDIT_SHARE = 0.3;
-// Batch sends always need the user's review, whatever the permission (also "Peligro").
-const ALWAYS_REVIEW = new Set<string>(["send_email_batch", "send_whatsapp_batch"]);
+import { ALWAYS_REVIEW, skipNeedsCard } from "@/lib/leadtita-trust";
 
 export type ConfirmInput = { token: unknown; keywords?: unknown; edits?: unknown; review?: unknown; sendAt?: unknown; auto?: unknown };
 /** `error` set = final message; otherwise the caller shows its generic text (invalidRequestBody for 400s without a code other than "invalid"). */
@@ -64,9 +61,11 @@ export async function confirmPendingChange(user: { id: string; credits: number }
   const withEdits = withKeywords ? withGoogleEdits(withKeywords, input.edits) : null;
   const payload = withEdits ? withBatchReview(withEdits, input.review) : null;
   if (!payload) return fail(400);
-  if (input.auto !== undefined && ALWAYS_REVIEW.has(payload.kind)) return fail(409, "needs_confirmation");
-  // "Omitir" permission: sends and actions above 30% of the current balance fall back to the Yes/No card.
-  if (input.auto === "skip" && (SKIP_NEEDS_CONFIRMATION.has(payload.kind) || Number(payload.extra?.credits ?? 0) > user.credits * SKIP_CREDIT_SHARE)) {
+  // Batch sends always need the review card. `autoAllowed: false` is signed into the token when the turn consumed untrusted
+  // content (leads, web, links, MCP results): no automatic run, in any permission mode.
+  if (input.auto !== undefined && (ALWAYS_REVIEW.has(payload.kind) || payload.autoAllowed === false)) return fail(409, "needs_confirmation");
+  // "Omitir" permission: sends, deletions, imports and the like, actions above 30% of the balance or above the absolute cap fall back to the Yes/No card.
+  if (input.auto === "skip" && skipNeedsCard(payload.kind, Number(payload.extra?.credits ?? 0), user.credits)) {
     return fail(409, "needs_confirmation");
   }
 

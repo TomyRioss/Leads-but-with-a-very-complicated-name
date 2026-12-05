@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { Check, ChevronDown, FastForward, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Popover } from "@/app/ui/popover";
+import { cardRunsAutomatically } from "@/lib/leadtita-trust";
 import "@/app/auth-steps.css";
 import "@/app/modal-dialog.css";
 
@@ -15,8 +16,6 @@ const DANGER_ACK_KEY = "leadta:leadtita-danger-ack";
 export const DEFAULT_PERMISSION: LeadtitaPermission = "skip";
 const OPTIONS: LeadtitaPermission[] = ["skip", "ask", "danger"];
 const ICONS = { ask: ShieldCheck, skip: FastForward, danger: ShieldAlert } as const;
-// Sends still need a Yes/No in "Omitir"; the server re-checks this and the 30% credit cap.
-const SKIP_NEEDS_CONFIRMATION = new Set(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 
 // "Peligro" lives only in memory: a reload falls back to the last saved safe choice.
 let memory: LeadtitaPermission | null = null;
@@ -40,11 +39,13 @@ function dangerAcknowledged() {
 
 export const useLeadtitaPermission = () => useSyncExternalStore(subscribe, read, () => DEFAULT_PERMISSION);
 
-/** Whether a proposed card runs without the Yes/No step. */
-export function runsWithoutAsking(permission: LeadtitaPermission, kind: string) {
-  // Batch sends always open the review card, also in "Peligro" (the server enforces it too).
-  if (kind === "send_email_batch" || kind === "send_whatsapp_batch") return false;
-  return permission === "danger" || (permission === "skip" && !SKIP_NEEDS_CONFIRMATION.has(kind));
+/**
+ * Whether a proposed card runs without the Yes/No step. Rules live in lib/leadtita-trust (shared with the server, which re-checks
+ * them on confirm). Pass `change.autoAllowed` (false = the turn consumed untrusted content, always a card) and, for "Omitir",
+ * `change.extra.credits` + `balance` to also apply the 30% / absolute credit caps client-side.
+ */
+export function runsWithoutAsking(permission: LeadtitaPermission, kind: string, change?: { autoAllowed?: boolean; extra?: { credits?: unknown }; balance?: number }) {
+  return cardRunsAutomatically(permission, kind, { autoAllowed: change?.autoAllowed, credits: Number(change?.extra?.credits ?? 0), balance: change?.balance });
 }
 
 export function PermissionControl({ onResumeTyping }: { onResumeTyping: () => void }) {
