@@ -1,6 +1,7 @@
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import type { Lead } from "@/lib/types";
-import { getLeadColumnValue, getLeadColumns, type LeadColumnKey } from "@/lib/types";
+import { getLeadColumnValue } from "@/lib/types";
+import { LEAD_EXPORT_COLUMN_KEYS, leadExportPainText, type LeadExportTable } from "@/lib/lead-export";
 import { getTranslator, resolveLocale, type Translator } from "@/lib/server/locale";
 import { NextResponse } from "next/server";
 import { TOPUP_MAX_MISSING } from "@/lib/lead-rules";
@@ -10,7 +11,7 @@ import { parseExportIds } from "@/lib/lead-archive";
 import { withScope } from "@/lib/server/business-scope";
 import type { BusinessScope, Owner } from "@/lib/business-scope";
 
-export type ExportTable = { columns: { key: LeadColumnKey; label: string }[]; rows: string[][] };
+export type ExportTable = LeadExportTable;
 export type UserExportFilters = { status?: LeadContactStatus; query?: string; archived?: boolean; ids?: string[] };
 
 // ponytail: ceiling of the all-leads export (10 pages of 500); raise it or stream if users outgrow it.
@@ -20,16 +21,11 @@ const USER_EXPORT_PAGE_SIZE = 500;
 /** PocketBase filter literal: JSON string escaping, same as lib/server/lead-suite.ts. */
 const quote = (value: string) => JSON.stringify(value);
 
-/** Columns and rows shared by the XLSX and CSV routes so both always match. */
-function buildExportTable(request: Request, leads: Lead[]): ExportTable {
+/** Columns and rows shared by the XLSX and CSV routes (and MCP export_leads): always LEAD_EXPORT_COLUMN_KEYS, in that order. */
+export function buildExportTable(request: Request, leads: Lead[]): ExportTable {
   const columnT = getTranslator(resolveLocale(request), "Search");
-  const columnLabel = (key: string, fallback: string) => {
-    const match = /^(review|rating)_([1-5])$/.exec(key);
-    if (match) return columnT(`columns.${match[1]}`, { number: match[2] });
-    return /^(name|maps_url|address|phone|email|review_count|average_rating|website|category|pain_points|enrichment)$/.test(key) ? columnT(`columns.${key}`) : fallback;
-  };
-  const columns = getLeadColumns(leads, [], true, columnLabel);
-  const rows = leads.map((lead) => columns.map((column) => getLeadColumnValue(lead, column.key, columnT("ownerResponse"))));
+  const columns = LEAD_EXPORT_COLUMN_KEYS.map((key) => ({ key, label: columnT(`exportColumns.${key}`) }));
+  const rows = leads.map((lead) => columns.map(({ key }) => key === "pain_points" ? leadExportPainText(lead) : getLeadColumnValue(lead, key)));
   return { columns, rows };
 }
 
@@ -120,18 +116,4 @@ export async function resolveExport(
 export function exportErrorResponse(t: Translator, error: "invalidBatch" | "invalidStatus" | "invalidIds" | "notFound") {
   if (error === "notFound") return NextResponse.json({ error: t("batchNotFound") }, { status: 404 });
   return NextResponse.json({ error: t(error === "invalidBatch" ? "selectValidBatch" : "generic") }, { status: 400 });
-}
-
-/**
- * RFC 4180 CSV with a UTF-8 BOM so spreadsheet apps keep accents. Cells a spreadsheet would run as a formula
- * (= @ tab CR, or + / - not followed by a plain phone number) get a leading apostrophe.
- */
-export function toCsv(table: ExportTable) {
-  const cell = (value: string) => {
-    let text = value ?? "";
-    if (/^[=@\t\r]/.test(text) || /^[+-](?![\d\s().-]+$)/.test(text)) text = `'${text}`;
-    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const lines = [table.columns.map((column) => cell(column.label)), ...table.rows.map((row) => row.map(cell))].map((line) => line.join(","));
-  return `﻿${lines.join("\r\n")}\r\n`;
 }

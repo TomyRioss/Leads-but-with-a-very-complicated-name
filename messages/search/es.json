@@ -71,6 +71,15 @@
     "analyzePains": "Analizar dolores · gratis",
     "closeCard": "Cerrar tarjeta",
     "resultsTableAria": "Resultados de leads, desplazables horizontal y verticalmente; muestra hasta 25 filas a la vez",
+    "exportColumns": {
+      "name": "Nombre del negocio",
+      "phone": "Teléfono",
+      "email": "Mail",
+      "review_count": "Clientes",
+      "website": "Website",
+      "category": "Rubro",
+      "pain_points": "Dolores"
+    },
     "columns": {
       "name": "Nombre",
       "maps_url": "Ficha del negocio",
@@ -94,6 +103,7 @@
     "navCampaigns": "Mis campañas",
     "navProposals": "Mis propuestas",
     "navLeadSuite": "Lead Suite",
+    "navCrm": "CRM",
     "navIntegrations": "Integraciones",
     "navConnectors": "Conectores",
     "navTeams": "Equipos",

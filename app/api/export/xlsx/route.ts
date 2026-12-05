@@ -1,12 +1,11 @@
 import { connection, NextResponse } from "next/server";
-import writeExcelFile from "write-excel-file/node";
-import type { SheetData } from "write-excel-file/node";
 import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { exportErrorResponse, resolveExport } from "@/lib/server/export-rows";
+import { buildLeadsXlsx } from "@/lib/server/export-xlsx";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 
 export async function GET(request: Request) {
@@ -29,19 +28,7 @@ export async function GET(request: Request) {
     const result = await resolveExport(request, scope);
     if ("error" in result) return exportErrorResponse(t, result.error);
     logTeamActivity(scope, "export_xlsx", { targetType: "export", targetId: new URL(request.url).searchParams.get("batchId") ?? "", meta: { rows: result.table.rows.length } });
-    const { columns, rows } = result.table;
-    const sheetData: SheetData = [
-      columns.map((column) => ({ value: column.label, fontWeight: "bold" as const })),
-      ...rows,
-    ];
-    const workbook = await writeExcelFile(sheetData, {
-      sheet: "Leads",
-      orientation: "landscape",
-      stickyRowsCount: 1,
-      columns: columns.map((column) => ({
-        width: column.key === "name" ? 32 : /^review_[1-5]$/.test(column.key) ? 60 : /^rating_[1-5]$/.test(column.key) ? 12 : 24,
-      })),
-    }).toBuffer();
+    const workbook = await buildLeadsXlsx(result.table);
 
     return withRefreshedSession(new NextResponse(new Uint8Array(workbook), {
       headers: {

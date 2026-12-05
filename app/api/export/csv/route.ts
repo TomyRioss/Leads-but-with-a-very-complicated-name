@@ -4,7 +4,8 @@ import { isPocketBaseConfigured } from "@/lib/server/pocketbase";
 import { uiError } from "@/lib/server/public-error";
 import { errorTranslator } from "@/lib/server/locale";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
-import { exportErrorResponse, resolveExport, toCsv } from "@/lib/server/export-rows";
+import { exportErrorResponse, resolveExport } from "@/lib/server/export-rows";
+import { toCsv } from "@/lib/lead-export";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 
 /** Same columns, auth, filters and ownership check as /api/export/xlsx, as CSV. */

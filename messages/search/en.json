@@ -71,6 +71,15 @@
     "analyzePains": "Analyze pain points · free",
     "closeCard": "Close card",
     "resultsTableAria": "Lead results, scrollable horizontally and vertically; shows up to 25 rows at a time",
+    "exportColumns": {
+      "name": "Business name",
+      "phone": "Phone",
+      "email": "Email",
+      "review_count": "Customers",
+      "website": "Website",
+      "category": "Category",
+      "pain_points": "Pain points"
+    },
     "columns": {
       "name": "Name",
       "maps_url": "Business listing",
@@ -94,6 +103,7 @@
     "navCampaigns": "My campaigns",
     "navProposals": "My proposals",
     "navLeadSuite": "Lead Suite",
+    "navCrm": "CRM",
     "navIntegrations": "Integrations",
     "navConnectors": "Connectors",
     "navTeams": "Teams",
