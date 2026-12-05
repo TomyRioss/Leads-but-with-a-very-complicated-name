@@ -60,9 +60,9 @@ for (const width of [1440, 1024]) {
   });
 }
 
-// Móvil (<768px): fila 1 = chips a la izquierda + iconos del rincón a la derecha; fila 2 = contador compacto con anillo de lo restante.
+// Móvil (<768px): columna izquierda = chips; columna derecha = iconos del rincón y, debajo, el contador compacto con anillo de lo restante.
 for (const width of [360, 390, 440]) {
-  test(`MÓVIL ${width}px: chips junto a los iconos y contador compacto debajo`, async ({ page }) => {
+  test(`MÓVIL ${width}px: chips a la izquierda y contador compacto bajo los iconos`, async ({ page }) => {
     const quotas = await openMeters(page, width, { whatsapp: { used: 650, limit: 750 }, gmail: { used: 0, limit: 750, period: "month" }, ai: { used: 24, limit: 100 } } as typeof defaultUsage);
     const meters = quotas.locator(".ls-chat__quota-meter");
     await expect(meters.nth(0).locator(".ls-chat__quota-short")).toHaveText("650/750");
@@ -80,23 +80,27 @@ for (const width of [360, 390, 440]) {
     const scheduled = (await quotas.getByRole("button", { name: /Programados/ }).boundingBox())!;
     const channels = (await quotas.getByRole("button", { name: /Canales/ }).boundingBox())!;
     const recs = (await quotas.getByRole("button", { name: "Recomendaciones" }).boundingBox())!;
-    const boxes = (await Promise.all([0, 1, 2].map((i) => meters.nth(i).boundingBox()))).map((box) => box!);
-    // Fila 1: "Programados" centrado con los iconos; ningún chip se solapa con ellos.
+    await expect(meters.nth(2)).toBeHidden(); // el de IA no tiene lugar en móvil
+    const boxes = (await Promise.all([0, 1].map((i) => meters.nth(i).boundingBox()))).map((box) => box!);
+    // Columna izquierda: "Programados" centrado con los iconos; ningún chip se solapa con ellos.
     expect(Math.abs(scheduled.y + scheduled.height / 2 - (corner.y + corner.height / 2))).toBeLessThanOrEqual(3);
     const sameRow = (a: { y: number }, b: { y: number }) => Math.abs(a.y - b.y) <= 2;
     for (const chip of [scheduled, channels, recs]) {
       if (chip.y < corner.y + corner.height) expect(chip.x + chip.width).toBeLessThanOrEqual(corner.x);
     }
     expect(sameRow(channels, scheduled) || channels.y > scheduled.y).toBe(true);
-    // Fila 2: el contador queda debajo de los iconos y de los chips, en una sola línea sin solaparse.
+    // Columna derecha: el contador queda directamente debajo de los iconos, alineado a su borde derecho, en una sola línea.
     for (const box of boxes) {
       expect(box.y).toBeGreaterThanOrEqual(corner.y + corner.height - 1);
-      expect(box.y).toBeGreaterThanOrEqual(Math.max(scheduled.y + scheduled.height, channels.y + channels.height, recs.y + recs.height) - 1);
+      expect(box.y).toBeLessThanOrEqual(corner.y + corner.height + 12);
       expect(Math.abs(box.y + box.height / 2 - (boxes[0]!.y + boxes[0]!.height / 2))).toBeLessThanOrEqual(1);
     }
+    expect(Math.abs(boxes[1]!.x + boxes[1]!.width - (corner.x + corner.width))).toBeLessThanOrEqual(2);
+    // Columna izquierda: ningún chip se solapa con el contador.
+    const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    for (const chip of [scheduled, channels, recs]) for (const box of boxes) expect(overlaps(chip, box)).toBe(false);
     expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
-    expect(boxes[1]!.x + boxes[1]!.width).toBeLessThanOrEqual(boxes[2]!.x);
-    expect(boxes[2]!.x + boxes[2]!.width).toBeLessThanOrEqual(width);
+    expect(boxes[1]!.x + boxes[1]!.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
