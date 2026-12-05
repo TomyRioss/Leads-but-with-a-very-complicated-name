@@ -60,16 +60,13 @@ test.describe("sin sesión", () => {
     expect((await request.get("/api/export/xlsx")).status()).toBe(401);
   });
 
-  test("VER LEADS POR LOTE: /historial redirige a Mis leads > Lotes", async ({ request }) => {
-    const withBatch = await request.get(`/historial?batch=${BATCH_ID}`, { maxRedirects: 0 });
-    expect(withBatch.status()).toBeGreaterThanOrEqual(300);
-    expect(withBatch.status()).toBeLessThan(400);
-    expect(withBatch.headers().location).toContain(`/lead-suite?tab=leads&view=lotes&batch=${BATCH_ID}`);
+  test("VER LEADS POR LOTE: /historial redirige a Mis leads > Lotes", async ({ page }) => {
+    // `instant = false`: la ruta responde 200 y el redirect viaja en el stream (NEXT_REDIRECT), no como 3xx.
+    await page.goto(`/historial?batch=${BATCH_ID}`, { waitUntil: "commit" });
+    await expect(page).toHaveURL(`/lead-suite?tab=leads&view=lotes&batch=${BATCH_ID}`);
 
-    const plain = await request.get("/historial", { maxRedirects: 0 });
-    expect(plain.status()).toBeGreaterThanOrEqual(300);
-    expect(plain.status()).toBeLessThan(400);
-    expect(plain.headers().location).toContain("/lead-suite?tab=leads&view=lotes");
+    await page.goto("/historial", { waitUntil: "commit" });
+    await expect(page).toHaveURL("/lead-suite?tab=leads&view=lotes");
   });
 });
 
