@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LeadSuiteSidebar } from "@/app/[locale]/lead-suite/lead-suite-sidebar";
 import { LoadingState } from "@/app/workspace/workspace-ui";
-import { ProposalsView } from "./proposals-view";
+import { OutboxView } from "./outbox-view";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }): Promise<Metadata> {
   const { locale } = await params;
@@ -22,7 +22,7 @@ export default async function Page({ params }: { params: Promise<{ locale: strin
       <LeadSuiteSidebar active="proposals" />
       <main className="min-w-0 text-(color:--ink)">
         <Suspense fallback={<div className="px-4 pt-6 sm:px-6 lg:px-10"><LoadingState label={t("loading")} /></div>}>
-          <ProposalsView />
+          <OutboxView />
         </Suspense>
       </main>
     </div>

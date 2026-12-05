@@ -11,6 +11,7 @@ import { OPEN_FEEDBACK_EVENT, type FeedbackPrefill } from "@/app/error-report";
 import { getSession, loadPlanName, usePlanName } from "@/lib/client/session";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Popover, usePopover } from "@/app/ui/popover";
+import { ProposalsNavGroup } from "@/app/proposals-nav-group";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { LEADTA_WHATSAPP } from "@/lib/plans";
 import { roleIn, useTeamAccess, withMemberBusinesses, type TeamRole } from "@/app/team-access";
@@ -19,7 +20,7 @@ import { ACTIVE_BUSINESS_EVENT, claimInitialBusinessesFetch, loadBusinesses, rea
 export { ACTIVE_BUSINESS_EVENT, useActiveBusinessId } from "@/app/active-business";
 
 type AppSidebarProps = {
-  active: "leadSuite" | "crm" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "teams" | "connectors" | "plans";
+  active: "leadSuite" | "crm" | "leadtita" | "integrations" | "businesses" | "campaigns" | "proposals" | "inbox" | "teams" | "connectors" | "plans";
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
@@ -421,10 +422,10 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
             </li>
             {WORKSPACE_NAV.map(({ key, href, label, Icon }) => (
               <li key={key}>
-                <Link title={tip(s(label))} className="side-nav-item" href={href} aria-current={active === key ? "page" : undefined} onClick={close}>
+                {key === "proposals" ? <ProposalsNavGroup active={active} tip={tip} onNavigate={close} /> : <Link title={tip(s(label))} className="side-nav-item" href={href} aria-current={active === key ? "page" : undefined} onClick={close}>
                   <Icon className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{s(label)}</span>
-                </Link>
+                </Link>}
               </li>
             ))}
           </ul>

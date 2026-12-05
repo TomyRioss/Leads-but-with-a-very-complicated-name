@@ -41,6 +41,8 @@ export async function POST(request: Request) {
   const leadId = typeof event.leadId === "string" && ID.test(event.leadId) ? event.leadId : "";
   let userId = !businessId && typeof event.userId === "string" && ID.test(event.userId) ? event.userId : "";
   if ((!businessId && !userId) || !leadId) return json({ error: "invalid_body" }, 400);
+  // Sesión propia de un miembro: el id de sesión es el del miembro; queda anotado en el contacto (Inbox/Outbox: cuenta "Personal").
+  let personalSender = "";
   if (businessId) {
     try {
       userId = await getBusinessOwnerId(businessId);
@@ -52,6 +54,7 @@ export async function POST(request: Request) {
       try {
         const personal = await resolvePersonalWhatsAppEvent(businessId, leadId);
         if (personal) {
+          personalSender = businessId;
           userId = personal.ownerId;
           businessId = personal.businessId;
         }
@@ -63,6 +66,7 @@ export async function POST(request: Request) {
     // 200 so the worker stops retrying an event for a deleted business.
     if (!userId) return json({ ok: true, ignored: "unknown_business" });
   }
+  const accountOpts = { account: personalSender ? "own" : "business", sender: personalSender } as const;
   const at = eventTime(event.at);
   const since = new Date(new Date(at).getTime() - 10 * 60_000).toISOString();
 
@@ -73,7 +77,7 @@ export async function POST(request: Request) {
       const { items: recent } = await listLeadContacts(userId, { leadId, from: since, perPage: 20 });
       const logged = recent.find((contact) => contact.channel === "whatsapp" && contact.message === message);
       if (!logged) {
-        const created = await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at }, { businessId: businessId || undefined });
+        const created = await recordLeadContact(userId, { leadId, channel: "whatsapp", message, contactedAt: at }, { businessId: businessId || undefined, ...accountOpts });
         // Ref del worker en el contacto: el cron de "Actualización Automática" revisa con él si hubo respuesta.
         await saveContactWhatsAppRef(created.id, event.ref);
       } else {
@@ -98,7 +102,7 @@ export async function POST(request: Request) {
       if (history.some((contact) => contact.status === "replied" && Date.parse(contact.contactedAt) >= lastSentAt && !summary.automaticIds.has(contact.id))) return json({ ok: true });
       // The lead's text is untrusted data: stored as a plain note, never interpreted.
       const reply = typeof event.text === "string" ? event.text.trim().slice(0, REPLY_NOTE_MAX) : "";
-      await recordLeadContact(userId, { leadId, channel: "whatsapp", status: "replied", message: "", notes: reply ? `Respuesta: ${reply}` : "", contactedAt: at }, { businessId: businessId || undefined });
+      await recordLeadContact(userId, { leadId, channel: "whatsapp", status: "replied", message: "", notes: reply ? `Respuesta: ${reply}` : "", contactedAt: at }, { businessId: businessId || undefined, ...accountOpts });
       return json({ ok: true });
     }
 

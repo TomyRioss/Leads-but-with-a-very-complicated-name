@@ -314,7 +314,7 @@ async function requireLead(owner: Owner, leadId: string) {
  * Registra un contacto. El contacto cuelga del negocio del lead (el de su lote): un envío por el WhatsApp/Gmail de otro negocio no lo mueve.
  * `opts.businessId` solo se usa si el lote del lead todavía no tiene negocio (datos sin backfill).
  */
-export async function recordLeadContact(owner: Owner, input: RecordContactInput, opts: { businessId?: string } = {}): Promise<LeadContact> {
+export async function recordLeadContact(owner: Owner, input: RecordContactInput, opts: { businessId?: string; /** Cuenta de envío (Inbox/Outbox); `sender` = miembro dueño de la cuenta personal. Sin migración 1797700000 PocketBase ignora ambos. */ account?: "own" | "business"; sender?: string } = {}): Promise<LeadContact> {
   const userId = ownerUserId(owner);
   const lead = await requireLead(owner, input.leadId);
   const businessId = lead.businessId || opts.businessId || "";
@@ -327,6 +327,7 @@ export async function recordLeadContact(owner: Owner, input: RecordContactInput,
       lead: lead.id,
       user: userId,
       ...(businessId ? { business: businessId } : {}),
+      ...(opts.account ? { account: opts.account, sender: opts.account === "own" ? opts.sender ?? "" : "" } : {}),
       channel: normalizeChannel(input.channel),
       message: (input.message ?? "").slice(0, 4000),
       status,

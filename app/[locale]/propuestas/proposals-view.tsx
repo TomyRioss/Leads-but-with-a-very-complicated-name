@@ -12,6 +12,7 @@ import {
   CARD, EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
 } from "@/app/workspace/workspace-ui";
 import { ProposalsSubsidebar, StatusChip } from "./proposals-subsidebar";
+import { BoxTabs } from "./box-parts";
 
 type Draft = { subject: string; body: string };
 type Notice = { id: string; kind: "ok" | "error"; message: string; integrations?: boolean };
@@ -30,6 +31,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 export function ProposalsView() {
   const t = useTranslations("Workspace.proposals");
   const w = useTranslations("Workspace");
+  const mb = useTranslations("MessageBoxes");
   const format = useFormatter();
   const errorMessage = useErrorMessage();
   const router = useRouter();
@@ -298,6 +300,8 @@ export function ProposalsView() {
         query={query}
         onQuery={setQuery}
         onSelect={select}
+        title={mb("outbox.title")}
+        tabs={<BoxTabs active="proposals" />}
         filterChip={filtered ? <FilterChip label={campaignName ? t("filteredBy", { name: campaignName }) : t("filteredGeneric")} clearHref="/propuestas" /> : null}
         className={showDetailMobile && hasItems ? "max-[900px]:hidden" : ""}
       />

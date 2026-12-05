@@ -43,7 +43,7 @@ import { deleteBatchLeads } from "@/lib/server/leads";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type AttachmentContext } from "@/lib/server/leadtita-attachments";
 import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, scopesInclude } from "@/lib/server/google-connections";
 import { GmailNotConnectedError, isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
-import { canSendVia, contextOfScope, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { accountTag, canSendVia, contextOfScope, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
 import { recordDailySend } from "@/lib/server/daily-sends";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
@@ -1411,10 +1411,12 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
       return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 0, skipped: 1, limitReached: true } };
     }
     const businessId = await sendBusinessId(actorId, payload.leadId).catch(async (error) => { await quota.settle(0).catch(() => undefined); await claim.release(); throw error; });
+    let tag: ReturnType<typeof accountTag> = { account: "business" };
     try {
       // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya. Sin ninguna usable no se manda.
       const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
       if (!account) throw new GmailNotConnectedError();
+      tag = accountTag(account);
       await sendGmail(account.userId, { to: String(extra.to), subject, text: body }, account.businessId, account.personal);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
@@ -1424,7 +1426,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     }
     void recordDailySend(actorId, "email", 1);
     await markLeadtitaDraftsSent(ownerId, proposalIds);
-    const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() });
+    const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() }, tag);
     return { kind: payload.kind, leadName: payload.leadName, contact, summary: { delivered: 1 } };
   }
 
@@ -1444,12 +1446,14 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     const quota = await reserveGmailDailyUsage(ownerId, pending.length).catch(async (error) => { await claim?.release(); throw error; });
     const permitted = pending.slice(0, quota.granted);
     let result: Awaited<ReturnType<typeof sendGmailBatch>>;
+    let tag: ReturnType<typeof accountTag> = { account: "business" };
     try {
       // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
       const businessId = await sendBusinessId(actorId, rows[0]?.leadId);
       // Misma regla que el envío individual: cuenta del negocio solo con el toggle del dueño; si no, la del vendedor.
       const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
       if (!account) throw new GmailNotConnectedError();
+      tag = accountTag(account);
       result = await sendGmailBatch(account.userId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, account.businessId, account.personal) });
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
@@ -1464,7 +1468,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     for (const item of result.results) {
       if (!item.ok) continue;
       const row = pending[item.index];
-      await recordLeadContact(owner, { leadId: row.leadId, channel: "email", message: emailLog(row.subject, row.body), contactedAt: new Date().toISOString() }).catch(() => undefined);
+      await recordLeadContact(owner, { leadId: row.leadId, channel: "email", message: emailLog(row.subject, row.body), contactedAt: new Date().toISOString() }, tag).catch(() => undefined);
     }
     // Only the rows Gmail accepted: failed or over-limit drafts stay pending in /propuestas.
     await markLeadtitaDraftsSent(ownerId, rowSentDrafts(result.results.filter((item) => item.ok).map((item) => pending[item.index]).filter(Boolean)));

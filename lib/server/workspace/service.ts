@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/server/locale";
 import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
 import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
-import { ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { accountTag, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
 import { recordDailySend } from "@/lib/server/daily-sends";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
@@ -210,7 +210,7 @@ async function deliverGmail(userId: string, proposal: Proposal, actorId: string)
   }
   void recordDailySend(actorId, "email", 1);
   if (proposal.leadId) {
-    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId }).catch(() => undefined);
+    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId, ...accountTag(account) }).catch(() => undefined);
   }
   return "";
 }

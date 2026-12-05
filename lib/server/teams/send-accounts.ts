@@ -146,6 +146,9 @@ export async function resolveSendAccount(channel: SendChannel, ctx: SendContext)
   return null;
 }
 
+/** Cuenta con la que salió un envío, para guardarla en el contacto (Inbox/Outbox): "own" lleva el miembro dueño de la cuenta. */
+export const accountTag = (account: SendAccount): { account: "own" | "business"; sender?: string } => (account.personal ? { account: "own", sender: account.userId } : { account: "business" });
+
 /** Argumento `personal` de las llamadas al worker de WhatsApp: la sesión propia queda en la cuenta (cupo mensual) del dueño; false = la del negocio. */
 export const ownWhatsApp = (account: SendAccount): OwnWhatsApp => (account.personal ? account.payerId : false);
 
