@@ -48,6 +48,11 @@ class OpenRouterResponseError extends Error {
 }
 
 const ENRICHMENT_LEADS_PER_ACCOUNT = 250;
+// Tool-call caps per OpenRouter request (shared by web_search and web_fetch). Enrichment: 2 searches + 2 fetches.
+// Each Exa search costs USD 0.007 and its results are resent on every turn, so keep this low.
+const ENRICHMENT_MAX_TOOL_CALLS = 4;
+const ENRICHMENT_MAX_FETCHES = 2;
+const PAIN_MAX_TOOL_CALLS = 5;
 const models: Record<AnalysisKind, string> = { pain_points: "deepseek/deepseek-v4.1-flash", enrichment: "deepseek/deepseek-v4.1-flash" };
 // Reasoning effort per call: "medium" only where the model writes the A/B sales messages; the rest is extraction.
 const REASONING = { pain: "medium", pain_repair: "low", enrichment: "low", enrichment_repair: "low" } as const;
@@ -225,7 +230,7 @@ async function callModel(kind: AnalysisKind, lead: Lead, sources: Source[], soci
     { type: "openrouter:web_search", parameters: { engine: "auto", max_results: 10, max_uses: 2 } },
     // Los datos de contacto suelen estar en cabecera o pie; 8k tokens por página alcanza y el contenido se reenvía en cada turno.
     // El sitio propio ya se leyó con scrapeWebsite: no se paga por releerlo.
-    { type: "openrouter:web_fetch", parameters: { engine: "openrouter", max_uses: 4, max_content_tokens: 8000, ...(websiteHost && sources.some((source) => source.id.startsWith("SITE")) ? { blocked_domains: [websiteHost] } : {}) } },
+    { type: "openrouter:web_fetch", parameters: { engine: "openrouter", max_uses: ENRICHMENT_MAX_FETCHES, max_content_tokens: 8000, ...(websiteHost && sources.some((source) => source.id.startsWith("SITE")) ? { blocked_domains: [websiteHost] } : {}) } },
   ];
   const findingsSchema = {
     type: "array",
@@ -327,7 +332,7 @@ async function callModel(kind: AnalysisKind, lead: Lead, sources: Source[], soci
       model: models[kind],
       provider: { require_parameters: true, sort: "price" },
       reasoning: { effort: REASONING[step(includeTools)] },
-      ...(includeTools ? { max_tool_calls: kind === "enrichment" ? 8 : 5 } : {}),
+      ...(includeTools ? { max_tool_calls: kind === "enrichment" ? ENRICHMENT_MAX_TOOL_CALLS : PAIN_MAX_TOOL_CALLS } : {}),
       ...(includeTools ? { tools } : {}),
       ...(includeTools && kind === "pain_points" && websiteHost ? { tool_choice: "required" } : {}),
       ...(kind === "pain_points" && includeTools ? {} : { response_format: responseFormat }),
