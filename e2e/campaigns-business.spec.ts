@@ -43,6 +43,8 @@ type Overrides = {
   businesses?: unknown[]; campaigns?: ReturnType<typeof campaign>[]; generate?: Reply; active?: string;
   // Análisis guardado del negocio (null = sin generar), respuesta del POST y respuesta del GET (para simular fallos).
   analysis?: Analysis | null; analysisGenerate?: Reply; analysisLoad?: Reply;
+  // Respuesta del PATCH /api/businesses/<id> (ficha editada desde "¿Los datos están mal?"); por defecto devuelve el negocio con el cuerpo aplicado.
+  businessPatch?: Reply;
 };
 
 const generatedAnalysis: Analysis = {
@@ -72,6 +74,12 @@ async function mockWorkspace(page: Page, overrides: Overrides = {}) {
     const body = request.postDataJSON?.() ?? null;
     calls.push({ method, path: url.pathname + url.search, body });
     const path = url.pathname;
+    if (/^\/api\/businesses\/(?!active$)[^/]+$/.test(path) && method === "PATCH") {
+      if (overrides.businessPatch) return route.fulfill({ status: overrides.businessPatch.status, json: overrides.businessPatch.json });
+      const id = path.split("/").pop();
+      const current = [loruppa, pymeRocket].find((item) => item.id === id) ?? loruppa;
+      return route.fulfill({ json: { business: { ...current, ...(body as object) } } });
+    }
     if (path === "/api/businesses") return route.fulfill({ json: { businesses: overrides.businesses ?? [loruppa, pymeRocket], activeId: active } });
     if (path === "/api/businesses/active" && method === "PATCH") {
       active = (body as { businessId: string }).businessId;
@@ -225,7 +233,8 @@ test("ANÁLISIS DEL NEGOCIO: sin análisis guardado se genera solo (sin botón) 
   await expect(differentials.getByText("Precio en moneda local")).toBeVisible();
   await expect(strengths.getByRole("listitem")).toHaveCount(1);
   await expect(strengths.getByText("Puesta en marcha rápida")).toBeVisible();
-  await expect(card.getByRole("button", { name: "Regenerar" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "¿Los datos están mal?" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Regenerar" })).toHaveCount(0);
   // Ya no hay estado vacío ni botón para generar.
   await expect(card.getByRole("button", { name: "Generar análisis" })).toHaveCount(0);
   await expect(card.getByText("Todavía no analizamos este negocio.", { exact: false })).toHaveCount(0);
@@ -252,19 +261,114 @@ test("ANÁLISIS DEL NEGOCIO: mientras se genera muestra 'Analizando tu negocio�
   await expect(card.getByRole("status")).toHaveCount(0);
 });
 
-test("ANÁLISIS DEL NEGOCIO: con análisis guardado se muestra sin generar y Regenerar pide uno nuevo", async ({ page }) => {
+const analysisPosts = (calls: { method: string; path: string; body: unknown }[]) => calls.filter((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis");
+const businessPatches = (calls: { method: string; path: string; body: unknown }[]) => calls.filter((call) => call.method === "PATCH" && call.path === "/api/businesses/b1");
+
+test("ANÁLISIS DEL NEGOCIO: con análisis guardado se muestra sin generar y ya no hay botón Regenerar", async ({ page }) => {
   const calls = await mockWorkspace(page, { analysis: generatedAnalysis });
   await page.goto("/campanas");
   const card = page.getByRole("region", { name: "Análisis de Loruppa" });
   await expect(card.getByText("Se arma sin programadores")).toBeVisible();
   await expect(card.getByText("Generado el", { exact: false })).toBeVisible();
-  await expect(card.getByRole("button", { name: "Generar análisis" })).toHaveCount(0);
-  expect(calls.some((call) => call.method === "POST" && call.path.endsWith("/analysis"))).toBe(false);
+  await expect(card.getByRole("button", { name: "Regenerar" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "¿Los datos están mal?" })).toBeVisible();
+  expect(analysisPosts(calls)).toHaveLength(0);
+});
 
-  await card.getByRole("button", { name: "Regenerar" }).click();
-  await expect.poll(() => calls.some((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis")).toBe(true);
-  expect(calls.find((call) => call.method === "POST" && call.path === "/api/businesses/b1/analysis")?.body).toEqual({ regenerate: true });
+test("ANÁLISIS DEL NEGOCIO: ¿Los datos están mal? abre la ficha, guarda con PATCH y regenera el análisis", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysis: generatedAnalysis });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await card.getByRole("button", { name: "¿Los datos están mal?" }).click();
+  const dialog = page.getByRole("dialog", { name: "Administrar negocio" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Al guardar, actualizamos el análisis con estos datos.")).toBeVisible();
+  await expect(dialog.getByLabel("Descripción")).toHaveValue("Catálogo digital para comercios.");
+  await dialog.getByLabel("Descripción").fill("Catálogo digital para ferreterías y cafeterías.");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => analysisPosts(calls).length).toBe(1);
+  expect(businessPatches(calls)).toHaveLength(1);
+  expect(businessPatches(calls)[0].body).toMatchObject({ name: "Loruppa", summary: "Catálogo digital para ferreterías y cafeterías.", valueProps: ["Se arma en minutos"] });
+  expect(analysisPosts(calls)[0].body).toEqual({ regenerate: true });
+  // El PATCH va antes que la regeneración (el análisis lee la ficha guardada).
+  const order = calls.filter((call) => call.method !== "GET" && call.path.startsWith("/api/businesses/b1")).map((call) => call.method);
+  expect(order).toEqual(["PATCH", "POST"]);
   await expect(card.getByText("Se arma sin programadores")).toBeVisible();
+  // La ficha editada queda en la vista: al reabrir trae el valor nuevo.
+  await card.getByRole("button", { name: "¿Los datos están mal?" }).click();
+  await expect(page.getByRole("dialog", { name: "Administrar negocio" }).getByLabel("Descripción")).toHaveValue("Catálogo digital para ferreterías y cafeterías.");
+});
+
+test("ANÁLISIS DEL NEGOCIO: si el cambio no toca lo que lee el análisis se guarda sin regenerar (sin gasto de IA)", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysis: generatedAnalysis });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await card.getByRole("button", { name: "¿Los datos están mal?" }).click();
+  const dialog = page.getByRole("dialog", { name: "Administrar negocio" });
+  await dialog.getByLabel("Qué busca su comprador").fill("catálogo online\ntienda web");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => businessPatches(calls).length).toBe(1);
+  await page.waitForTimeout(300);
+  expect(analysisPosts(calls)).toHaveLength(0);
+});
+
+test("ANÁLISIS DEL NEGOCIO: cancelar o error al guardar no regenera; el error se ve en el diálogo", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysis: generatedAnalysis, businessPatch: { status: 403, json: { error: "forbidden" } } });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await card.getByRole("button", { name: "¿Los datos están mal?" }).click();
+  const dialog = page.getByRole("dialog", { name: "Administrar negocio" });
+  await dialog.getByLabel("Nombre").fill("Loruppa Pro");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Nombre").fill("   ");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Escribí el nombre del negocio.");
+  expect(businessPatches(calls)).toHaveLength(1); // el nombre vacío ni siquiera sale al servidor
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(analysisPosts(calls)).toHaveLength(0);
+  await expect(card.getByText("Se arma sin programadores")).toBeVisible();
+});
+
+test("ANÁLISIS DEL NEGOCIO: si guarda pero falla la regeneración muestra el error con Reintentar (regenera de nuevo)", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysis: generatedAnalysis, analysisGenerate: { status: 429, json: { error: "rate_limited" } } });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await card.getByRole("button", { name: "¿Los datos están mal?" }).click();
+  const dialog = page.getByRole("dialog", { name: "Administrar negocio" });
+  await dialog.getByLabel("Título de la propuesta de valor").fill("Catálogo sin código");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(card.getByText("Se arma sin programadores")).toBeVisible(); // el análisis anterior sigue visible
+  await card.getByRole("button", { name: "Reintentar" }).click();
+  await expect.poll(() => analysisPosts(calls).length).toBe(2);
+  expect(analysisPosts(calls).map((call) => call.body)).toEqual([{ regenerate: true }, { regenerate: true }]);
+});
+
+test("ANÁLISIS DEL NEGOCIO: un vendedor del equipo no ve ¿Los datos están mal? (solo lee)", async ({ page }) => {
+  await mockWorkspace(page, { analysis: generatedAnalysis, businesses: [{ ...loruppa, role: "seller" }, pymeRocket] });
+  await page.goto("/campanas");
+  const card = page.getByRole("region", { name: "Análisis de Loruppa" });
+  await expect(card.getByText("Se arma sin programadores")).toBeVisible();
+  await expect(card.getByRole("button", { name: "¿Los datos están mal?" })).toHaveCount(0);
+});
+
+test("ANÁLISIS DEL NEGOCIO: el formulario también funciona en inglés (Is the data wrong?)", async ({ page }) => {
+  const calls = await mockWorkspace(page, { analysis: generatedAnalysis });
+  await page.goto("/en/campanas");
+  const card = page.getByRole("region", { name: "Loruppa analysis" });
+  await card.getByRole("button", { name: "Is the data wrong?" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("When you save, we update the analysis with this data.")).toBeVisible();
+  await dialog.getByLabel("Name").fill("Loruppa Pro");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => analysisPosts(calls).length).toBe(1);
 });
 
 test("ANÁLISIS DEL NEGOCIO: si falla la generación automática muestra el error con Reintentar; si falla la carga ofrece Reintentar", async ({ page }) => {
@@ -353,9 +457,9 @@ test("RESUMEN DEL NEGOCIO EN CAMPAÑAS: arriba rubros y análisis (columnas lado
   const right = (await card.getByRole("region", { name: "Ángulos para tus propuestas" }).boundingBox())!;
   expect(Math.abs(left.y - right.y)).toBeLessThan(4);
   expect(left.x + left.width).toBeLessThanOrEqual(right.x);
-  // La fecha y "Regenerar" viven en el encabezado de la card.
+  // La fecha y "¿Los datos están mal?" viven en el encabezado de la card.
   const date = (await card.getByText("Generado el", { exact: false }).boundingBox())!;
-  const regenerate = (await card.getByRole("button", { name: "Regenerar" }).boundingBox())!;
+  const regenerate = (await card.getByRole("button", { name: "¿Los datos están mal?" }).boundingBox())!;
   expect(regenerate.y).toBeLessThan(left.y);
   expect(Math.abs(date.y - regenerate.y)).toBeLessThan(30);
   // La grilla de competidores usa el ancho completo: las 2 tarjetas locales en una sola fila.

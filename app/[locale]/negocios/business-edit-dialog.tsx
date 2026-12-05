@@ -22,7 +22,7 @@ function toLines(value: string) {
 }
 
 /** "Administrar negocio": edita la ficha con PATCH /api/businesses/<id>. */
-export function BusinessEditDialog({ business, onClose, onSaved }: { business: Business; onClose: () => void; onSaved: (business: Business) => void }) {
+export function BusinessEditDialog({ business, note, onClose, onSaved }: { business: Business; note?: string; onClose: () => void; onSaved: (business: Business) => void }) {
   const t = useTranslations("Workspace.businesses");
   const errorMessage = useErrorMessage();
   const id = useId();
@@ -81,6 +81,7 @@ export function BusinessEditDialog({ business, onClose, onSaved }: { business: B
     <dialog ref={dialogRef} aria-labelledby={titleId} className={DIALOG} onCancel={(event) => { if (saving) event.preventDefault(); }}>
       <form onSubmit={submit} className="grid grid-cols-1 gap-4 p-5 sm:p-6">
         <h2 id={titleId} className="text-xl font-semibold tracking-tight">{t("editTitle")}<span className="text-(color:--lime-dark)" aria-hidden="true">.</span></h2>
+        {note ? <p className="-mt-2 text-sm text-(color:--muted)">{note}</p> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label htmlFor={`${id}-name`} className="grid gap-1.5">
             <span className={FIELD_LABEL}>{t("fieldName")}</span>

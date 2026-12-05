@@ -26,9 +26,9 @@ function clampFit(fit: number): number {
 
 /**
  * Resumen del negocio activo. Arriba, a ancho completo: "Rubros que mejor van" (grilla de barras) y el análisis de Leadta (solo con campañas); abajo,
- * Competidores (Locales / Internacionales) con una grilla de más columnas. No interactivo salvo "Regenerar" del análisis.
+ * Competidores (Locales / Internacionales) con una grilla de más columnas. No interactivo salvo "¿Los datos están mal?" del análisis (edita la ficha del negocio).
  */
-function BusinessSummary({ business, campaigns }: { business: Business; campaigns: SalesCampaign[] }) {
+function BusinessSummary({ business, campaigns, onBusinessSaved }: { business: Business; campaigns: SalesCampaign[]; onBusinessSaved: (business: Business) => void }) {
   const t = useTranslations("Workspace.campaigns");
   const groups = splitCompetitors(business.competitors);
   const segments = useMemo(() => [...campaigns].sort((a, b) => b.fit - a.fit), [campaigns]);
@@ -56,7 +56,7 @@ function BusinessSummary({ business, campaigns }: { business: Business; campaign
               })}
             </ol>
           </div>
-          <BusinessAnalysisCard key={business.id} businessId={business.id} businessName={business.name} />
+          <BusinessAnalysisCard key={business.id} business={business} onBusinessSaved={onBusinessSaved} />
         </>
       ) : null}
       <div className={SUMMARY_CARD}>
@@ -236,7 +236,7 @@ export function CampaignsView() {
       <div role="tabpanel" id="campaigns-panel-campanas" aria-labelledby="campaigns-tab-campanas" hidden={tab !== "campanas"}>
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
       {!campaigns && !error ? <LoadingState label={t("loading")} /> : null}
-      {campaigns && business ? <BusinessSummary business={business} campaigns={campaigns} /> : null}
+      {campaigns && business ? <BusinessSummary business={business} campaigns={campaigns} onBusinessSaved={(saved) => setBusinesses((current) => current.map((item) => (item.id === saved.id ? saved : item)))} /> : null}
       {campaigns && campaigns.length === 0 && !business ? (
         <EmptyState Icon={Megaphone} title={t("emptyTitle")} text={t("emptyText")}><ExploreInput inline /></EmptyState>
       ) : null}

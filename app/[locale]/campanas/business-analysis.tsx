@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { Loader2, RefreshCw, ShieldCheck, Swords, type LucideProps } from "lucide-react";
+import { Loader2, PencilLine, ShieldCheck, Swords, type LucideProps } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
-import type { AnalysisPoint, BusinessAnalysis } from "@/lib/workspace/types";
+import { BusinessEditDialog } from "@/app/[locale]/negocios/business-edit-dialog";
+import { ACTIVE_BUSINESS_EVENT } from "@/app/active-business";
+import { analysisInputsChanged } from "@/lib/workspace/business-analysis-inputs";
+import type { AnalysisPoint, Business, BusinessAnalysis } from "@/lib/workspace/types";
 import { ErrorBanner, FOCUS, requestJson, useErrorMessage } from "@/app/workspace/workspace-ui";
 
 const CARD = "min-w-0 rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-7";
@@ -77,8 +80,13 @@ function requestGeneration(path: string, regenerate: boolean): Promise<Generated
   return run;
 }
 
-/** Análisis IA del negocio activo: diferenciales para su ICP y puntos fuertes. Si el negocio no tiene uno, se genera solo al entrar. */
-export function BusinessAnalysisCard({ businessId, businessName }: { businessId: string; businessName: string }) {
+/**
+ * Análisis IA del negocio activo: diferenciales para su ICP y puntos fuertes. Si el negocio no tiene uno, se genera solo al entrar.
+ * "¿Los datos están mal?" abre la ficha del negocio (PATCH /api/businesses/<id>); si cambió algo que lee el análisis, se regenera al guardar.
+ */
+export function BusinessAnalysisCard({ business, onBusinessSaved }: { business: Business; onBusinessSaved: (business: Business) => void }) {
+  const businessId = business.id;
+  const businessName = business.name;
   const t = useTranslations("Workspace.campaigns");
   const format = useFormatter();
   const errorMessage = useErrorMessage();
@@ -88,13 +96,16 @@ export function BusinessAnalysisCard({ businessId, businessName }: { businessId:
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [generateError, setGenerateError] = useState("");
+  const [editing, setEditing] = useState(false);
   const request = useRef(0);
+  const forced = useRef(false); // el último intento pedía regenerar: Reintentar repite lo mismo
   const path = `/api/businesses/${encodeURIComponent(businessId)}/analysis`;
 
   // Genera (o regenera) y publica el resultado; la respuesta de una carga anterior o de otro negocio se descarta.
   const generate = useCallback(async (regenerate: boolean, current: number) => {
     setBusy(true);
     setGenerateError("");
+    forced.current = regenerate;
     const result = await requestGeneration(path, regenerate);
     if (current !== request.current) return;
     setBusy(false);
@@ -128,8 +139,15 @@ export function BusinessAnalysisCard({ businessId, businessName }: { businessId:
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const regenerate = () => { if (!busy) void generate(true, ++request.current); };
-  const retry = () => { if (!busy) void generate(false, ++request.current); };
+  const retry = () => { if (!busy) void generate(forced.current, ++request.current); };
+  // La ficha ya se guardó: se publica en la vista y, solo si cambió algo que lee el análisis, se regenera (tope 10/h del servidor).
+  const saved = (next: Business) => {
+    setEditing(false);
+    onBusinessSaved(next);
+    window.dispatchEvent(new Event(ACTIVE_BUSINESS_EVENT));
+    if (analysisInputsChanged(business, next) && !busy) void generate(true, ++request.current);
+  };
+  const canEdit = business.role !== "seller"; // el servidor exige business_config (dueño y admin); el vendedor solo lee
 
   const generatedAt = analysis?.generatedAt ? new Date(analysis.generatedAt) : null;
   const busyLabel = t("analysisGenerating");
@@ -147,21 +165,26 @@ export function BusinessAnalysisCard({ businessId, businessName }: { businessId:
         {analysis ? (
           <div className="flex shrink-0 items-center gap-3">
             {hasDate ? <p className="text-xs text-(color:--muted)">{t("analysisUpdated", { date: format.dateTime(generatedAt, { dateStyle: "medium" }) })}</p> : null}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={regenerate}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-(color:--line) px-3 text-[13px] font-semibold text-(color:--ash-800) hover:bg-(--ash-50) disabled:cursor-wait disabled:opacity-70 ${FOCUS}`}
-            >
-              {busy
-                ? <><Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{busyLabel}</>
-                : <><RefreshCw size={15} aria-hidden="true" />{t("analysisRegenerate")}</>}
-            </button>
+            {busy ? (
+              <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-(color:--ash-700)">
+                <Loader2 size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{busyLabel}
+              </p>
+            ) : null}
+            {canEdit ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-(color:--line) px-3 text-[13px] font-semibold text-(color:--ash-800) hover:bg-(--ash-50) disabled:cursor-wait disabled:opacity-70 ${FOCUS}`}
+              >
+                <PencilLine size={15} aria-hidden="true" />{t("analysisWrongData")}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
 
-      {generateError ? <div className="mt-4"><ErrorBanner message={generateError} onRetry={analysis ? undefined : retry} /></div> : null}
+      {generateError ? <div className="mt-4"><ErrorBanner message={generateError} onRetry={retry} /></div> : null}
       {loadError ? <div className="mt-4"><ErrorBanner message={loadError} onRetry={() => void load()} /></div> : null}
       {working ? (
         <>
@@ -182,6 +205,7 @@ export function BusinessAnalysisCard({ businessId, businessName }: { businessId:
           </div>
         </div>
       ) : null}
+      {editing ? <BusinessEditDialog business={business} note={t("analysisEditNote")} onClose={() => setEditing(false)} onSaved={saved} /> : null}
     </section>
   );
 }
