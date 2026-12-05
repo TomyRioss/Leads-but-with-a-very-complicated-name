@@ -9,6 +9,9 @@
     "unverifiedBadge": "Unverified",
     "unverifiedBody": "Leadta doesn't recognize this site. It calls itself “{client}”, but the app chose that name. Continue only if you started this connection.",
     "optionalHint": "Search and send are off by default: turn them on only if you need them.",
+    "businessLabel": "Business",
+    "businessHint": "The connector will only see and use this business, even if you switch your active business later.",
+    "businessUnnamed": "Unnamed business",
     "permissionsTitle": "It will be able to",
     "included": "Included",
     "scopes": {

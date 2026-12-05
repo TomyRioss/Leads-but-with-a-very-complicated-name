@@ -9,6 +9,9 @@
     "unverifiedBadge": "No verificada",
     "unverifiedBody": "Leadta no reconoce este sitio. Se presenta como «{client}», pero ese nombre lo eligió la app. Continúa solo si iniciaste tú esta conexión.",
     "optionalHint": "Buscar y enviar vienen desactivados: actívalos solo si los necesitas.",
+    "businessLabel": "Negocio",
+    "businessHint": "El conector solo verá y usará los datos de este negocio, aunque cambies de negocio activo después.",
+    "businessUnnamed": "Negocio sin nombre",
     "permissionsTitle": "Va a poder",
     "included": "Incluido",
     "scopes": {

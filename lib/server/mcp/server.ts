@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/lead-suite";
 import { loadContactsInRange, resolveMetricsRange } from "@/lib/server/lead-suite-range";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { scopeForBusiness } from "@/lib/server/teams/access";
 import type { BusinessScope, Owner } from "@/lib/business-scope";
 import { computeInsightMetrics, isValidTimeZone } from "@/lib/server/lead-suite-insights";
 import { listScheduled, parseSendAt, schedulesLeft, ScheduleError, updateScheduled, whatsAppMonthlyUsage, type ScheduledMessage } from "@/lib/server/scheduled-messages";
@@ -45,7 +46,7 @@ const PAGE = 25;
 const RECORD = new RegExp(RECORD_PATTERN);
 const MAX_GET_INSIGHTS_DAYS = 92;
 
-type Call = { userId: string; /** Negocio activo del request (una lectura por llamada): todo Lead Suite del MCP es de este negocio. */ scope: BusinessScope; grantId: string; scopes: string[]; credits: number; locale: "es" | "en"; origin: string; request?: Request };
+type Call = { userId: string; /** Negocio del request (una lectura por llamada): el atado al grant o, en grants viejos, el activo. Todo Lead Suite del MCP es de este negocio. */ scope: BusinessScope; grantId: string; scopes: string[]; credits: number; locale: "es" | "en"; origin: string; request?: Request };
 type Args = Record<string, unknown>;
 type Tool = { name: string; scope: Scope; description: string; schema: StandardSchemaWithJSON<Args, Args>; annotations: ToolAnnotations; run: (args: Args, call: Call) => Promise<unknown> };
 
@@ -582,20 +583,32 @@ function errorText(error: unknown, call: Call) {
 
 const text = (body: unknown, isError = false): CallToolResult => ({ content: [{ type: "text", text: typeof body === "string" ? body : JSON.stringify(body) }], ...(isError ? { isError: true } : {}) });
 
+type ScopeDeps = { active: (userId: string) => Promise<BusinessScope>; forBusiness: (userId: string, businessId: string) => Promise<BusinessScope | null> };
+
+/**
+ * Negocio de la llamada. Grant atado a un negocio (consent): se re-verifica en cada llamada que el usuario siga teniendo rol ahí
+ * (null = ya no: negocio borrado o membresía quitada). Grant viejo sin negocio (anterior a la migración 1797900000): negocio activo actual.
+ */
+export async function resolveGrantScope(userId: string, businessId: string, deps: ScopeDeps = { active: resolveBusinessScope, forBusiness: scopeForBusiness }): Promise<BusinessScope | null> {
+  return businessId ? deps.forBusiness(userId, businessId) : deps.active(userId);
+}
+
 /** Every call: scope, rate limit per grant, paid plan, then the tool. One log line, no payloads. */
 async function invoke(tool: Tool, args: Args, ctx: ServerContext): Promise<CallToolResult> {
   const auth = ctx.http?.authInfo;
   const userId = typeof auth?.extra?.userId === "string" ? auth.extra.userId : "";
   const grantId = typeof auth?.extra?.grantId === "string" ? auth.extra.grantId : "";
   if (!auth || !userId || !grantId) return text("Unauthorized.", true);
+  const businessId = typeof auth.extra?.businessId === "string" ? auth.extra.businessId : "";
   const request = ctx.http?.req;
   const call: Call = { userId, scope: { userId, businessId: "" }, grantId, scopes: auth.scopes, credits: 0, locale: request ? resolveLocale(request) : "es", origin: request ? getPublicOrigin(request) : process.env.APP_URL?.trim().replace(/\/$/, "") ?? "", request };
   let outcome = "err";
   try {
     if (!call.scopes.includes(tool.scope)) return text(scopeText(tool.scope), true);
     if (rateLimited(`mcp:${grantId}`, RATE.max, RATE.windowMs)) return text("Too many requests; wait a minute and retry.", true);
-    // Equipos: el plan y los créditos son del dueño del negocio activo; el rol "owner" (staff) y el token son del usuario.
-    const scope = await resolveBusinessScope(userId);
+    // Equipos: el plan y los créditos son del dueño del negocio del grant (o del activo en grants viejos); el rol "owner" (staff) y el token son del usuario.
+    const scope = await resolveGrantScope(userId, businessId);
+    if (!scope) return text("The business this connection was authorized for is no longer available to you. Reconnect Leadta in your app and choose a business.", true);
     const payerId = scope.userId;
     const [user, payer, plan] = await Promise.all([
       pocketBaseFetch<{ credits?: number; role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=credits,role`),

@@ -4,9 +4,12 @@ import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { rateLimited } from "@/lib/server/rate-limit";
 import { supportBlocked } from "@/lib/server/support-mode";
 import { hasActivePlan } from "@/lib/server/usage-limits";
-import { resolvePayerId } from "@/lib/server/workspace/active";
+import { resolveBusinessScope, resolvePayerId } from "@/lib/server/workspace/active";
+import { listBusinesses } from "@/lib/server/workspace/repository";
+import { scopeForBusiness } from "@/lib/server/teams/access";
 import {
   authorizationRedirect,
+  BUSINESS_ID_RE,
   isTrustedRedirectUri,
   issueAuthorizationCode,
   MCP_SCOPES,
@@ -43,8 +46,18 @@ export async function GET(request: Request) {
   const result = await validateAuthorizationRequest(new URL(request.url).searchParams, issuer);
   if (!result.ok) return withRefreshedSession(json({ error: "invalid_request", detail: result.detail }, 400), session.token);
   const { client, redirectUri, scopes } = result.value;
+  // Negocios donde el usuario tiene rol (propios y de equipos) y el activo como default. Sin negocios: grant "legacy" (negocio activo al llamar).
+  let businesses: { id: string; name: string; role: string }[] = [];
+  let activeId = "";
+  try {
+    const [list, active] = await Promise.all([listBusinesses(session.user.id), resolveBusinessScope(session.user.id)]);
+    businesses = list.map((business) => ({ id: business.id, name: business.name, role: business.role ?? "owner" }));
+    activeId = businesses.some((business) => business.id === active.businessId) ? active.businessId : "";
+  } catch {
+    return withRefreshedSession(json({ error: "unavailable" }, 503), session.token);
+  }
   return withRefreshedSession(
-    json({ clientName: client.clientName, clientUri: client.clientUri, redirectHost: new URL(redirectUri).host, redirectUri, verified: isTrustedRedirectUri(redirectUri), scopes }),
+    json({ clientName: client.clientName, clientUri: client.clientUri, redirectHost: new URL(redirectUri).host, redirectUri, verified: isTrustedRedirectUri(redirectUri), scopes, businesses, activeId }),
     session.token,
   );
 }
@@ -74,6 +87,22 @@ export async function POST(request: Request) {
   const chosen = Array.isArray(body.scopes) ? body.scopes : [];
   const scopes = MCP_SCOPES.filter((scope): scope is McpScope => result.value.scopes.includes(scope) && chosen.includes(scope));
   if (scopes.length === 0) return reply({ error: "invalid_request", detail: "scopes" }, 400);
-  const code = issueAuthorizationCode({ userId: session.user.id, request: result.value, scopes });
+  // Negocio del grant: el elegido en el consent (debe ser uno donde el usuario tiene rol) o, sin elección, el activo.
+  let businessId = "";
+  try {
+    if (typeof body.businessId === "string" && body.businessId) {
+      if (!BUSINESS_ID_RE.test(body.businessId)) return reply({ error: "invalid_request", detail: "businessId" }, 400);
+      const chosenScope = await scopeForBusiness(session.user.id, body.businessId);
+      if (!chosenScope) return reply({ error: "invalid_request", detail: "businessId" }, 400);
+      // El plan es el del dueño del negocio elegido (el gate miró el del activo).
+      if (session.user.role !== "owner" && !(await hasActivePlan(chosenScope.userId))) return reply({ error: "plan_required" }, 402);
+      businessId = body.businessId;
+    } else {
+      businessId = (await resolveBusinessScope(session.user.id)).businessId;
+    }
+  } catch {
+    return reply({ error: "unavailable" }, 503);
+  }
+  const code = issueAuthorizationCode({ userId: session.user.id, request: result.value, scopes, businessId });
   return reply({ redirectTo: authorizationRedirect(result.value, issuer, { code }) });
 }

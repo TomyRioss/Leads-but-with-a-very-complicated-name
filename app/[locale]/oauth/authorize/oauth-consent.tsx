@@ -8,7 +8,8 @@ import "./oauth-consent.css";
 
 type Scope = "read" | "write" | "credits" | "send";
 type OptionalScope = Extract<Scope, "credits" | "send">;
-type ConsentRequest = { clientName: string; clientUri?: string; redirectHost: string; redirectUri: string; verified: boolean; scopes: Scope[] };
+type ConsentBusiness = { id: string; name: string };
+type ConsentRequest = { clientName: string; clientUri?: string; redirectHost: string; redirectUri: string; verified: boolean; scopes: Scope[]; businesses: ConsentBusiness[]; activeId: string };
 type View =
   | { kind: "loading" }
   | { kind: "login" }
@@ -50,6 +51,7 @@ export function OAuthConsent() {
   const locale = useLocale();
   const [view, setView] = useState<View>({ kind: "loading" });
   const [enabled, setEnabled] = useState<Record<OptionalScope, boolean>>({ credits: false, send: false });
+  const [businessId, setBusinessId] = useState("");
   const [submitting, setSubmitting] = useState<"" | "allow" | "deny">("");
   const [submitError, setSubmitError] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -73,7 +75,11 @@ export function OAuthConsent() {
       // Without the full URL (older payload) the host stands in for it; anything not explicitly verified is shown as unverified.
       const redirectUri = typeof data.redirectUri === "string" ? data.redirectUri : data.redirectHost;
       const scopes = (Array.isArray(data.scopes) ? data.scopes : []).filter((scope): scope is Scope => KNOWN_SCOPES.includes(scope));
-      setView({ kind: "ready", request: { clientName: data.clientName, clientUri: data.clientUri, redirectHost: data.redirectHost, redirectUri, verified: data.verified === true, scopes } });
+      const businesses = (Array.isArray(data.businesses) ? data.businesses : []).filter((item): item is ConsentBusiness => typeof item?.id === "string" && typeof item?.name === "string");
+      // Default: the active business; else the first one the user has a role in.
+      const activeId = businesses.some((item) => item.id === data.activeId) ? (data.activeId as string) : (businesses[0]?.id ?? "");
+      setBusinessId(activeId);
+      setView({ kind: "ready", request: { clientName: data.clientName, clientUri: data.clientUri, redirectHost: data.redirectHost, redirectUri, verified: data.verified === true, scopes, businesses, activeId } });
     } catch {
       setView({ kind: "error" });
     }
@@ -91,6 +97,7 @@ export function OAuthConsent() {
     const body = {
       ...Object.fromEntries(new URLSearchParams(window.location.search)),
       decision,
+      businessId: decision === "allow" ? businessId : "",
       scopes: decision === "allow" ? ["read", "write", ...optional] : [],
     };
     try {
@@ -168,6 +175,26 @@ export function OAuthConsent() {
       )}
       <p className="auth-intro">{t("redirectTo")}</p>
       <p className="mt-1.5 rounded-lg border border-(--ash-150) bg-(--ash-50) px-3 py-2 font-mono text-xs break-all text-(color:--ink) select-all">{request.redirectUri}</p>
+
+      {request.businesses.length > 0 && (
+        <div className="mt-5">
+          <label htmlFor="oauth-business" className="block text-xs font-semibold text-(color:--ash-700)">{t("businessLabel")}</label>
+          {request.businesses.length === 1 ? (
+            <p id="oauth-business" className="mt-1.5 mb-0 rounded-lg border border-(--ash-150) bg-(--ash-50) px-3 py-2 text-sm font-semibold text-(color:--ink)">{request.businesses[0].name || t("businessUnnamed")}</p>
+          ) : (
+            <select
+              id="oauth-business"
+              value={businessId}
+              disabled={busy}
+              onChange={(event) => setBusinessId(event.target.value)}
+              className="mt-1.5 min-h-10 w-full rounded-lg border border-(--ash-300) bg-(--paper) px-3 text-sm font-semibold text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(--lime-dark) disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              {request.businesses.map((business) => <option key={business.id} value={business.id}>{business.name || t("businessUnnamed")}</option>)}
+            </select>
+          )}
+          <p className="mt-1.5 mb-0 text-xs text-(color:--muted)">{t("businessHint")}</p>
+        </div>
+      )}
 
       <h2 className="oauth-perms-title">{t("permissionsTitle")}</h2>
       <ul className="oauth-scopes">

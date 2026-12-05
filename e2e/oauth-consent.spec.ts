@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 const user = { id: "u1", email: "test@example.com", role: "user", verified: true, credits: 0 };
 const ALL_SCOPES = ["read", "write", "credits", "send"];
 
-type Authorize = { clientName: string; redirectHost: string; redirectUri: string; verified: boolean };
+type Authorize = { clientName: string; redirectHost: string; redirectUri: string; verified: boolean; businesses?: { id: string; name: string; role: string }[]; activeId?: string };
 
 async function mockConsent(page: Page, request: Authorize) {
   await page.routeWebSocket(/hmr/, (ws) => {
@@ -15,7 +15,7 @@ async function mockConsent(page: Page, request: Authorize) {
   });
   await page.route("**/challenges.cloudflare.com/**", (route) => route.abort());
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
-  const posted: { scopes: string[]; decision: string }[] = [];
+  const posted: { scopes: string[]; decision: string; businessId?: string }[] = [];
   await page.route(/\/api\/oauth\/authorize/, async (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { ...request, scopes: ALL_SCOPES } });
     posted.push(route.request().postDataJSON());
@@ -52,6 +52,45 @@ test("consent: un permiso opcional solo se concede si se activa", async ({ page 
   await page.getByRole("button", { name: "Permitir" }).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].scopes).toEqual(["read", "write", "credits"]);
+});
+
+const businesses = [
+  { id: "bizAAAAAAAAAAAA", name: "Agencia Norte", role: "owner" },
+  { id: "bizBBBBBBBBBBBB", name: "Estudio Sur", role: "admin" },
+];
+
+test("consent: selector de negocio con el activo por defecto y el elegido viaja en el POST", async ({ page }) => {
+  const posted = await mockConsent(page, { ...verified, businesses, activeId: "bizBBBBBBBBBBBB" });
+  await page.goto("/oauth/authorize?client_id=x");
+  const select = page.getByLabel("Negocio");
+  await expect(select).toHaveValue("bizBBBBBBBBBBBB");
+  await expect(select.locator("option")).toHaveText(["Agencia Norte", "Estudio Sur"]);
+  await page.screenshot({ path: "test-results/oauth-consent-business.png", fullPage: true });
+  await select.selectOption("bizAAAAAAAAAAAA");
+  await page.getByRole("button", { name: "Permitir" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].decision).toBe("allow");
+  expect(posted[0].businessId).toBe("bizAAAAAAAAAAAA");
+});
+
+test("consent: con un solo negocio se muestra sin selector y se envía su id", async ({ page }) => {
+  const posted = await mockConsent(page, { ...verified, businesses: [businesses[0]], activeId: "bizAAAAAAAAAAAA" });
+  await page.goto("/oauth/authorize?client_id=x");
+  await expect(page.locator("select")).toHaveCount(0);
+  await expect(page.locator("#oauth-business")).toHaveText("Agencia Norte");
+  await page.getByRole("button", { name: "Permitir" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].businessId).toBe("bizAAAAAAAAAAAA");
+});
+
+test("consent: sin negocios no hay selector (grant sin negocio atado)", async ({ page }) => {
+  const posted = await mockConsent(page, { ...verified, businesses: [], activeId: "" });
+  await page.goto("/oauth/authorize?client_id=x");
+  await expect(page.getByRole("button", { name: "Permitir" })).toBeVisible();
+  await expect(page.getByText("Negocio", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Permitir" }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].businessId ?? "").toBe("");
 });
 
 test("consent: host desconocido se marca no verificado y su nombre no es el título", async ({ page }) => {

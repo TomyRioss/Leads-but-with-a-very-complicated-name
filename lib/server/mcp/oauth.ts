@@ -386,13 +386,16 @@ export function authorizationRedirect(request: AuthorizationRequest, issuer: str
 
 // ── Authorization codes (stateless, single use enforced by mcp_grants.code_hash) ──
 
-type CodePayload = { uid: string; cid: string; cn: string; ru: string; sc: string; cc: string; res: string; exp: number; ri?: number };
+// bid = negocio elegido en el consent (mcp_grants.business_id). Ausente/"" = grant viejo: se usa el negocio activo del usuario en cada llamada.
+type CodePayload = { uid: string; cid: string; cn: string; ru: string; sc: string; cc: string; res: string; exp: number; ri?: number; bid?: string };
+
+export const BUSINESS_ID_RE = /^[a-zA-Z0-9]{1,30}$/;
 
 export function issueAuthorizationCode(
-  input: { userId: string; request: AuthorizationRequest; scopes: McpScope[] },
+  input: { userId: string; request: AuthorizationRequest; scopes: McpScope[]; businessId?: string },
   now = Date.now(),
 ) {
-  const { userId, request, scopes } = input;
+  const { userId, request, scopes, businessId = "" } = input;
   return seal("code", {
     v: 1,
     uid: userId,
@@ -401,6 +404,7 @@ export function issueAuthorizationCode(
     ru: request.redirectUri,
     ri: request.redirectExplicit ? 1 : 0,
     sc: scopes.join(" "),
+    bid: businessId,
     cc: request.codeChallenge,
     res: request.resource,
     n: randomBytes(16).toString("base64url"),
@@ -414,19 +418,22 @@ export function verifyAuthorizationCode(code: string, now = Date.now()): CodePay
   if (!p || p.v !== 1 || typeof p.exp !== "number" || p.exp <= now) return null;
   const fields = ["uid", "cid", "cn", "ru", "sc", "cc", "res"] as const;
   if (!fields.every((field) => typeof p[field] === "string")) return null;
+  if (p.bid !== undefined && (typeof p.bid !== "string" || (p.bid !== "" && !BUSINESS_ID_RE.test(p.bid)))) return null;
   return p as unknown as CodePayload;
 }
 
 // ── Grants (PocketBase) ──────────────────────────────────────────────────────
 
 const GRANTS = "/api/collections/mcp_grants/records";
-const GRANT_FIELDS = "id,user,client_id,client_name,scopes,revoked_at,access_expires_at,refresh_expires_at,last_used_at";
+const GRANT_FIELDS = "id,user,client_id,client_name,scopes,business_id,revoked_at,access_expires_at,refresh_expires_at,last_used_at";
 type GrantRow = {
   id: string;
   user: string;
   client_id: string;
   client_name: string;
   scopes: string;
+  /** Negocio atado al grant; ausente o "" en grants anteriores a la migración 1797900000. */
+  business_id?: string;
   revoked_at: string;
   access_expires_at: string;
   refresh_expires_at: string;
@@ -502,6 +509,7 @@ export async function exchangeAuthorizationCode(params: URLSearchParams, issuer:
         client_name: payload.cn,
         redirect_uri: payload.ru,
         scopes: payload.sc,
+        business_id: payload.bid ?? "",
         code_hash: codeHash,
         ...tokens.columns,
       }),
@@ -575,7 +583,7 @@ export async function revokeToken(token: string, clientId: string) {
  * Bearer token check for the MCP route. null = invalid, expired or revoked (answer 401);
  * throws when PocketBase is unavailable (answer 503).
  */
-export async function verifyMcpAccessToken(token: string): Promise<{ userId: string; scopes: McpScope[]; grantId: string; clientId: string; clientName: string } | null> {
+export async function verifyMcpAccessToken(token: string): Promise<{ userId: string; scopes: McpScope[]; grantId: string; clientId: string; clientName: string; businessId: string } | null> {
   if (!ACCESS_RE.test(token)) return null;
   const grant = await findGrant(`access_hash = ${q(sha256Hex(token))}`);
   const now = Date.now();
@@ -584,7 +592,7 @@ export async function verifyMcpAccessToken(token: string): Promise<{ userId: str
   if (!(lastUsed > now - LAST_USED_EVERY_MS)) {
     await patchGrant(grant.id, { last_used_at: new Date(now).toISOString() }).catch(() => undefined);
   }
-  return { userId: grant.user, scopes: scopeList(grant.scopes), grantId: grant.id, clientId: grant.client_id, clientName: grant.client_name };
+  return { userId: grant.user, scopes: scopeList(grant.scopes), grantId: grant.id, clientId: grant.client_id, clientName: grant.client_name, businessId: grant.business_id ?? "" };
 }
 
 /** Connected apps of a user (settings UI): live grants, newest first. */
