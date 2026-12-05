@@ -21,9 +21,13 @@ type UserEmailRecord = {
   welcome_email_sent_at?: string;
 };
 
+const PRODUCTION_ORIGIN = "https://leadta.app";
+
+/** Origin canónico de los links de mail. En local sale de APP_URL (localhost permitido); en Vercel nunca es localhost. */
 export function appOrigin() {
-  const configured = process.env.APP_URL?.trim() || (process.env.VERCEL ? "https://leadta.app" : "http://localhost:3000");
+  const configured = process.env.APP_URL?.trim() || (process.env.VERCEL ? PRODUCTION_ORIGIN : "http://localhost:3000");
   const url = new URL(configured);
+  if (process.env.VERCEL && url.hostname === "localhost") return PRODUCTION_ORIGIN;
   if (url.protocol !== "https:" && url.hostname !== "localhost") throw new Error("APP_URL must use HTTPS.");
   return url.origin;
 }
