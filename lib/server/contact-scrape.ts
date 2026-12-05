@@ -122,16 +122,54 @@ export function contactPageLinks(links: string[], pageUrl: string): string[] {
   return [...picked];
 }
 
-export function isPrivateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
-    const lower = address.toLowerCase();
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return lower === "::" || lower === "::1" || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower) || /^ff/.test(lower);
+function isPublicIPv4(address: string): boolean {
+  const n = address.split(".").map(Number);
+  if (n.length !== 4 || n.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b, c] = n;
+  return !(a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99) || (a === 192 && b === 168)
+    || (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113));
+}
+
+/** Expande una IPv6 a 8 palabras de 16 bits (acepta cola IPv4 punteada). null si no parsea. */
+function ipv6Words(address: string): number[] | null {
+  let text = address.toLowerCase().split("%")[0];
+  const dotted = text.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) {
+    const octets = dotted[2].split(".").map(Number);
+    if (octets.some((o) => o > 255)) return null;
+    text = `${dotted[1]}${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
   }
-  const [a, b] = address.split(".").map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224
-    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) => (part ? part.split(":") : []);
+  const left = parse(halves[0]);
+  const right = parse(halves[1] ?? "");
+  const fill = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (fill < 0 || (halves.length === 1 && left.length !== 8) || (halves.length === 2 && fill < 1)) return null;
+  const words = [...left, ...Array<string>(fill).fill("0"), ...right];
+  if (words.length !== 8 || words.some((word) => !/^[0-9a-f]{1,4}$/.test(word))) return null;
+  return words.map((word) => Number.parseInt(word, 16));
+}
+
+/** Solo direcciones globales: IPv4 no reservada; IPv6 solo 2000::/3 (mapeadas y compatibles se evalúan como IPv4). Ante duda, false. */
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return isPublicIPv4(address);
+  if (family !== 6) return false;
+  const words = ipv6Words(address);
+  if (!words) return false;
+  if (words.slice(0, 5).every((word) => word === 0) && (words[5] === 0xffff || words[5] === 0)) {
+    return isPublicIPv4(`${words[6] >> 8}.${words[6] & 255}.${words[7] >> 8}.${words[7] & 255}`);
+  }
+  const [w0, w1] = words;
+  if ((w0 & 0xe000) !== 0x2000) return false;
+  return !((w0 === 0x2001 && w1 <= 0x01ff) || (w0 === 0x2001 && w1 === 0x0db8) || w0 === 0x2002);
+}
+
+export function isPrivateAddress(address: string): boolean {
+  return !isPublicAddress(address);
 }
 
 // ponytail: valida DNS antes del fetch; queda la ventana de DNS rebinding entre lookup y conexión. Si importa, fijar la IP con un Agent propio.
@@ -141,7 +179,7 @@ export async function assertPublicUrl(url: URL) {
   if (url.username || url.password) throw new Error("Credentials in URL");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-  if (!addresses.length || addresses.some((entry) => isPrivateAddress(entry.address))) throw new Error("Private address");
+  if (!addresses.length || !addresses.every((entry) => isPublicAddress(entry.address))) throw new Error("Private address");
 }
 
 export async function fetchPublicHtml(rawUrl: string): Promise<{ url: string; html: string } | null> {

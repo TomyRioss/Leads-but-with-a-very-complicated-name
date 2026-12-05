@@ -1,6 +1,6 @@
 // Headless self-check of the pure contact extraction: node --experimental-strip-types scripts/contact-scrape-selfcheck.mjs
 import assert from "node:assert/strict";
-import { contactPageLinks, extractContacts, isPrivateAddress, isValidEmail, normalizePhone, socialNetworkOf } from "../lib/server/contact-scrape.ts";
+import { contactPageLinks, extractContacts, assertPublicUrl, isPrivateAddress, isValidEmail, normalizePhone, socialNetworkOf } from "../lib/server/contact-scrape.ts";
 
 const html = `
   <a href="mailto:Info@Pizzeria.com.ar?subject=hola">Escribinos</a>
@@ -30,6 +30,11 @@ assert.equal(socialNetworkOf("https://www.instagram.com/p/abc123"), null, "post,
 assert.equal(socialNetworkOf("https://youtube.com/@canal"), "youtube");
 assert.equal(socialNetworkOf("https://evil-instagram.com/x"), null, "lookalike host");
 
-for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) assert.ok(isPrivateAddress(ip), ip);
-for (const ip of ["8.8.8.8", "172.32.0.1", "2001:4860:4860::8888"]) assert.ok(!isPrivateAddress(ip), ip);
+for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::127.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "::ffff:a9fe:a9fe", "::ffff:10.0.0.1", "2001:db8::1", "2001::1", "fe80::1%eth0", "zz::1"]) assert.ok(isPrivateAddress(ip), ip);
+for (const ip of ["8.8.8.8", "172.32.0.1", "2001:4860:4860::8888", "::ffff:8.8.8.8", "2606:4700:4700::1111"]) assert.ok(!isPrivateAddress(ip), ip);
+for (const host of ["[::ffff:127.0.0.1]", "[::127.0.0.1]", "[64:ff9b::7f00:1]", "[2002:7f00:1::]", "10.0.0.1", "169.254.169.254"]) {
+  await assert.rejects(() => assertPublicUrl(new URL(`http://${host}/`)), /Private address/, host);
+}
+await assertPublicUrl(new URL("http://8.8.8.8/"));
+await assertPublicUrl(new URL("https://[2606:4700:4700::1111]/"));
 console.log("contact-scrape self-check OK");
