@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { signData, verifyData } from "@/lib/server/secrets";
 import { auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/client";
 import { consumeCustomMcpOAuthState, findCustomMcpConnection, saveCustomMcpOAuthState, updateCustomMcpAuthData, type CustomMcpAuthData, type CustomMcpRow, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { normalizeCustomMcpUrl, safeMcpFetch, validatePublicMcpUrl, openCustomMcp } from "@/lib/server/mcp/custom-transport";
@@ -11,26 +12,17 @@ const OAUTH_TTL_MS = 10 * 60_000;
 const REFRESH_MARGIN_MS = 60_000;
 const refreshFlights = new Map<string, Promise<{ token: string; data: CustomMcpAuthData; changed: boolean } | null>>();
 
-function stateKey() {
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured for custom MCP OAuth state.");
-  return createHmac("sha256", secret).update("leadta:custom-mcp-oauth-state:v1").digest();
-}
-
 type OAuthStatePayload = { actorId: string; connectionId: string; scope: CustomMcpScope; businessId: string; activeBusinessId: string; locale: "es" | "en"; expiresAt: number; returnTo?: string };
 
 function makeState(payload: OAuthStatePayload) {
   const body = Buffer.from(JSON.stringify({ ...payload, n: randomBytes(18).toString("base64url") })).toString("base64url");
-  const signature = createHmac("sha256", stateKey()).update(body).digest("base64url");
-  return `${body}.${signature}`;
+  return `${body}.${signData("mcp-custom-oauth-state", body)}`;
 }
 
 function readState(value: string): OAuthStatePayload | null {
   const [body, signature, ...rest] = value.split(".");
   if (!body || !signature || rest.length) return null;
-  const expected = Buffer.from(createHmac("sha256", stateKey()).update(body).digest("base64url"));
-  const actual = Buffer.from(signature);
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+  if (!verifyData("mcp-custom-oauth-state", body, signature)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as OAuthStatePayload & { n?: unknown };
     if (typeof parsed.actorId !== "string" || typeof parsed.connectionId !== "string" || !["account", "business"].includes(parsed.scope) || typeof parsed.businessId !== "string" || typeof parsed.activeBusinessId !== "string" || !["es", "en"].includes(parsed.locale) || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= Date.now() || typeof parsed.n !== "string" || (parsed.returnTo !== undefined && (typeof parsed.returnTo !== "string" || !RETURN_PATH.test(parsed.returnTo)))) return null;
@@ -200,7 +192,7 @@ export async function completeCustomMcpOAuth(input: { actorId: string; state: st
   const row = await findCustomMcpConnection(ownerId, state.connectionId, state.scope, state.scope === "business" ? state.businessId : undefined);
   if (!row || row.auth_mode !== "oauth") return false;
   const { decryptCustomMcpData } = await import("@/lib/server/mcp/custom-connections");
-  const data = decryptCustomMcpData(row.auth_data_enc);
+  const data = decryptCustomMcpData(row.auth_data_enc, row.id);
   if (data.oauthState !== input.state || !data.oauthStateExpiresAt || data.oauthStateExpiresAt <= Date.now() || data.oauthActor !== state.actorId || data.oauthScope !== state.scope || data.oauthBusinessId !== state.businessId || data.oauthActiveBusinessId !== state.activeBusinessId) return false;
   // State was claimed atomically before contacting the authorization server. A replay cannot redeem the code again.
   const pending = { ...data, oauthState: undefined, oauthStateExpiresAt: undefined };

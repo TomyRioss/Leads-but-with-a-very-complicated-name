@@ -1,7 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { signData, verifyData } from "@/lib/server/secrets";
 
 // Leadtita Staff (owner assistant): write kinds, the permission rule and signed proposal tokens.
-// Pure apart from node:crypto so the selfcheck can import it directly.
+// Pure apart from lib/server/secrets (node:crypto only); the selfcheck maps the "@/" alias.
 
 export const OWNER_CHANGE_KINDS = [
   "adjust_credits",
@@ -78,14 +78,8 @@ export type OwnerPendingPayload = {
   exp: number;
 };
 
-function signingKey() {
-  // Same server secret as user Leadtita, derived with a distinct purpose: neither assistant accepts the other's tokens.
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured to sign owner assistant changes.");
-  return createHmac("sha256", secret).update("leadta:owner-assistant-pending-change:v1").digest();
-}
-
-const sign = (body: string) => createHmac("sha256", signingKey()).update(`${TOKEN_PREFIX}.${body}`).digest("base64url");
+// Same server secret as user Leadtita, derived with a distinct purpose: neither assistant accepts the other's tokens.
+const sign = (body: string) => signData("owner-assistant-pending", `${TOKEN_PREFIX}.${body}`);
 
 export function signOwnerChange(input: { uid: string; kind: OwnerChangeKind; args: OwnerChangeArgs; perm: OwnerPermission }, now = Date.now()) {
   const payload: OwnerPendingPayload = { v: 1, aud: "owner-assistant", ...input, iat: now, exp: now + OWNER_PENDING_TTL_MS };
@@ -98,9 +92,7 @@ export function verifyOwnerChange(token: unknown, ownerId: string, now = Date.no
   if (typeof token !== "string" || token.length > 200_000) return null;
   const parts = token.split(".");
   if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX || !parts[1] || !parts[2]) return null;
-  const expected = Buffer.from(sign(parts[1]));
-  const given = Buffer.from(parts[2]);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  if (!verifyData("owner-assistant-pending", `${TOKEN_PREFIX}.${parts[1]}`, parts[2])) return null;
   let payload: OwnerPendingPayload;
   try {
     payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));

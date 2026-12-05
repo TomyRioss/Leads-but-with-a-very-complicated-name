@@ -1,7 +1,8 @@
 // OAuth 2.1 authorization server for the leadta MCP connector (claude.ai, ChatGPT…).
 // Public clients only (PKCE S256), stateless client ids (signed DCR blobs or CIMD URLs) and stateless auth codes;
 // only grants (hashed tokens) are persisted, in the superuser-only `mcp_grants` collection.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { signData, verifyData } from "@/lib/server/secrets";
 import { isIP } from "node:net";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { safeMcpFetch } from "@/lib/server/mcp/custom-transport";
@@ -50,15 +51,9 @@ export const mcpResourceUrl = (issuer: string) => `${issuer}/api/mcp`;
 
 // ── Signing ──────────────────────────────────────────────────────────────────
 
-function signingKey(purpose: "client" | "code") {
-  // Purpose-bound derivation of an existing server secret (same approach as lead-suite-agent), no new env var.
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured to sign OAuth artifacts.");
-  return createHmac("sha256", secret).update(`leadta:mcp-oauth-${purpose}:v1`).digest();
-}
-
+// Keys are derived per purpose in lib/server/secrets.ts (HKDF from LEADTA_APP_SECRET; legacy and previous keys still verify).
+const purposeOf = (purpose: "client" | "code") => (purpose === "client" ? "mcp-oauth-client" : "mcp-oauth-code") as "mcp-oauth-client" | "mcp-oauth-code";
 const b64 = (value: string) => Buffer.from(value).toString("base64url");
-const mac = (purpose: "client" | "code", body: string) => createHmac("sha256", signingKey(purpose)).update(body).digest("base64url");
 const sha256Hex = (value: string) => createHash("sha256").update(value).digest("hex");
 const sha256B64 = (value: string) => createHash("sha256").update(value).digest("base64url");
 
@@ -70,14 +65,14 @@ function safeEqual(a: string, b: string) {
 
 function seal(purpose: "client" | "code", payload: object) {
   const body = b64(JSON.stringify(payload));
-  return `${body}.${mac(purpose, body)}`;
+  return `${body}.${signData(purposeOf(purpose), body)}`;
 }
 
 function unseal(purpose: "client" | "code", token: string): Record<string, unknown> | null {
   const dot = token.lastIndexOf(".");
   if (dot <= 0) return null;
   const body = token.slice(0, dot);
-  if (!safeEqual(token.slice(dot + 1), mac(purpose, body))) return null;
+  if (!verifyData(purposeOf(purpose), body, token.slice(dot + 1))) return null;
   try {
     const value: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;

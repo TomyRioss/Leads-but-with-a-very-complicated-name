@@ -1,4 +1,5 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
+import { signData, verifyData } from "@/lib/server/secrets";
 import { fromJsonSchema, type CallToolResult, type JsonSchemaType, type McpServer, type ServerContext, type StandardSchemaWithJSON, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { getPublicOrigin } from "mcp-handler";
 import { can } from "@/lib/teams";
@@ -166,17 +167,10 @@ const LOCAL_PREFIX = "mp1.";
 const LOCAL_TTL_MS = 15 * 60_000;
 const LOCAL_SCOPE: Record<LocalAction, Scope> = { reschedule_message: "send", cancel_scheduled: "send", create_message_model: "write", update_message_model: "write" };
 
-function localMac(body: string) {
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured to sign MCP proposals.");
-  const key = createHmac("sha256", secret).update("leadta:mcp-local-proposal:v1").digest();
-  return createHmac("sha256", key).update(body).digest("base64url");
-}
-
 /** Exported for the selfcheck. */
 export function signLocal(uid: string, action: LocalAction, data: Args, now = Date.now()) {
   const body = Buffer.from(JSON.stringify({ v: 1, uid, action, data, exp: now + LOCAL_TTL_MS })).toString("base64url");
-  return `${LOCAL_PREFIX}${body}.${localMac(body)}`;
+  return `${LOCAL_PREFIX}${body}.${signData("mcp-local-proposal", body)}`;
 }
 
 /** Exported for the selfcheck. */
@@ -184,9 +178,7 @@ export function verifyLocal(token: unknown, uid: string, now = Date.now()): Loca
   if (typeof token !== "string" || !token.startsWith(LOCAL_PREFIX) || token.length > 60_000) return null;
   const [body, signature, extra] = token.slice(LOCAL_PREFIX.length).split(".");
   if (!body || !signature || extra !== undefined) return null;
-  const expected = Buffer.from(localMac(body));
-  const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  if (!verifyData("mcp-local-proposal", body, signature)) return null;
   try {
     const value: unknown = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (!isObject(value) || value.v !== 1 || value.uid !== uid || typeof value.exp !== "number" || value.exp < now || !isObject(value.data)) return null;

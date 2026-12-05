@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { open, seal } from "@/lib/server/secrets";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { CustomMcpUrlError, normalizeCustomMcpUrl } from "@/lib/server/mcp/custom-transport";
@@ -44,27 +44,14 @@ export type CustomMcpRow = {
   auth_data_enc?: string; enabled?: boolean | null; created?: string;
 };
 
-function encryptionKey() {
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured for custom MCP credentials.");
-  return createHmac("sha256", secret).update("leadta:custom-mcp-credentials:v1").digest();
+/** AAD = id of the row that stores the data: a ciphertext copied to another connection does not decrypt (v2; v1 legacy has no AAD). */
+export function encryptCustomMcpData(value: CustomMcpAuthData, rowId: string) {
+  return seal("mcp-cred-enc", JSON.stringify(value), rowId);
 }
 
-export function encryptCustomMcpData(value: CustomMcpAuthData) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
-  return `v1.${Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64url")}`;
-}
-
-export function decryptCustomMcpData(value?: string): CustomMcpAuthData {
+export function decryptCustomMcpData(value: string | undefined, rowId: string): CustomMcpAuthData {
   if (!value) return {};
-  if (!value.startsWith("v1.")) throw new Error("Unknown custom MCP credential format.");
-  const data = Buffer.from(value.slice(3), "base64url");
-  if (data.length < 29) throw new Error("Custom MCP credential is truncated.");
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), data.subarray(0, 12));
-  decipher.setAuthTag(data.subarray(12, 28));
-  return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as CustomMcpAuthData;
+  return JSON.parse(open("mcp-cred-enc", value, rowId)) as CustomMcpAuthData;
 }
 
 function publicConnection(row: CustomMcpRow, canManage: boolean): CustomMcpConnection {
@@ -78,7 +65,7 @@ function publicConnection(row: CustomMcpRow, canManage: boolean): CustomMcpConne
 function connectionHealth(row: CustomMcpRow): CustomMcpHealth {
   if (row.auth_mode !== "oauth") return "active";
   try {
-    const data = decryptCustomMcpData(row.auth_data_enc);
+    const data = decryptCustomMcpData(row.auth_data_enc, row.id);
     if (data.oauthState || typeof data.tokens?.access_token !== "string") return "pending";
     const expires = data.tokens.expires_at_ms;
     if (typeof expires === "number" && expires <= Date.now() && (!data.tokens.refresh_token || (data.refreshFailure?.count ?? 0) >= REFRESH_FAILURES_EXPIRED)) return "expired";
@@ -100,7 +87,7 @@ export async function findCustomMcpConnection(ownerId: string, id: string, scope
 }
 
 export async function updateCustomMcpAuthData(row: CustomMcpRow, value: CustomMcpAuthData) {
-  await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify({ auth_data_enc: encryptCustomMcpData(value) }) });
+  await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify({ auth_data_enc: encryptCustomMcpData(value, row.id) }) });
   invalidateCustomMcpToolCache(row.id);
 }
 
@@ -133,7 +120,9 @@ export async function createCustomMcpConnection(input: {
   const url = new URL(normalized);
   if (url.search || url.hash) throw new CustomMcpUrlError("MCP server URLs cannot include query parameters or fragments.");
   if ((await getOwnedCustomMcpRows(input.userId, input.scope, input.businessId)).length >= MAX_CUSTOM_MCP_CONNECTIONS) throw new CustomMcpLimitError("Connection limit reached.");
-  const row = await pocketBaseFetch<CustomMcpRow>(COLLECTION, {
+  // The ciphertext is bound (AAD) to the record id, which only exists after the insert: with credentials the row is created
+  // disabled and empty, then one PATCH seals them with the real id and enables it. A failed PATCH deletes the empty row.
+  const created = await pocketBaseFetch<CustomMcpRow>(COLLECTION, {
     method: "POST",
     body: JSON.stringify({
       user: input.userId,
@@ -142,10 +131,19 @@ export async function createCustomMcpConnection(input: {
       name: input.name.trim(),
       url: normalized,
       auth_mode: input.authMode,
-      auth_data_enc: input.authData ? encryptCustomMcpData(input.authData) : "",
-      enabled: true,
+      auth_data_enc: "",
+      enabled: !input.authData,
     }),
   });
+  let row = created;
+  if (input.authData) {
+    try {
+      row = await pocketBaseFetch<CustomMcpRow>(`${COLLECTION}/${created.id}`, { method: "PATCH", body: JSON.stringify({ auth_data_enc: encryptCustomMcpData(input.authData, created.id), enabled: true }) });
+    } catch (error) {
+      await pocketBaseFetch(`${COLLECTION}/${created.id}`, { method: "DELETE" }).catch(() => undefined);
+      throw error;
+    }
+  }
   return { row, connection: publicConnection(row, true) };
 }
 
@@ -177,7 +175,7 @@ export async function loadCustomMcpDiscovery(userId: string, businessId: string)
   ];
   type Entry = { row: CustomMcpRow; data: CustomMcpAuthData; connection: CustomMcpConnection; credentials: CustomMcpCredentials; changed: boolean };
   const entries = rows.flatMap((row): Entry[] => {
-    const data = decryptCustomMcpData(row.auth_data_enc);
+    const data = decryptCustomMcpData(row.auth_data_enc, row.id);
     const connection = publicConnection(row, row.scope === "account" ? accountPlan : active.role === "owner" && businessPlan);
     const base = { id: row.id, name: row.name, url: row.url, ...(isReadOnlyOnlyRole(active.role, row.scope) ? { readOnlyOnly: true } : {}) };
     if (row.auth_mode === "oauth") {
@@ -278,7 +276,7 @@ export async function getCustomMcpCredentials(userId: string, id: string, busine
   if (row.scope === "account" && !accountPlan) return null;
   if (row.scope === "business" && (!businessScope || !businessPlan || businessScope.businessId !== currentBusinessId || businessOwnerId !== row.user)) return null;
   const base = { id: row.id, name: row.name, url: row.url, ...(isReadOnlyOnlyRole(businessScope?.role, row.scope) ? { readOnlyOnly: true } : {}) };
-  const auth = decryptCustomMcpData(row.auth_data_enc);
+  const auth = decryptCustomMcpData(row.auth_data_enc, row.id);
   if (row.auth_mode === "token") return auth.token ? { ...base, token: auth.token } : null;
   if (row.auth_mode === "oauth") {
     const { refreshCustomMcpCredentials } = await import("@/lib/server/mcp/custom-oauth");

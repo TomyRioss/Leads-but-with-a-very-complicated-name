@@ -1,4 +1,5 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
+import { signData, verifyData } from "@/lib/server/secrets";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
 import {
@@ -273,15 +274,8 @@ export function messageModelStateHash(model: MessageModel) {
   return createHash("sha256").update(JSON.stringify([model.id, model.name, model.text, model.isDefault])).digest("base64url");
 }
 
-function signingKey() {
-  // Reuses an existing server secret with a purpose-bound derivation, so the raw secret never signs chat actions directly.
-  const secret = process.env.EMAIL_VERIFICATION_SECRET || process.env.POCKETBASE_SUPERUSER_PASSWORD;
-  if (!secret) throw new Error("No server secret configured to sign Lead Suite changes.");
-  return createHmac("sha256", secret).update("leadta:lead-suite-pending-change:v1").digest();
-}
-
 const b64 = (value: string | Buffer) => Buffer.from(value).toString("base64url");
-const sign = (body: string) => createHmac("sha256", signingKey()).update(body).digest("base64url");
+const sign = (body: string) => signData("lead-suite-pending", body);
 
 export function signPendingChange(payload: Omit<PendingPayload, "v" | "iat" | "exp">, now = Date.now()): string {
   const body = b64(JSON.stringify({ ...payload, v: 1, iat: now, exp: now + PENDING_TTL_MS }));
@@ -292,9 +286,7 @@ export function verifyPendingChange(token: unknown, userId: string, now = Date.n
   if (typeof token !== "string" || token.length > 3_000_000) return null;
   const [body, signature, extra] = token.split(".");
   if (!body || !signature || extra !== undefined) return null;
-  const expected = Buffer.from(sign(body));
-  const given = Buffer.from(signature);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  if (!verifyData("lead-suite-pending", body, signature)) return null;
   let payload: PendingPayload;
   try {
     payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
