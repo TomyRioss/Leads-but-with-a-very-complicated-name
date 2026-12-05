@@ -23,8 +23,8 @@ const metricsWith = (weekly: object | null) => ({
 });
 const analysis = { source: "fallback", generatedAt: "2026-12-01T12:00:00Z", observations: ["ok"] };
 
-async function openMetrics(page: Page, weekly: object | null) {
-  await page.setViewportSize({ width: 1440, height: 1000 });
+async function openMetrics(page: Page, weekly: object | null, width = 1440) {
+  await page.setViewportSize({ width, height: width < 600 ? 844 : 1000 });
   await page.addInitScript((email) => { try { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); } catch { /* sin storage */ } }, user.email);
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
@@ -83,11 +83,41 @@ test("LEAD SUITE MÉTRICAS: sin semanas previas las tarjetas muestran un estado 
   });
 
   const rate = card(page, "Tasa de respuesta");
-  await expect(rate).toContainText("Sin semana anterior para comparar");
-  await expect(rate).toContainText("Sin promedio de 4 semanas todavía");
+  // Sin semana anterior ni promedio: un solo badge en vez de dos iguales.
+  await expect(rate).toContainText("Sin historial para comparar");
+  await expect(rate.locator(".lsm-delta")).toHaveCount(1);
   await expect(card(page, "Mejor canal")).toContainText("Sin dato la semana anterior");
   await expect(card(page, "Mejor horario")).toContainText("Sin dato la semana anterior");
-  await expect(card(page, "Sin seguimiento hace +3 días")).toContainText("Sin semana anterior para comparar");
+  await expect(card(page, "Sin seguimiento hace +3 días")).toContainText("Sin historial para comparar");
 
   if (process.env.KPI_SHOT_DIR) await page.locator(".lsm-kpis").screenshot({ path: `${process.env.KPI_SHOT_DIR}/kpi-compare-empty-1440.png` });
 });
+
+const fullWeekly = {
+  current: week({ contacts: 12, replyRate: 0.4, avgReplyHours: 4, overdue: 6, bestChannel: "email", bestHour: 15 }),
+  previous: week({ contacts: 10, replyRate: 0.3, avgReplyHours: 6, overdue: 4, bestChannel: "whatsapp", bestHour: 15 }),
+  average: { contacts: 8, replyRate: 0.35, avgReplyHours: 8, overdue: 8 },
+  previousWeeksWithData: 4,
+};
+const emptyWeekly = {
+  current: week({ contacts: 5, replyRate: 0.4, avgReplyHours: 3, overdue: 2, bestChannel: "email", bestHour: 9 }),
+  previous: week({}),
+  average: { contacts: null, replyRate: null, avgReplyHours: null, overdue: null },
+  previousWeeksWithData: 0,
+};
+
+for (const [name, weekly] of [["completo", fullWeekly], ["vacío", emptyWeekly]] as const) {
+  test(`LEAD SUITE MÉTRICAS: en móvil (390 px) los badges ${name} usan texto corto en una sola línea`, async ({ page }) => {
+    await openMetrics(page, weekly, 390);
+    if (process.env.KPI_SHOT_DIR) await page.locator(".lsm-kpis").screenshot({ path: `${process.env.KPI_SHOT_DIR}/kpi-compare-390-${name === "vacío" ? "empty" : "full"}.png` });
+    const pills = page.locator(".lsm-kpis .lsm-delta");
+    const count = await pills.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      const box = await pills.nth(i).boundingBox();
+      expect(box!.height, `badge ${i}: ${await pills.nth(i).innerText()}`).toBeLessThan(26);
+    }
+    // Texto largo oculto en móvil; los textos completos no aparecen.
+    expect(await page.locator(".lsm-kpis").innerText()).not.toMatch(/Sin historial para comparar|Sin promedio de 4 semanas|vs sem\. anterior/);
+  });
+}
