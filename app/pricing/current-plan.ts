@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { loadPlanName, resetPlanName } from "@/lib/client/session";
 
 // Current plan: the last known value paints instantly (sessionStorage), then one lookup shared by every consumer on the
 // page refreshes it. A purchase or cancel resets both so nothing shows stale state. ponytail: not keyed by user; the refresh corrects it within one request.
 const PLAN_CACHE = "leadta-current-plan";
 let request: Promise<string | null> | null = null;
+let known: string | null | undefined; // last looked-up value; covers browsers where sessionStorage is unavailable
 const listeners = new Set<() => void>();
 
 function cachedPlan(): string | null {
@@ -19,6 +20,7 @@ function load() {
     .then((payload: { subscription?: { planId?: string } | null } | null | undefined) => {
       if (payload === undefined) return cachedPlan(); // server error: keep what we knew
       const planId = payload?.subscription?.planId ?? null;
+      known = planId;
       try { sessionStorage.setItem(PLAN_CACHE, planId ?? ""); } catch { /* private mode: no cache */ }
       return planId;
     })
@@ -30,22 +32,23 @@ function load() {
 /** Forget the stored plan and make every mounted consumer ask again. */
 export function resetCurrentPlan() {
   request = null;
+  known = undefined;
   try { sessionStorage.removeItem(PLAN_CACHE); } catch { /* private mode: no cache */ }
-  listeners.forEach((refresh) => refresh());
+  listeners.forEach((onChange) => { load().then(onChange); });
   resetPlanName(); // pill de créditos del sidebar
   loadPlanName(true);
 }
 
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  load().then(() => { if (listeners.has(onChange)) onChange(); });
+  return () => { listeners.delete(onChange); };
+}
+
+const getSnapshot = () => (known !== undefined ? known : cachedPlan());
+const getServerSnapshot = () => null; // hydrates as "unknown", then paints the cached value
+
 /** Leadta plan id of the user's live subscription, null without one (or while unknown). */
 export function useCurrentPlan() {
-  const [planId, setPlanId] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const refresh = () => { load().then((id) => { if (active) setPlanId(id); }); };
-    setPlanId(cachedPlan());
-    refresh();
-    listeners.add(refresh);
-    return () => { active = false; listeners.delete(refresh); };
-  }, []);
-  return planId;
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
