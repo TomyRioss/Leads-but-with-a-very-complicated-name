@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { ArrowUpRight, BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -60,6 +60,11 @@ const WORKSPACE_NAV = [
 
 // Ítems propios (no .side-nav-item): el menú vive dentro del nav y el modo colapsado ocultaría sus textos.
 const SWITCHER_ITEM = "flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-[560] text-(color:--ink) hover:bg-(--ash-50) disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(color:--ink)";
+
+// Ítems del menú de cuenta: propios (no .side-nav-item) por la misma razón. Hover/foco sutiles, foco por teclado visible.
+const ACCOUNT_ITEM = "flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 text-left text-sm font-[560] text-(color:--ink) no-underline transition-colors duration-150 hover:bg-(--ash-50) focus-visible:bg-(--ash-100) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(color:--ash-950) aria-[current=page]:bg-[color-mix(in_srgb,var(--lime)_55%,var(--paper))] aria-[current=page]:font-bold";
+const ACCOUNT_ICON = "shrink-0 text-(color:--ash-700) group-aria-[current=page]:text-(color:--ash-950)";
+const ACCOUNT_SEPARATOR = "my-1 h-px bg-(--ash-150)";
 
 /** Ícono del rol en un negocio ajeno: ventas (vendedor) o escudo (admin). El dueño no lleva ícono. */
 function RoleBadge({ role }: { role: TeamRole }) {
@@ -324,28 +329,43 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
             {user && (
               <Popover {...account.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu" aria-label={user.email}>
+                <div className="flex items-center gap-3 px-2.5 pb-2.5 pt-2">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-(--lime) text-[15px] font-bold text-(color:--ash-950)" aria-hidden="true">{user.email.charAt(0).toUpperCase()}</span>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="truncate text-[13px] font-semibold text-(color:--ink)" title={user.email}>{user.email}</span>
+                    {planName ? <span className="w-fit rounded-full bg-(--ash-950) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--lime)">{planName}</span> : null}
+                  </span>
+                </div>
+                <div role="separator" className={ACCOUNT_SEPARATOR} />
                 {access.canManageTeam ? (
-                  <Link role="menuitem" className="side-nav-item" href="/teams" aria-current={active === "teams" ? "page" : undefined} onClick={close}>
-                    <Users className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                    <span>{s("navTeams")}</span>
+                  <Link role="menuitem" className={`group ${ACCOUNT_ITEM}`} href="/teams" aria-current={active === "teams" ? "page" : undefined} onClick={close}>
+                    <Users className={ACCOUNT_ICON} size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{s("navTeams")}</span>
                   </Link>
                 ) : null}
                 {gatedConnectors ? (
-                  <div role="menuitem" aria-disabled="true" className="side-nav-item cursor-default! text-(color:--muted) hover:bg-transparent!">
-                    <Plug className="menu-icon opacity-50" size={18} strokeWidth={1.8} aria-hidden="true" />
-                    <span className="flex-1 opacity-50">{s("navConnectors")}</span>
+                  <div role="menuitem" aria-disabled="true" className={`${ACCOUNT_ITEM} cursor-default! text-(color:--muted) hover:bg-transparent!`}>
+                    <Plug className="shrink-0 text-(color:--ash-700) opacity-50" size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate opacity-50">{s("navConnectors")}</span>
                     <StarterPill />
                   </div>
                 ) : (
-                  <Link role="menuitem" className="side-nav-item" href="/conectores" aria-current={active === "connectors" ? "page" : undefined} onClick={close}>
-                    <Plug className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                    <span>{s("navConnectors")}</span>
+                  <Link role="menuitem" className={`group ${ACCOUNT_ITEM}`} href="/conectores" aria-current={active === "connectors" ? "page" : undefined} onClick={close}>
+                    <Plug className={ACCOUNT_ICON} size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{s("navConnectors")}</span>
                   </Link>
                 )}
-                <a role="menuitem" className="side-nav-item" href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
-                  <Headset className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{s("salesSupport")}</span>
+                <div role="separator" className={ACCOUNT_SEPARATOR} />
+                <a role="menuitem" className={`group ${ACCOUNT_ITEM}`} href={`https://wa.me/${LEADTA_WHATSAPP}?text=${encodeURIComponent(s("salesSupportMessage"))}`} target="_blank" rel="noopener noreferrer" onClick={close}>
+                  <Headset className={ACCOUNT_ICON} size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{s("salesSupport")}</span>
+                  <ArrowUpRight className="shrink-0 text-(color:--ash-500)" size={14} strokeWidth={1.8} aria-hidden="true" />
                 </a>
+                <div role="separator" className={ACCOUNT_SEPARATOR} />
+                <button type="button" role="menuitem" className={`side-nav-signout ${ACCOUNT_ITEM} text-[#b42318]! hover:bg-[#fff1f0]! focus-visible:bg-[#fff1f0]!`} onClick={() => { close(); writeBusinessCache(null); void onSignOut(); }}>
+                  <LogOut className="shrink-0" size={18} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{t("t_f394d0254e")}</span>
+                </button>
               </Popover>
             )}
           </div>
@@ -406,10 +426,6 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
             </button>
             <div className="side-nav-foot">
               <LanguageSwitcher placement="top-start" />
-              <button type="button" title={tip(t("t_f394d0254e"))} className="side-nav-item side-nav-signout" onClick={() => { close(); writeBusinessCache(null); void onSignOut(); }}>
-                <LogOut className="menu-icon signout-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                <span>{t("t_f394d0254e")}</span>
-              </button>
             </div>
           </div>
         </div>

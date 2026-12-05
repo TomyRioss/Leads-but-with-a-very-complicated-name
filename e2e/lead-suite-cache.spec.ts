@@ -245,7 +245,8 @@ test("CACHÉ LEAD SUITE: cerrar sesión borra todo lo cacheado", async ({ page }
   const swrKeys = () => page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("leadta:swr:") && key.includes("|")));
   expect((await swrKeys()).length).toBeGreaterThan(1);
 
-  await page.locator(".side-nav-signout").click();
+  await page.locator(".side-nav-account-trigger").click();
+  await page.getByRole("menuitem", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/$/);
   expect(await swrKeys()).toEqual([]);
 });

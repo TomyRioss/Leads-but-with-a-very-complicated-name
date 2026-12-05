@@ -22,7 +22,7 @@ function measure(page: Page) {
     const account = box(nav.querySelector(".side-nav-account-trigger"));
     const items = [...nav.querySelectorAll(".side-nav-list > li")].map((li) => li.getBoundingClientRect());
     const panel = nav.querySelector(".side-nav-panel")!;
-    const last = box(nav.querySelector(".side-nav-signout"));
+    const last = box(nav.querySelector(".side-nav-foot"));
     return {
       businessToAccount: Math.round(account.top - business.bottom),
       accountToCredits: Math.round(items[0].top - account.bottom),

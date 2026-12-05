@@ -76,8 +76,9 @@ test("SIDEBAR: cerrar sesión limpia la cuenta cacheada y no reaparece al volver
   await page.route("**/api/auth/logout", (route) => route.fulfill({ json: { ok: true } }));
   await page.goto("/lead-suite");
   await expect(page.locator(".side-nav-credits strong").first()).toHaveText("120");
-  // dispatchEvent: el indicador de dev de Next tapa el botón en la esquina inferior izquierda.
-  await page.locator(".side-nav-signout").dispatchEvent("click");
+  // Cerrar sesión vive al final del menú de cuenta.
+  await page.locator(".side-nav-account-trigger").click();
+  await page.getByRole("menuitem", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.route("**/api/auth/me", (route) => { counts.me = (counts.me ?? 0) + 1; return route.fulfill({ status: 401, json: { user: null } }); });
   await page.goto("/lead-suite");
