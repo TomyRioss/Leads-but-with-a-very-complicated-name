@@ -331,19 +331,18 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__mode-option strong { font-size: 13px; }
 .ls-chat__mode-option small { color: var(--ash-600); font-size: 12px; }
 .ls-chat__mode-check { flex: none; color: var(--lime-dark); }
-.ls-chat__mode-option:focus-visible, .ls-chat__control:focus-visible, .ls-chat__sales-choice:focus-visible, .ls-chat__sales-connect:focus-visible, .ls-chat__sales-clear:focus-visible { outline: 2px solid var(--lime-dark); outline-offset: 2px; }
+.ls-chat__mode-option:focus-visible, .ls-chat__control:focus-visible, .ls-chat__sales-connect:focus-visible { outline: 2px solid var(--lime-dark); outline-offset: 2px; }
 .ls-chat__sales-menu { width: min(360px, calc(100vw - 24px)); max-height: min(76vh, 540px); overflow: auto; padding: 12px; }
 .ls-chat__sales-head { display: grid; gap: 3px; padding: 2px 2px 10px; }
 .ls-chat__sales-head strong { font-size: 14px; }
 .ls-chat__sales-head span, .ls-chat__sales-status { color: var(--ash-600); font-size: 12px; }
 .ls-chat__sales-options { display: grid; gap: 6px; }
 .ls-chat__sales-row { display: flex; min-height: 48px; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--ash-50); }
-.ls-chat__sales-choice { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; padding: 3px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.ls-chat__sales-choice { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; padding: 3px; border: 0; background: transparent; color: var(--ink); text-align: left; }
 .ls-chat__sales-choice > svg { flex: none; color: var(--ash-700); }
 .ls-chat__sales-choice > span { display: grid; min-width: 0; gap: 2px; }
 .ls-chat__sales-choice strong { font-size: 13px; }
 .ls-chat__sales-choice small { color: var(--ash-600); font-size: 11px; }
-.ls-chat__sales-choice .is-selected { color: var(--lime-dark); }
 .ls-chat__sales-connect { flex: none; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 11px; font-weight: 650; cursor: pointer; }
 .ls-chat__sales-connect:hover { border-color: var(--lime-dark); background: var(--ash-100); }
 .ls-chat__sales-connect:disabled { opacity: 0.55; cursor: progress; }
@@ -357,9 +356,6 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__sales-connect-view > p { margin: 0 0 10px; color: var(--ash-700); font-size: 12px; line-height: 1.45; }
 .ls-chat__sales-connect-view .gdrive-card { border: 0; padding: 0; box-shadow: none; }
 .ls-chat__control-alert { flex: none; color: var(--ash-950); }
-.ls-chat__sales-needs { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--ash-300); border-radius: 8px; background: var(--ash-50); color: var(--ash-900); font-size: 12px; line-height: 1.45; }
-.ls-chat__sales-clear { margin-top: 9px; padding: 5px 2px; border: 0; background: transparent; color: var(--ash-600); font-size: 11px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ls-chat__sales-clear:hover { color: var(--ink); }
 /* Según el ancho del compositor (panel lateral angosto incluido): "Permisos" queda en icono + chevron; el nombre sigue para lectores. */
 @container ls-composer (max-width: 520px) {
   .ls-chat__control--permission > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

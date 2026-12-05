@@ -97,7 +97,7 @@
       }
     },
     "salesTitle": "Canales de venta",
-    "salesHint": "Elige un canal para enfocar la ayuda.",
+    "salesHint": "Conectá tus canales de venta.",
     "salesConnected": "Conectado",
     "salesConnecting": "Conectando",
     "salesDisconnected": "Sin conectar",
@@ -106,7 +106,6 @@
     "salesStatusError": "No se pudo consultar el estado de conexión.",
     "salesConnect": "Conectar",
     "salesGmailConnectHint": "Conecta Gmail para preparar y enviar correos desde tu cuenta.",
-    "salesClear": "Sin canal preferido",
     "placeholder": "Pídele a Leadtita que busque, registre o redacte…",
     "placeholderTips": [
       "Tip: escribe @ para mencionar un lead",
@@ -634,7 +633,6 @@
       "types": "Imágenes, PDF, Markdown o CSV · hasta 5, 10 MB cada uno"
     },
     "salesMissing": "Hay canales sin conectar",
-    "salesNeedsConnect": "{channel} todavía no está conectado. Conéctalo para que Leadtita pueda enviar por ahí.",
     "sendErrors": {
       "mcp_schema": "Un MCP externo ({servers}) envió herramientas inválidas. Desconectalo en Integraciones o avisale a su proveedor.",
       "error": "No se pudo enviar el mensaje.",

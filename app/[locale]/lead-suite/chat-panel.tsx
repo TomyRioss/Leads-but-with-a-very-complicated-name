@@ -512,7 +512,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   };
   const assistantMode = useSyncExternalStore(subscribeMode, readMode, () => "seller" as const);
   const permission = useLeadtitaPermission();
-  const [salesChannel, setSalesChannel] = useState<LeadtitaSalesChannel>(null);
   const [messageQuota, setMessageQuota] = useState<MessageQuotaState | null>(null);
   /** Paid plans only have the monthly Gmail cap; the daily one (40) is free-plan only. */
   const gmailLimitKey = messageQuota?.gmail.period === "month" ? "gmailMonthlyLimitReached" : "gmailDailyLimitReached";
@@ -1746,7 +1745,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           messages: withRecentAttachments(history.slice(-MAX_HISTORY)),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           mode: overrides.mode ?? assistantMode,
-          salesChannel: overrides.salesChannel !== undefined ? overrides.salesChannel : salesChannel,
+          salesChannel: overrides.salesChannel ?? null,
           permission,
           ...(overrides.messageModelId !== undefined ? { messageModelId: overrides.messageModelId } : {}),
           ...(overrides.messageModelChoiceMade ? { messageModelChoiceMade: true } : {}),
@@ -1955,12 +1954,11 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const [channelsReady, setChannelsReady] = useState<Record<"whatsapp" | "gmail", boolean | null>>({ whatsapp: null, gmail: null });
   function runShortcut(shortcut: PageShortcut, text: string) {
     writeMode(shortcut.mode);
-    if (shortcut.channel) setSalesChannel(shortcut.channel);
     if (shortcut.channel && channelsReady[shortcut.channel] === false) {
       window.dispatchEvent(new CustomEvent(OPEN_CHANNEL_CONNECT_EVENT, { detail: shortcut.channel }));
       return;
     }
-    send(text, { mode: shortcut.mode, salesChannel: shortcut.channel ?? salesChannel });
+    send(text, { mode: shortcut.mode, salesChannel: shortcut.channel });
   }
 
   // "+" menu: upload from the device or attach a connected Google Drive file (same attachment pipeline).
@@ -2377,7 +2375,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
             <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div> : null}
-          <ScheduledButton><ChannelsControl salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>
+          <ScheduledButton><ChannelsControl onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>
         </div>
       <div className="ls-chat__dropzone" aria-hidden="true">
         <div className="ls-chat__dropzone-inner">

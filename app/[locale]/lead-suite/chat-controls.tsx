@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, Radio, CircleAlert } from "lucide-react";
+import { Radio, CircleAlert } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
@@ -16,9 +16,6 @@ export type LeadtitaSalesChannel = "whatsapp" | "gmail" | null;
 type WhatsAppStatus = { configured: boolean; status: "disconnected" | "connecting" | "qr" | "connected" };
 type GoogleStatus = { configured: boolean; email?: string; features?: { gmail?: boolean } };
 type Props = {
-  salesChannel: LeadtitaSalesChannel;
-  onSalesChannelChange: (channel: LeadtitaSalesChannel) => void;
-  onResumeTyping: () => void;
   /** Connection per channel: true/false when known, null while loading or when the channel isn't offered here. */
   onChannelsChange?: (channels: Record<"whatsapp" | "gmail", boolean | null>) => void;
 };
@@ -26,7 +23,7 @@ type Props = {
 /** Leadtita shortcuts ask the sales popover to open on a channel's connect step (detail: "whatsapp" | "gmail"). */
 export const OPEN_CHANNEL_CONNECT_EVENT = "leadta:open-channel-connect";
 
-export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTyping, onChannelsChange }: Props) {
+export function ChannelsControl({ onChannelsChange }: Props) {
   const t = useTranslations("leadSuiteChat");
   const { canManageBusiness } = useTeamAccess();
   const [open, setOpen] = useState<"sales" | null>(null);
@@ -90,22 +87,6 @@ export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTy
     return () => window.removeEventListener(OPEN_CHANNEL_CONNECT_EVENT, onOpen);
   }, []);
 
-  const chooseChannel = (value: Exclude<LeadtitaSalesChannel, null>) => {
-    const missing = value === "whatsapp" ? waStatus?.configured && !waConnected : googleStatus?.configured && !gmailConnected;
-    // An unconnected channel always opens its connect step, even when it is already selected.
-    // Toggling the selected channel off here used to close the menu before the user could connect it.
-    if (missing) {
-      if (salesChannel !== value) onSalesChannelChange(value);
-      setConnectView(value);
-      setOpen("sales");
-      return;
-    }
-    const selecting = salesChannel !== value;
-    onSalesChannelChange(selecting ? value : null);
-    setOpen(null);
-    window.setTimeout(onResumeTyping, 0);
-  };
-
   const openChannelConnect = (value: "whatsapp" | "gmail") => {
     setConnectView(value);
     setOpen("sales");
@@ -137,8 +118,8 @@ export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTy
 
   return (
       <div className="ls-chat__control-wrap">
-        <button ref={salesAnchor} type="button" className={`ls-scheduled-button${open === "sales" ? " is-open" : ""}${salesChannel ? " has-selection" : ""}`} onClick={() => { setConnectView(null); setStatusErrors({ whatsapp: false, gmail: false }); if (open !== "sales") setStatusReload((value) => value + 1); setOpen((value) => value === "sales" ? null : "sales"); }} aria-haspopup="dialog" aria-expanded={open === "sales"}>
-          <Radio aria-hidden="true" size={14} /><span>{t("salesLabel")}</span>{salesChannel ? <span className="ls-chat__control-current">{t(`channels.${salesChannel}`)}</span> : null}{channelsMissing ? <><CircleAlert className="ls-chat__control-alert" size={14} aria-hidden="true" /><span className="ls-chat__sr">{t("salesMissing")}</span></> : null}
+        <button ref={salesAnchor} type="button" className={`ls-scheduled-button${open === "sales" ? " is-open" : ""}`} onClick={() => { setConnectView(null); setStatusErrors({ whatsapp: false, gmail: false }); if (open !== "sales") setStatusReload((value) => value + 1); setOpen((value) => value === "sales" ? null : "sales"); }} aria-haspopup="dialog" aria-expanded={open === "sales"}>
+          <Radio aria-hidden="true" size={14} /><span>{t("salesLabel")}</span>{channelsMissing ? <><CircleAlert className="ls-chat__control-alert" size={14} aria-hidden="true" /><span className="ls-chat__sr">{t("salesMissing")}</span></> : null}
         </button>
         {open === "sales" && (
           <Popover open onClose={() => { setOpen(null); setConnectView(null); setDisconnecting(null); }} anchorRef={salesAnchor} role="dialog" placement="bottom-start" offset={10} initialFocus="none" dismissOnBlur={!connectView} className="ls-chat__sales-menu" aria-label={t("salesLabel")}>
@@ -148,30 +129,26 @@ export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTy
             </div>
             <div className="ls-chat__sales-options">
                 <div className="ls-chat__sales-row">
-                  <button type="button" className="ls-chat__sales-choice" aria-pressed={salesChannel === "whatsapp"} onClick={() => chooseChannel("whatsapp")}>
+                  <div className="ls-chat__sales-choice">
                     <SiWhatsapp size={18} aria-hidden="true" style={{ color: waConnected ? "var(--whatsapp)" : "var(--ash-500)" }} />
                     <span><strong>WhatsApp</strong><small>{statusErrors.whatsapp ? t("salesStatusError") : waConnected ? t("salesConnected") : waStatus ? t(!waStatus.configured ? "salesUnavailable" : waStatus.status === "connecting" || waStatus.status === "qr" ? "salesConnecting" : "salesDisconnected") : t("salesChecking")}</small></span>
-                    {salesChannel === "whatsapp" ? <Check className="is-selected" size={15} aria-hidden="true" /> : null}
-                  </button>
+                  </div>
                   {canManageBusiness && !waConnected && waStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("whatsapp")}>{t("salesConnect")}</button> : null}
                   {canManageBusiness && waConnected && disconnecting !== "whatsapp" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("whatsapp"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
                 </div>
                 {disconnectRow("whatsapp")}
                 <div className="ls-chat__sales-row">
-                  <button type="button" className="ls-chat__sales-choice" aria-pressed={salesChannel === "gmail"} onClick={() => chooseChannel("gmail")}>
+                  <div className="ls-chat__sales-choice">
                     <SiGmail size={17} aria-hidden="true" />
                     <span><strong>Gmail</strong><small>{statusErrors.gmail ? t("salesStatusError") : gmailConnected ? `${t("salesConnected")}${googleStatus?.email ? ` · ${googleStatus.email}` : ""}` : googleStatus ? t(googleStatus.configured ? "salesDisconnected" : "salesUnavailable") : t("salesChecking")}</small></span>
-                    {salesChannel === "gmail" ? <Check className="is-selected" size={15} aria-hidden="true" /> : null}
-                  </button>
+                  </div>
                   {canManageBusiness && !gmailConnected && googleStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("gmail")}>{t("salesConnect")}</button> : null}
                   {canManageBusiness && gmailConnected && disconnecting !== "gmail" ? <button type="button" className="ls-chat__sales-connect" onClick={() => { setDisconnecting("gmail"); setDisconnectError(false); }}>{t("salesDisconnect")}</button> : null}
                 </div>
                 {disconnectRow("gmail")}
             </div>
-            {connectView && salesChannel === connectView ? <p className="ls-chat__sales-needs">{t("salesNeedsConnect", { channel: t(`channels.${connectView}`) })}</p> : null}
             {connectView === "whatsapp" ? <div className="ls-chat__sales-connect-view"><WhatsAppConnectCard compact /></div> : null}
             {connectView === "gmail" ? <div className="ls-chat__sales-connect-view"><p>{t("salesGmailConnectHint")}</p><GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" className="gdrive-primary" /></div> : null}
-            <button type="button" className="ls-chat__sales-clear" onClick={() => { onSalesChannelChange(null); setOpen(null); }}>{t("salesClear")}</button>
           </Popover>
         )}
       </div>

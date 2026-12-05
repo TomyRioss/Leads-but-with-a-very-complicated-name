@@ -97,7 +97,7 @@
       }
     },
     "salesTitle": "Sales channels",
-    "salesHint": "Choose a channel to focus the help.",
+    "salesHint": "Connect your sales channels.",
     "salesConnected": "Connected",
     "salesConnecting": "Connecting",
     "salesDisconnected": "Not connected",
@@ -106,7 +106,6 @@
     "salesStatusError": "Could not check connection status.",
     "salesConnect": "Connect",
     "salesGmailConnectHint": "Connect Gmail to prepare and send emails from your account.",
-    "salesClear": "No preferred channel",
     "placeholder": "Ask Leadtita to find, log or write…",
     "placeholderTips": [
       "Tip: type @ to mention a lead",
@@ -634,7 +633,6 @@
       "types": "Images, PDF, Markdown or CSV · up to 5, 10 MB each"
     },
     "salesMissing": "Some channels aren't connected",
-    "salesNeedsConnect": "{channel} isn't connected yet. Connect it so Leadtita can send through it.",
     "sendErrors": {
       "mcp_schema": "An external MCP ({servers}) sent invalid tools. Disconnect it in Integrations or contact its provider.",
       "error": "The message couldn't be sent.",

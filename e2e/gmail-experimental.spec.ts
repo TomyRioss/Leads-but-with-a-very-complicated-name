@@ -30,6 +30,11 @@ test("Gmail no muestra aviso experimental en el medidor ni en Canales", async ({
   await page.getByRole("button", { name: /Canales/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Gmail");
   await expect(page.getByTestId("gmail-experimental-popover")).toHaveCount(0);
+  // Canales solo conecta/desconecta: sin canal preferido (ni selección, ni "Sin canal preferido").
+  await expect(page.getByRole("dialog")).toContainText("Conectá tus canales de venta.");
+  await expect(page.getByRole("dialog").locator("[aria-pressed]")).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByText("Sin canal preferido")).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Conectar" })).toHaveCount(2);
   await expect(page.getByText("Experimental, todavía en desarrollo.")).toHaveCount(0);
   if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/gmail-popover.png` });
 });
