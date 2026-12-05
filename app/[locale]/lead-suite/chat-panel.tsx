@@ -182,7 +182,7 @@ const DraftMessageInput = memo(function DraftMessageInput({ value, onEdit, onCom
 });
 
 type QuotaChannel = "whatsapp" | "gmail";
-type MessageQuotaState = Record<QuotaChannel, { used: number; limit: number }> & { ai?: { used: number; limit: number } | null };
+type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null };
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
 type AiLimitCode = "ai_daily_limit" | "ai_rate_limit";
 
@@ -512,6 +512,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const permission = useLeadtitaPermission();
   const [salesChannel, setSalesChannel] = useState<LeadtitaSalesChannel>(null);
   const [messageQuota, setMessageQuota] = useState<MessageQuotaState | null>(null);
+  /** Paid plans only have the monthly Gmail cap; the daily one (40) is free-plan only. */
+  const gmailLimitKey = messageQuota?.gmail.period === "month" ? "gmailMonthlyLimitReached" : "gmailDailyLimitReached";
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null);
   const [mentionLeads, setMentionLeads] = useState<MentionLead[]>([]);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -1455,7 +1457,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       const resultCard: ChatAction[] = RESULT_KINDS.includes(kind) && summary.batchId && count > 0
         ? [{ type: "batch_result", kind, batchId: summary.batchId, count, charged: summary.charged ?? 0, tags, preview: summary.preview ?? [] }]
         : [];
-      appendAssistant(kind === "send_email" && summary.limitReached ? t("gmailDailyLimitReached") : t(`done.${kind}`, {
+      appendAssistant(kind === "send_email" && summary.limitReached ? t(gmailLimitKey) : t(`done.${kind}`, {
         lead: result?.leadName || leadName,
         delivered: summary.delivered ?? 0,
         charged: summary.charged ?? 0,
@@ -1475,7 +1477,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       // Places the user already had from earlier batches: left out and not charged.
       if (summary.skippedOwned) appendAssistant(t("result.skippedOwned", { count: summary.skippedOwned }));
       if (summary.alreadyRegisteredNote) appendAssistant(summary.alreadyRegisteredNote);
-      if (kind === "send_email_batch" && summary.limitReached) appendAssistant(t("gmailDailyLimitReached"));
+      if (kind === "send_email_batch" && summary.limitReached) appendAssistant(t(gmailLimitKey));
       onActivity?.();
       focusComposer();
       // Next top-up round for a batch still short of leads. Free rounds run on their own (the server caps them and
@@ -2370,7 +2372,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
           {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
             <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} compact />
-            <MessageQuotaMeter channel="gmail" {...messageQuota.gmail} label={t("quota.gmail")} today={t("quota.today", messageQuota.gmail)} description={t("quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
+            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div> : null}
           <ScheduledButton><ChannelsControl salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} /></ScheduledButton>
@@ -2644,8 +2646,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                         const usage = messageQuota[quotaChannel];
                         const label = t(`quota.${quotaChannel}`);
                         const remaining = Math.max(0, usage.limit - usage.used);
-                        const monthly = quotaChannel === "whatsapp";
-                        return <MessageQuotaMeter channel={quotaChannel} {...usage} label={label} today={t.rich(monthly ? "quota.monthRemaining" : "quota.remaining", { count: remaining, n: (chunks) => <b>{chunks}</b> })} detail={t(monthly ? "quota.monthSent" : "quota.sent", usage)} description={t(monthly ? "quota.monthProgress" : "quota.progress", { channel: label, ...usage })} />;
+                        const monthly = quotaChannel === "whatsapp" || messageQuota.gmail.period === "month";
+                        return <MessageQuotaMeter channel={quotaChannel} used={usage.used} limit={usage.limit} label={label} today={t.rich(monthly ? "quota.monthRemaining" : "quota.remaining", { count: remaining, n: (chunks) => <b>{chunks}</b> })} detail={t(quotaChannel === "whatsapp" ? "quota.monthSent" : monthly ? "quota.monthSentEmail" : "quota.sent", usage)} description={t(monthly ? "quota.monthProgress" : "quota.progress", { channel: label, ...usage })} />;
                       })() : null}
 
                       {spend ? (

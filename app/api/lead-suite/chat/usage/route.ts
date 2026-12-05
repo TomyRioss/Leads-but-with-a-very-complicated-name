@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/auth";
 import { checkAiDailyLimit } from "@/lib/server/ai-daily-limit";
-import { getGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
+import { getGmailUsage } from "@/lib/server/gmail-daily-usage";
 import { whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     // Cupos de Gmail / WhatsApp / IA: los del plan del dueño del negocio activo.
     const { userId: payerId } = await resolveBusinessScope(session.user.id);
     const [gmail, whatsapp, ai] = await Promise.all([
-      getGmailDailyUsage(payerId),
+      getGmailUsage(payerId),
       whatsAppMonthlyUsage(payerId),
       checkAiDailyLimit(session.user, payerId),
     ]);

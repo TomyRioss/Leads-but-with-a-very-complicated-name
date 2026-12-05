@@ -201,7 +201,8 @@
       "update_lead": "Listo: actualicé **{lead}**.",
       "unsave_saved_leads": "Listo: saqué {unsaved, plural, one {# lead} other {# leads}} de guardados. Siguen en tu historial."
     },
-    "gmailDailyLimitReached": "Llegaste al límite de correos por Gmail (40 por día o el cupo mensual de tu plan).",
+    "gmailDailyLimitReached": "Llegaste al límite de correos por Gmail (40 por día).",
+    "gmailMonthlyLimitReached": "Llegaste al cupo mensual de correos por Gmail de tu plan.",
     "quota": {
       "gmail": "Gmail",
       "whatsapp": "WhatsApp",
@@ -213,8 +214,9 @@
       "aiProgress": "Mensajes de IA gratis: {used} de {limit} usados",
       "aiTotal": "{used}/{limit} gratis",
       "month": "{used}/{limit} este mes",
-      "monthRemaining": "{count, plural, =0 {Sin WhatsApp restantes este mes} one {<n>#</n> restante este mes} other {<n>#</n> restantes este mes}}",
+      "monthRemaining": "{count, plural, =0 {Sin envíos restantes este mes} one {<n>#</n> restante este mes} other {<n>#</n> restantes este mes}}",
       "monthSent": "{used} de {limit} usados este mes (incluye en cola y programados)",
+      "monthSentEmail": "{used} de {limit} enviados este mes",
       "monthProgress": "{channel}: {used} de {limit} mensajes usados este mes"
     },
     "pageTitle": "Leadtita",
@@ -651,7 +653,7 @@
       "noCredits": "No tienes créditos suficientes: esta acción necesita {required, plural, one {# crédito} other {# créditos}} y tienes {available}.",
       "memberCap": "Alcanzaste tu tope mensual de créditos. Pedile más al administrador.",
       "creditBusy": "Ya hay otra búsqueda en curso en tu cuenta. Espera a que termine y reintenta.",
-      "gmailQuota": "Llegaste al límite de envíos de Gmail (diario o mensual de tu plan).",
+      "gmailQuota": "Llegaste al límite de envíos de Gmail de tu cuenta o plan.",
       "whatsappUnavailable": "El servicio de WhatsApp no responde. Prueba en unos minutos.",
       "invalid": "Hay datos inválidos en la tarjeta. Revísalos y reintenta.",
       "session": "Tu sesión venció. Recarga la página e ingresa de nuevo.",
@@ -746,7 +748,7 @@
         "cancelled": "Cancelado"
       },
       "reasons": {
-        "gmail_daily_limit": "Se alcanzó el límite diario de Gmail. Reprográmalo para otro día.",
+        "gmail_daily_limit": "Se alcanzó el límite de envíos de Gmail. Reprográmalo para más adelante.",
         "needs_gmail": "Gmail no está conectado. Conéctalo y reintenta.",
         "needs_whatsapp": "WhatsApp no está vinculado. Vincúlalo y reintenta.",
         "invalid_number": "El número no tiene WhatsApp o es inválido.",

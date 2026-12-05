@@ -201,7 +201,8 @@
       "update_lead": "Done: updated **{lead}**.",
       "unsave_saved_leads": "Done: removed {unsaved, plural, one {# lead} other {# leads}} from saved. They remain in your history."
     },
-    "gmailDailyLimitReached": "You've reached your Gmail sending limit (40 per day or your plan's monthly quota).",
+    "gmailDailyLimitReached": "You've reached your Gmail sending limit (40 per day).",
+    "gmailMonthlyLimitReached": "You've reached your plan's monthly Gmail email quota.",
     "quota": {
       "gmail": "Gmail",
       "whatsapp": "WhatsApp",
@@ -213,8 +214,9 @@
       "aiProgress": "Free AI messages: {used} of {limit} used",
       "aiTotal": "{used}/{limit} free",
       "month": "{used}/{limit} this month",
-      "monthRemaining": "{count, plural, =0 {No WhatsApp left this month} one {<n>#</n> left this month} other {<n>#</n> left this month}}",
+      "monthRemaining": "{count, plural, =0 {No sends left this month} one {<n>#</n> left this month} other {<n>#</n> left this month}}",
       "monthSent": "{used} of {limit} used this month (includes queued and scheduled)",
+      "monthSentEmail": "{used} of {limit} sent this month",
       "monthProgress": "{channel}: {used} of {limit} messages used this month"
     },
     "pageTitle": "Leadtita",
@@ -651,7 +653,7 @@
       "noCredits": "Not enough credits: this action needs {required, plural, one {# credit} other {# credits}} and you have {available}.",
       "memberCap": "You reached your monthly credit cap. Ask the administrator for more.",
       "creditBusy": "Another search is already running on your account. Wait for it to finish and retry.",
-      "gmailQuota": "You reached your Gmail sending limit (daily or your plan's monthly quota).",
+      "gmailQuota": "You reached the Gmail sending limit of your account or plan.",
       "whatsappUnavailable": "The WhatsApp service isn't responding. Try again in a few minutes.",
       "invalid": "The card has invalid data. Review it and retry.",
       "session": "Your session expired. Reload the page and sign in again.",
@@ -746,7 +748,7 @@
         "cancelled": "Cancelled"
       },
       "reasons": {
-        "gmail_daily_limit": "Gmail's daily limit was reached. Reschedule it for another day.",
+        "gmail_daily_limit": "The Gmail sending limit was reached. Reschedule it for later.",
         "needs_gmail": "Gmail isn't connected. Connect it and retry.",
         "needs_whatsapp": "WhatsApp isn't linked. Link it and retry.",
         "invalid_number": "The number has no WhatsApp or is invalid.",

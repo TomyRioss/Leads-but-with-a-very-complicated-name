@@ -1,7 +1,8 @@
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { GMAIL_FREE_DAILY_LIMIT, gmailDailyCap, gmailReservable } from "@/lib/gmail-quota";
+import { LIMIT_MAX } from "@/lib/membership";
 import { getPlanLimits } from "@/lib/server/usage-limits";
 
-export const GMAIL_DAILY_LIMIT = 40;
 const TIME_ZONE = "America/Argentina/Buenos_Aires";
 type UsageRecord = { id: string; used?: number };
 type UsageList = { items: UsageRecord[] };
@@ -56,12 +57,6 @@ export type GmailDailyReservation = {
   settle(completed: number): Promise<void>;
 };
 
-export async function getGmailDailyUsage(userId: string) {
-  const usage = await findUsage(userId, todayInBuenosAires());
-  const used = typeof usage?.used === "number" && Number.isFinite(usage.used) ? Math.max(0, usage.used) : 0;
-  return { used: Math.min(GMAIL_DAILY_LIMIT, used), limit: GMAIL_DAILY_LIMIT };
-}
-
 /** Emails sent this Buenos Aires month: sum of this month's daily rows (≤31). */
 async function monthUsed(userId: string, day: string) {
   const params = new URLSearchParams({ filter: `user = ${JSON.stringify(userId)} && day >= ${JSON.stringify(`${day.slice(0, 7)}-01`)}`, fields: "used", perPage: "31", skipTotal: "1" });
@@ -70,19 +65,37 @@ async function monthUsed(userId: string, day: string) {
 }
 
 /**
- * Reserves capacity atomically against the daily cap, trimmed to the plan's monthly cap; refunds failed or unused slots.
+ * Gmail meter of the account. Free (no plan): sent today out of the daily cap. Paid plan: sent this month out of the
+ * plan's monthly cap (no daily cap); an unlimited custom plan reports LIMIT_MAX.
+ */
+export async function getGmailUsage(userId: string) {
+  const { hasPlan, emailMonthly } = await getPlanLimits(userId);
+  const day = todayInBuenosAires();
+  if (!hasPlan) {
+    const usage = await findUsage(userId, day);
+    const used = typeof usage?.used === "number" && Number.isFinite(usage.used) ? Math.max(0, usage.used) : 0;
+    return { used: Math.min(GMAIL_FREE_DAILY_LIMIT, used), limit: GMAIL_FREE_DAILY_LIMIT, period: "day" as const };
+  }
+  const limit = Number.isFinite(emailMonthly) ? emailMonthly : LIMIT_MAX;
+  return { used: Math.min(limit, await monthUsed(userId, day)), limit, period: "month" as const };
+}
+
+/**
+ * Reserves capacity atomically, trimmed to the plan's monthly cap and, without a plan, to the daily cap; refunds failed or unused slots.
+ * The per-day rows also feed the monthly count (paid plans have no daily cap, only the monthly one).
  * ponytail: the monthly check is read-then-reserve; concurrent batches can overshoot it by one batch (≤10).
  */
 export async function reserveGmailDailyUsage(userId: string, requested: number): Promise<GmailDailyReservation> {
   const day = todayInBuenosAires();
-  const { emailMonthly } = await getPlanLimits(userId);
-  const monthlyLeft = Number.isFinite(emailMonthly) ? Math.max(0, emailMonthly - await monthUsed(userId, day)) : Infinity;
-  const count = Math.max(0, Math.min(GMAIL_DAILY_LIMIT, monthlyLeft, Math.trunc(requested)));
+  const { hasPlan, emailMonthly } = await getPlanLimits(userId);
+  const usedMonth = Number.isFinite(emailMonthly) ? await monthUsed(userId, day) : 0;
+  const count = gmailReservable(requested, { hasPlan, emailMonthly, usedMonth });
   if (!count) return { granted: 0, settle: async () => undefined };
 
+  const dailyCap = gmailDailyCap(hasPlan);
   const usage = await getOrCreateUsage(userId, day);
   const after = await adjustUsage(usage.id, count);
-  const excess = Math.min(count, Math.max(0, after - GMAIL_DAILY_LIMIT));
+  const excess = Number.isFinite(dailyCap) ? Math.min(count, Math.max(0, after - dailyCap)) : 0;
   if (excess) await adjustUsage(usage.id, -excess);
   const granted = count - excess;
 

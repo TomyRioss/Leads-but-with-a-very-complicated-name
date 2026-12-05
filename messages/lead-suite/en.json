@@ -56,7 +56,7 @@
         "needs_gmail": "Gmail isn't connected for this business.",
         "recipient_missing": "This lead has no valid contact for this channel.",
         "whatsapp_monthly_limit": "You reached your plan's monthly WhatsApp limit.",
-        "gmail_quota": "You reached the daily email limit.",
+        "gmail_quota": "You reached the email sending limit of your account or plan.",
         "whatsapp_unavailable": "WhatsApp isn't responding right now. Try again in a few minutes.",
         "rate_limited": "You sent many messages in a row. Wait a minute.",
         "lead_not_found": "We couldn't find this lead in the active business.",

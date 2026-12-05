@@ -3,9 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 // Contadores de uso del chat (WhatsApp, Gmail, Mensajes IA): una sola fila y "Programados" debajo, a la izquierda.
 // Sesión y API simuladas en el navegador: nada toca PocketBase ni corre IA.
 const user = { id: "meters-e2e", email: "meters@example.com", name: "Meters", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
-const usage = { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 40 }, ai: { used: 24, limit: 100 } };
+const defaultUsage = { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 40 }, ai: { used: 24, limit: 100 } };
 
-async function openMeters(page: Page, width: number) {
+async function openMeters(page: Page, width: number, usage = defaultUsage) {
   await page.setViewportSize({ width, height: 900 });
   await page.addInitScript((user) => {
     localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${user.email}`, "1");
@@ -58,3 +58,12 @@ for (const width of [1440, 1024, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+// Plan pago: Gmail sin tope diario, contador mensual (la API devuelve period "month").
+test("GMAIL EN PLAN PAGO MUESTRA CUPO MENSUAL, NO DIARIO", async ({ page }) => {
+  const quotas = await openMeters(page, 1440, { ...defaultUsage, gmail: { used: 12, limit: 750, period: "month" } } as typeof defaultUsage);
+  const gmail = quotas.locator(".ls-chat__quota-meter").nth(1);
+  await expect(gmail).toContainText("12/750 este mes");
+  await expect(gmail).not.toContainText("hoy");
+  await expect(gmail.getByRole("progressbar")).toHaveAttribute("aria-label", /este mes/);
+});

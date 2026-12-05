@@ -144,7 +144,7 @@ const agent = (name: string, map?: (args: Args) => Args) => async (args: Args, c
 const CONFIRM_TEXT: Record<string, string> = {
   needs_confirmation: "This change needs an explicit confirmation.",
   credit_busy: "Another credit operation is running for this account; retry in a few seconds.",
-  gmail_quota: "Gmail's daily sending limit was reached; try again tomorrow.",
+  gmail_quota: "The Gmail sending limit of the account or plan was reached; try again later.",
   whatsapp_unavailable: "The WhatsApp service is temporarily unavailable; try again later.",
   invalid: "The edited email or meeting is invalid (subject/body required; meeting start must be a valid ISO 8601 date).",
   invalid_send_at: "send_at must be an ISO 8601 date 30 s to 90 days ahead, and only email/WhatsApp sends can be scheduled.",
