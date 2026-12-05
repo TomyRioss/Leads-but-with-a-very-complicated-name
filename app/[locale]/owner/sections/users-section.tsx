@@ -233,7 +233,7 @@ export default function UsersSection({ onUnauthorized, onAction }: { onUnauthori
                     {contactBusyIds.has(user.id) ? t("contactSaving") : t(user.ownerContacted ? "contacted" : "notContacted")}
                   </button>
                 </td>
-                <td className={`${tdClass} max-md:justify-end`} data-label={common("actions")}>
+                <td className={`${tdClass} max-w-none! overflow-visible! max-md:justify-end`} data-label={common("actions")}>
                   {user.role !== "owner" && (
                     <button type="button" className={`${ghostButton} ${smallButton} mr-1.5 whitespace-nowrap`} disabled={supportBusyId !== ""} onClick={() => void startSupport(user.id)} aria-label={t("supportModeAria", { email: user.email })}>
                       <LifeBuoy size={14} aria-hidden="true" /> {supportBusyId === user.id ? t("supportModeStarting") : t("supportMode")}

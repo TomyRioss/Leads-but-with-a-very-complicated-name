@@ -73,6 +73,8 @@ export const planSpecSchema = z.object({
   credits: z.number().int().min(0).max(LIMIT_MAX),
   price: z.number().min(0).max(1_000_000_000),
   currency: z.enum(CURRENCIES),
+  /** USD reference price (informational: the real charge is `price` in ARS). With currency USD it equals `price`. */
+  priceUsd: z.number().min(0).max(1_000_000_000).optional(),
   limits: limitsSchema,
 }).strict();
 export type PlanSpec = z.infer<typeof planSpecSchema>;
@@ -96,6 +98,12 @@ export const assignSchema = z.object({
 export type AssignInput = z.infer<typeof assignSchema>;
 
 export const editSchema = z.object({
+  /** Plan label, price and plan id: a manual subscription can change plan freely; a Mercado Pago one keeps its charged price. */
+  name: z.string().trim().min(1).max(60).optional(),
+  planId: z.enum([...STANDARD_PLAN_IDS, CUSTOM_PLAN_ID]).optional(),
+  /** ARS price (manual subscriptions only). */
+  price: z.number().min(0).max(1_000_000_000).optional(),
+  priceUsd: z.number().min(0).max(1_000_000_000).optional(),
   credits: z.number().int().min(0).max(LIMIT_MAX).optional(),
   limits: limitsSchema.optional(),
   periodEnd: day.optional(),
@@ -104,6 +112,32 @@ export const editSchema = z.object({
 export type EditInput = z.infer<typeof editSchema>;
 
 export const templateSchema = planSpecSchema;
+
+// ---------- Prices (ARS charged, USD reference) ----------
+
+const cents = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Stored shape of a plan price. `price`+`currency` keep the original single-price model (ARS whenever there is an ARS amount;
+ * USD only for plans priced in dollars alone, which Mercado Pago cannot charge). `priceUsd` is always the USD reference.
+ */
+export function pricingOf(priceArs: number, priceUsd: number): { price: number; currency: Currency; priceUsd: number } {
+  const ars = Math.max(0, Math.round(priceArs) || 0);
+  const usd = Math.max(0, cents(priceUsd || 0));
+  return ars > 0 ? { price: ars, currency: "ARS", priceUsd: usd } : { price: usd, currency: "USD", priceUsd: usd };
+}
+
+type PriceRow = { plan_id?: string; price?: number; currency?: string; price_ars?: number; price_usd?: number };
+
+/** ARS charged per month of a stored subscription (0 for a plan priced in USD only). */
+export const priceArsOf = (row: PriceRow) => (typeof row.price_ars === "number" && row.price_ars > 0 ? row.price_ars : row.currency === "ARS" && typeof row.price === "number" ? Math.max(0, Math.round(row.price)) : 0);
+
+/** USD reference of a stored subscription: its own value, else the dollar price of a USD plan, else the catalog price of Starter/Growth. 0 when unknown. */
+export function priceUsdOf(row: PriceRow): number {
+  if (typeof row.price_usd === "number" && row.price_usd > 0) return row.price_usd;
+  if (row.currency === "USD" && typeof row.price === "number" && row.price > 0) return row.price;
+  return findPlan(subscriptionPlans, row.plan_id ?? "")?.priceUsd ?? 0;
+}
 
 // ---------- Dates ----------
 

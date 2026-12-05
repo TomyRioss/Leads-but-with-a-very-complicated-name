@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { findUserSummary, isNotFound, listRecords } from "@/app/api/owner/_shared";
-import { addMonths, CUSTOM_PLAN_ID, parseCustomLimits, pbDay, toDay, type AssignInput, type BillingMode, type CustomLimits, type Currency, type EditInput, type PlanSpec } from "@/lib/membership";
+import { addMonths, CUSTOM_PLAN_ID, parseCustomLimits, pbDay, priceArsOf, priceUsdOf, pricingOf, toDay, type AssignInput, type BillingMode, type CustomLimits, type Currency, type EditInput, type PlanSpec } from "@/lib/membership";
 import { findPlan, subscriptionPlans } from "@/lib/plans";
 import type { OwnerIdentity } from "@/lib/server/owner";
 import { recordOwnerAction } from "@/lib/server/owner-audit";
@@ -33,6 +33,7 @@ type Row = {
   billing_mode?: string;
   custom_limits?: unknown;
   price?: number;
+  price_usd?: number;
   currency?: string;
   current_period_end?: string;
   ends_at?: string;
@@ -48,6 +49,10 @@ export type MembershipView = {
   billing: BillingMode;
   price: number;
   currency: Currency;
+  /** Charged per month in ARS (0 for a plan priced in USD only). */
+  priceArs: number;
+  /** USD reference (informational; Mercado Pago charges ARS). */
+  priceUsd: number;
   monthlyCredits: number;
   limits: CustomLimits;
   periodEnd: string;
@@ -61,7 +66,7 @@ export type MembershipView = {
 const day = (value: string | undefined) => (value ? value.slice(0, 10) : "");
 const billingOf = (row: Row): BillingMode => (row.billing_mode === "manual" || row.billing_mode === "mercadopago" ? row.billing_mode : preapprovalIdOf(row.external_reference) ? "mercadopago" : "manual");
 
-function toView(row: Row): MembershipView {
+export function toView(row: Row): MembershipView {
   const catalog = findPlan(subscriptionPlans, row.plan_id);
   const currency: Currency = row.currency === "USD" ? "USD" : "ARS";
   const endsAt = day(row.ends_at);
@@ -73,6 +78,8 @@ function toView(row: Row): MembershipView {
     billing: billingOf(row),
     price: typeof row.price === "number" && row.price > 0 ? row.price : row.price_ars,
     currency,
+    priceArs: priceArsOf(row),
+    priceUsd: priceUsdOf(row),
     monthlyCredits: row.monthly_credits,
     limits: parseCustomLimits(row.custom_limits),
     periodEnd: day(row.current_period_end),
@@ -132,7 +139,7 @@ async function closePendingCheckouts(userId: string) {
 function resolveSpec(input: AssignInput): { planId: string; spec: PlanSpec; custom: CustomLimits } | null {
   if (input.kind === "standard") {
     const plan = input.planId ? findPlan(subscriptionPlans, input.planId) : undefined;
-    return plan ? { planId: plan.id, spec: { name: plan.name, credits: plan.credits, price: plan.priceArs, currency: "ARS", limits: {} }, custom: {} } : null;
+    return plan ? { planId: plan.id, spec: { name: plan.name, credits: plan.credits, price: plan.priceArs, currency: "ARS", priceUsd: plan.priceUsd, limits: {} }, custom: {} } : null;
   }
   return input.spec ? { planId: CUSTOM_PLAN_ID, spec: input.spec, custom: input.spec.limits } : null;
 }
@@ -154,6 +161,7 @@ export async function assignMembership(request: Request, owner: OwnerIdentity, i
     plan_name: spec.name,
     price: spec.price,
     currency: spec.currency,
+    price_usd: spec.currency === "USD" ? spec.price : spec.priceUsd ?? 0,
     price_ars: spec.currency === "ARS" ? Math.round(spec.price) : 0,
     monthly_credits: spec.credits,
     custom_limits: custom,
@@ -175,7 +183,7 @@ export async function assignMembership(request: Request, owner: OwnerIdentity, i
       });
       // The first month is credited right away; the daily renewal job grants the following ones.
       await grantMonthlyCredits(row, toDay(now));
-      await recordOwnerAction(request, owner, { action: "subscription.assign", targetType: "subscription", targetId: row.id, targetLabel: `${user.email} · ${spec.name}`, details: { billing: { before: "", after: "manual" }, planId: { before: "", after: planId }, credits: { before: 0, after: spec.credits } } });
+      await recordOwnerAction(request, owner, { action: "subscription.assign", targetType: "subscription", targetId: row.id, targetLabel: `${user.email} · ${spec.name}`, details: { billing: { before: "", after: "manual" }, planId: { before: "", after: planId }, credits: { before: 0, after: spec.credits }, priceArs: { before: 0, after: spec.currency === "ARS" ? Math.round(spec.price) : 0 }, priceUsd: { before: 0, after: spec.currency === "USD" ? spec.price : spec.priceUsd ?? 0 } } });
       return { ok: true, value: { membership: toView(row), checkoutUrl: "" } };
     }
 
@@ -189,7 +197,7 @@ export async function assignMembership(request: Request, owner: OwnerIdentity, i
       method: "POST",
       body: JSON.stringify({ ...base, price_ars: Math.round(spec.price), external_reference: `mp_${preapproval.id}`, checkout_url: preapproval.init_point, status: "creating", billing_mode: "mercadopago", ends_at: "" }),
     });
-    await recordOwnerAction(request, owner, { action: "subscription.assign", targetType: "subscription", targetId: row.id, targetLabel: `${user.email} · ${spec.name}`, details: { billing: { before: "", after: "mercadopago" }, planId: { before: "", after: planId }, credits: { before: 0, after: spec.credits } } });
+    await recordOwnerAction(request, owner, { action: "subscription.assign", targetType: "subscription", targetId: row.id, targetLabel: `${user.email} · ${spec.name}`, details: { billing: { before: "", after: "mercadopago" }, planId: { before: "", after: planId }, credits: { before: 0, after: spec.credits }, priceArs: { before: 0, after: Math.round(spec.price) }, priceUsd: { before: 0, after: spec.priceUsd ?? 0 } } });
     return { ok: true, value: { membership: toView(row), checkoutUrl: preapproval.init_point } };
   } catch (error) {
     console.error("Owner membership assign failed:", error instanceof Error ? error.name : "unknown");
@@ -206,7 +214,30 @@ export async function editMembership(request: Request, owner: OwnerIdentity, id:
     return isNotFound(error) ? fail(404, "ownerSubscriptionNotFound") : fail(502, "ownerSubscriptionLoadFailed");
   }
   if (![...LIVE, "creating"].includes(row.status)) return fail(409, "ownerSubscriptionNotFound");
+  const manual = billingOf(row) === "manual";
+  const before = { planId: row.plan_id, name: row.plan_name || row.plan_id, priceArs: priceArsOf(row), priceUsd: priceUsdOf(row) };
+  // Mercado Pago charges the amount agreed in the preapproval: the ARS price of a linked subscription cannot be edited here.
+  if (!manual && input.price !== undefined && Math.round(input.price) !== before.priceArs) return fail(409, "ownerMembershipPriceLocked");
   const patch: Record<string, unknown> = {};
+  const details: Record<string, { before: unknown; after: unknown }> = {};
+  if (input.planId !== undefined && input.planId !== row.plan_id) {
+    patch.plan_id = input.planId;
+    details.planId = { before: row.plan_id, after: input.planId };
+  }
+  const catalogName = input.planId && input.planId !== CUSTOM_PLAN_ID ? findPlan(subscriptionPlans, input.planId)?.name : undefined;
+  const name = input.name ?? catalogName;
+  if (name !== undefined && name !== before.name) {
+    patch.plan_name = name;
+    details.planName = { before: before.name, after: name };
+  }
+  if (input.price !== undefined || input.priceUsd !== undefined) {
+    const pricing = pricingOf(manual ? input.price ?? before.priceArs : before.priceArs, input.priceUsd ?? before.priceUsd);
+    if (manual) Object.assign(patch, { price: pricing.price, currency: pricing.currency, price_ars: pricing.currency === "ARS" ? pricing.price : 0 });
+    patch.price_usd = pricing.priceUsd;
+    const afterArs = manual ? (pricing.currency === "ARS" ? pricing.price : 0) : before.priceArs;
+    if (afterArs !== before.priceArs) details.priceArs = { before: before.priceArs, after: afterArs };
+    if (pricing.priceUsd !== before.priceUsd) details.priceUsd = { before: before.priceUsd, after: pricing.priceUsd };
+  }
   if (input.credits !== undefined) patch.monthly_credits = input.credits;
   if (input.limits !== undefined) patch.custom_limits = input.limits;
   if (input.periodEnd !== undefined) patch.current_period_end = pbDay(input.periodEnd);
@@ -214,7 +245,7 @@ export async function editMembership(request: Request, owner: OwnerIdentity, id:
   try {
     const saved = await pocketBaseFetch<Row>(`${SUBS}/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
     const account = await findUserSummary(row.user).catch(() => null);
-    await recordOwnerAction(request, owner, { action: "subscription.plan", targetType: "subscription", targetId: row.id, targetLabel: `${account?.email ?? row.user} · ${row.plan_name || row.plan_id}`, details: { ...(input.credits !== undefined ? { credits: { before: row.monthly_credits, after: input.credits } } : {}), ...(input.limits !== undefined ? { limits: { before: JSON.stringify(parseCustomLimits(row.custom_limits)), after: JSON.stringify(input.limits) } } : {}) } });
+    await recordOwnerAction(request, owner, { action: "subscription.plan", targetType: "subscription", targetId: row.id, targetLabel: `${account?.email ?? row.user} · ${row.plan_name || row.plan_id}`, details: { ...details, ...(input.credits !== undefined ? { credits: { before: row.monthly_credits, after: input.credits } } : {}), ...(input.limits !== undefined ? { limits: { before: JSON.stringify(parseCustomLimits(row.custom_limits)), after: JSON.stringify(input.limits) } } : {}), ...(input.periodEnd !== undefined ? { periodEnd: { before: day(row.current_period_end), after: input.periodEnd } } : {}), ...(input.endsAt !== undefined ? { endsAt: { before: day(row.ends_at), after: input.endsAt ?? "" } } : {}) } });
     return { ok: true, value: toView({ ...row, ...saved }) };
   } catch (error) {
     console.error("Owner membership edit failed:", error instanceof Error ? error.name : "unknown");
@@ -258,10 +289,13 @@ export async function renewManualSubscriptions(deadline: number, now = new Date(
 
 // ---------- Templates ----------
 
-export type TemplateView = { id: string; name: string; credits: number; price: number; currency: Currency; limits: CustomLimits };
-type TemplateRow = { id: string; name: string; credits: number; price: number; currency: string; limits?: unknown };
-const toTemplate = (row: TemplateRow): TemplateView => ({ id: row.id, name: row.name, credits: row.credits, price: row.price, currency: row.currency === "USD" ? "USD" : "ARS", limits: parseCustomLimits(row.limits) });
-const templateBody = (spec: PlanSpec) => JSON.stringify({ name: spec.name, credits: spec.credits, price: spec.price, currency: spec.currency, limits: spec.limits });
+export type TemplateView = { id: string; name: string; credits: number; price: number; currency: Currency; priceUsd: number; limits: CustomLimits };
+type TemplateRow = { id: string; name: string; credits: number; price: number; price_usd?: number; currency: string; limits?: unknown };
+const toTemplate = (row: TemplateRow): TemplateView => {
+  const currency: Currency = row.currency === "USD" ? "USD" : "ARS";
+  return { id: row.id, name: row.name, credits: row.credits, price: row.price, currency, priceUsd: typeof row.price_usd === "number" && row.price_usd > 0 ? row.price_usd : currency === "USD" ? row.price : 0, limits: parseCustomLimits(row.limits) };
+};
+const templateBody = (spec: PlanSpec) => JSON.stringify({ name: spec.name, credits: spec.credits, price: spec.price, currency: spec.currency, price_usd: spec.currency === "USD" ? spec.price : spec.priceUsd ?? 0, limits: spec.limits });
 
 export async function listTemplates(): Promise<TemplateView[]> {
   const result = await listRecords<TemplateRow>("plan_templates", { perPage: 200, skipTotal: 1, sort: "name" });

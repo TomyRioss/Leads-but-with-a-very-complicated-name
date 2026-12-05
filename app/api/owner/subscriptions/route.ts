@@ -4,11 +4,14 @@ import { errorResponse, filterString, listRecords, pocketBaseNotReady, resolveSo
 import { errorTranslator } from "@/lib/server/locale";
 import { summarizeSubscriptions } from "@/lib/owner-revenue";
 import { loadRevenueSubscriptions } from "@/lib/server/owner-revenue";
+import { toView } from "@/lib/server/membership";
 
 const statuses = ["authorized", "paused", "pending", "canceled", "cancelled", "rejected", "creating"];
 // UI column → PocketBase sort (the user email lives in a relation and is not sortable).
 const sortColumns = { created: "created", plan: "plan_id", status: "status", price: "price_ars", monthlyCredits: "monthly_credits" };
-type Row = SubscriptionRecord & { is_demo?: boolean; expand?: { user?: { id: string; email: string } } };
+type Row = SubscriptionRecord & Omit<Parameters<typeof toView>[0], keyof SubscriptionRecord> & { is_demo?: boolean; expand?: { user?: { id: string; email: string } } };
+// Fields added by the custom-plans / USD migrations simply come back absent while those migrations are not applied.
+const FIELDS = "id,user,plan_id,plan_name,status,price_ars,price,price_usd,currency,monthly_credits,external_reference,checkout_url,billing_mode,custom_limits,current_period_end,ends_at,template_id,is_demo,created,expand.user.id,expand.user.email";
 
 function positiveInt(value: string | null, fallback: number, max: number) {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -32,23 +35,20 @@ export async function GET(request: Request) {
       perPage: positiveInt(params.get("perPage"), 25, 100),
       sort: resolveSort(params.get("sort"), sortColumns, "-created"),
       expand: "user",
-      fields: "id,user,plan_id,status,price_ars,monthly_credits,external_reference,is_demo,created,expand.user.id,expand.user.email",
+      fields: FIELDS,
       ...(filters.length ? { filter: filters.join(" && ") } : {}),
     }), loadRevenueSubscriptions()]);
     return NextResponse.json({
+      // Same view as the user drawer's membership (plan, ARS/USD price, billing, limits, dates) plus the owner-list extras.
       items: result.items.map((item) => ({
-        id: item.id,
+        ...toView(item),
         userId: item.user,
         userEmail: item.expand?.user?.email ?? "",
-        planId: item.plan_id,
-        status: item.status,
-        priceArs: item.price_ars,
-        monthlyCredits: item.monthly_credits,
         externalReference: item.external_reference,
         isDemo: item.is_demo === true,
         created: item.created,
       })),
-      mrrArs: summarizeSubscriptions(revenueRows).mrrArs,
+      ...(({ mrrArs, mrrUsd }) => ({ mrrArs, mrrUsd }))(summarizeSubscriptions(revenueRows)),
       page: result.page,
       totalPages: result.totalPages,
       totalItems: result.totalItems,

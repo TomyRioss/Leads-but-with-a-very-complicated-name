@@ -50,10 +50,12 @@ test("owner suscripciones: marcar demo cambia badge, fila y MRR; quitar demo lo 
   await expect(page.getByTestId("demo-badge")).toHaveCount(0);
 
   const row = page.getByRole("row", { name: /dos@empresa.test/ });
-  await row.getByRole("button", { name: "Marcar demo" }).click();
+  // "Marcar demo" vive en el menú secundario ⋯ de la fila, no a la vista.
+  await expect(page.getByRole("button", { name: "Marcar demo" })).toHaveCount(0);
+  await row.getByTestId("row-menu").click();
+  await page.getByRole("menuitem", { name: "Marcar demo" }).click();
   await expect(row.getByTestId("demo-badge")).toHaveText("Demo");
   await expect(mrr).toContainText(ars(10000));
-  await expect(row.getByRole("button", { name: "Quitar demo" })).toHaveAttribute("aria-pressed", "true");
   expect(patches).toEqual([{ url: "/api/owner/subscriptions/s2/demo", body: { isDemo: true } }]);
   await page.screenshot({ path: "test-results/owner-subscription-demo.png", fullPage: false });
 
@@ -64,11 +66,13 @@ test("owner suscripciones: marcar demo cambia badge, fila y MRR; quitar demo lo 
   // Fila sin acciones (cancelada) también se puede marcar.
   await page.goto("/owner?s=suscripciones");
   const closed = page.getByRole("row", { name: /tres@empresa.test/ });
-  await expect(closed.getByText("Sin acciones")).toBeVisible();
-  await closed.getByRole("button", { name: "Marcar demo" }).click();
+  await expect(closed.getByText("Sin acciones")).toHaveCount(0);
+  await closed.getByTestId("row-menu").click();
+  await page.getByRole("menuitem", { name: "Marcar demo" }).click();
   await expect(closed.getByTestId("demo-badge")).toBeVisible();
 
-  await row.getByRole("button", { name: "Quitar demo" }).click();
+  await row.getByTestId("row-menu").click();
+  await page.getByRole("menuitem", { name: "Quitar demo" }).click();
   await expect(row.getByTestId("demo-badge")).toHaveCount(0);
   await expect(mrr).toContainText(ars(35000));
   expect(patches.at(-1)).toEqual({ url: "/api/owner/subscriptions/s2/demo", body: { isDemo: false } });

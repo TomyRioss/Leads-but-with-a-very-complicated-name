@@ -61,6 +61,7 @@
     "ownerMembershipPriceRequired": "Mercado Pago necesita un precio mayor a 0 en ARS.",
     "ownerTemplateNameTaken": "Ya existe una plantilla con ese nombre.",
     "ownerTemplateNotFound": "No encontramos esa plantilla.",
-    "ownerTemplateSaveFailed": "No se pudo guardar la plantilla."
+    "ownerTemplateSaveFailed": "No se pudo guardar la plantilla.",
+    "ownerMembershipPriceLocked": "Mercado Pago ya cobra el precio acordado: el precio en pesos de ese link no se puede editar."
   }
 }

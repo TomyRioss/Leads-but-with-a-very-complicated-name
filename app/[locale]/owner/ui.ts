@@ -59,6 +59,8 @@ export function useOwnerFormat() {
     const tag = locale === "en" ? "en-US" : "es-AR";
     const numberFormat = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 });
     const arsFormat = new Intl.NumberFormat(tag, { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+    // "US$" (never a bare "$"): the ARS amounts next to it use "$".
+    const usdFormat = new Intl.NumberFormat(tag, { maximumFractionDigits: 2, minimumFractionDigits: 0 });
     const dateFormat = new Intl.DateTimeFormat(tag, { day: "2-digit", month: "short", year: "numeric" });
     const dateTimeFormat = new Intl.DateTimeFormat(tag, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const parse = (value: string) => {
@@ -69,6 +71,7 @@ export function useOwnerFormat() {
 
     const formatNumber = (value: number) => numberFormat.format(value || 0);
     const formatArs = (value: number) => arsFormat.format(Math.round(value || 0));
+    const formatUsd = (value: number) => `US$ ${usdFormat.format(Math.round((value || 0) * 100) / 100)}`;
     const formatDate = (value: string) => { const parsed = parse(value); return parsed ? dateFormat.format(parsed) : "—"; };
     const formatDateTime = (value: string) => { const parsed = parse(value); return parsed ? dateTimeFormat.format(parsed) : "—"; };
     const statusLabel = (status: string) => (t.has(`status.${status}`) ? t(`status.${status}`) : status);
@@ -80,7 +83,7 @@ export function useOwnerFormat() {
     const detailValue = (key: string, value: unknown): string => {
       if (value === null || value === undefined || value === "") return "—";
       if (typeof value === "boolean") return value ? t("common.yes") : t("common.no");
-      if (typeof value === "number") return key === "priceArs" ? formatArs(value) : formatNumber(value);
+      if (typeof value === "number") return key === "priceArs" ? formatArs(value) : key === "priceUsd" ? formatUsd(value) : formatNumber(value);
       if (Array.isArray(value)) return value.map((item) => String(item)).join(", ") || "—";
       if (typeof value === "string") return key === "planId" ? planName(value) : key === "status" ? statusLabel(value) : value;
       return JSON.stringify(value);
@@ -99,7 +102,7 @@ export function useOwnerFormat() {
       });
     };
 
-    return { formatNumber, formatArs, formatDate, formatDateTime, statusLabel, planName, isExclusive, actionLabel, errorText, describeDetails };
+    return { formatNumber, formatArs, formatUsd, formatDate, formatDateTime, statusLabel, planName, isExclusive, actionLabel, errorText, describeDetails };
   }, [t, locale]);
 }
 
@@ -122,7 +125,7 @@ export async function ownerFetch<T>(path: string, init?: { method?: string; body
   }
 }
 
-export type ListPage<T> = { items: T[]; page: number; totalPages: number; totalItems: number; /** Only the subscriptions list sends it: MRR excluding demo subscriptions. */ mrrArs?: number };
+export type ListPage<T> = { items: T[]; page: number; totalPages: number; totalItems: number; /** Only the subscriptions list sends them: MRR excluding demo subscriptions (ARS charged, USD reference). */ mrrArs?: number; mrrUsd?: number };
 
 /** Sort value sent to the list routes: `key` (ascending) or `-key` (descending). The server whitelists keys. */
 export type ListSort = string;

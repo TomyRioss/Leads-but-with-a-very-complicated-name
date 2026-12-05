@@ -61,6 +61,7 @@
     "ownerMembershipPriceRequired": "Mercado Pago needs a price above 0 in ARS.",
     "ownerTemplateNameTaken": "A template with that name already exists.",
     "ownerTemplateNotFound": "We could not find that template.",
-    "ownerTemplateSaveFailed": "Could not save the template."
+    "ownerTemplateSaveFailed": "Could not save the template.",
+    "ownerMembershipPriceLocked": "Mercado Pago already charges the agreed price: the peso price of that link cannot be edited."
   }
 }

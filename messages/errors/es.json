@@ -137,7 +137,7 @@
     "ownerUserDeleteFailed": "No se pudo eliminar el usuario.",
     "ownerDeleteForbidden": "No se puede eliminar al owner ni a tu propia cuenta.",
     "ownerConfirmEmailMismatch": "El email de confirmación no coincide.",
-    "ownerPlansManagedExternally": "Los planes se gestionan desde el sistema externo.",
+    "ownerPlansManagedExternally": "Para cambiar el plan de una suscripción usá \"Editar\" en Suscripciones.",
     "ownerSubscriptionExists": "El usuario ya tiene una suscripción activa, pausada o pendiente.",
     "ownerCreditsAddFailed": "No se pudieron sumar los créditos; la suscripción no se creó.",
     "ownerSubscriptionCreateFailed": "No se pudo crear la suscripción.",

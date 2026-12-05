@@ -1,10 +1,11 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { controlClass, countBadge, ghostButton, sectionHead, sectionTitle, titleDot, useOwnerFormat } from "../ui";
 
-export function ListToolbar({ title, total, query, onQuery, queryLabel, status, onStatus, statusLabel, allLabel, statusOptions, onRefresh }: {
+export function ListToolbar({ title, total, query, onQuery, queryLabel, status, onStatus, statusLabel, allLabel, statusOptions, onRefresh, action }: {
   title: string;
   total?: number;
   query: string;
@@ -16,6 +17,8 @@ export function ListToolbar({ title, total, query, onQuery, queryLabel, status, 
   allLabel?: string;
   statusOptions: { value: string; label: string }[];
   onRefresh: () => void;
+  /** Primary action of the section (e.g. "New subscription"), shown after Refresh. */
+  action?: ReactNode;
 }) {
   const t = useTranslations("Owner.common");
   const { formatNumber } = useOwnerFormat();
@@ -37,6 +40,7 @@ export function ListToolbar({ title, total, query, onQuery, queryLabel, status, 
           </select>
         </label>
         <button className={ghostButton} type="button" onClick={onRefresh}><RefreshCw size={15} aria-hidden="true" /> {t("refresh")}</button>
+        {action}
       </div>
     </div>
   );
