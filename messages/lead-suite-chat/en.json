@@ -365,11 +365,15 @@
       "errorFallback": "The server could not complete the operation. You can ask Leadtita to try again.",
       "cancelled": "The operation was not run.",
       "unavailable": "The proposal expired or the server is no longer connected.",
+      "skipped": "I could not use these external servers in this answer: {servers}. Everything else worked normally.",
       "errors": {
         "generic": "The operation could not be confirmed. You can try again.",
         "expired": "The proposal expired. Ask for a new proposal.",
         "disconnected": "The server or active business changed. Ask for a new proposal.",
-        "alreadyUsed": "This proposal was already processed and cannot run again."
+        "alreadyUsed": "This proposal was already processed and cannot run again.",
+        "unknownOutcome": "It may have been applied; do not retry. Check the external server before asking for a new proposal.",
+        "forbidden": "You do not have permission to run this operation on this server.",
+        "rateLimited": "Too many attempts in a row. Try again in a minute."
       }
     },
     "deleteAction": "Delete",

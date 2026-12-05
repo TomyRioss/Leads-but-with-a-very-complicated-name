@@ -365,11 +365,15 @@
       "errorFallback": "El servidor no pudo completar la operación. Puedes pedirle a Leadtita que lo intente de nuevo.",
       "cancelled": "No se ejecutó la operación.",
       "unavailable": "La propuesta venció o el servidor ya no está conectado.",
+      "skipped": "No pude usar estos servidores externos en esta respuesta: {servers}. El resto funcionó normal.",
       "errors": {
         "generic": "No se pudo confirmar la operación. Puedes volver a intentarlo.",
         "expired": "La propuesta venció. Pide una nueva propuesta.",
         "disconnected": "El servidor o el negocio activo cambió. Pide una nueva propuesta.",
-        "alreadyUsed": "Esta propuesta ya se procesó y no se puede ejecutar otra vez."
+        "alreadyUsed": "Esta propuesta ya se procesó y no se puede ejecutar otra vez.",
+        "unknownOutcome": "Puede haberse aplicado; no reintentes. Revisa en el servidor externo antes de pedir otra propuesta.",
+        "forbidden": "No tienes permiso para ejecutar esta operación con este servidor.",
+        "rateLimited": "Demasiados intentos seguidos. Reintenta en un minuto."
       }
     },
     "deleteAction": "Borrar",

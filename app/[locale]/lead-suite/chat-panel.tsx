@@ -28,6 +28,7 @@ import { ResultActionsMenu } from "./result-actions-menu";
 import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 import { humanizeOperation } from "@/lib/mcp-display";
+import { MCP_CHAIN_LIMIT, MCP_RESULT_FOOTER } from "@/lib/leadtita-trust";
 import { McpArguments, McpResult } from "./mcp-view";
 
 import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
@@ -221,8 +222,8 @@ type MentionLead = MentionLeadOption;
 type PendingKind = "record_contact" | "update_contact" | "delete_contact" | "update_status" | "add_note" | "add_lead" | "analyze_pains" | "search_businesses" | "search_people" | "import_leads" | "import_contacts" | "send_email" | "send_email_batch" | "send_whatsapp_batch" | "create_meeting" | "update_commercial_profile" | "topup_batch" | "filter_batch" | "update_lead" | "unsave_saved_leads";
 type ChangeExtra = Record<string, string | number>;
 type ChatAction =
-  | { type: "pending_change"; token: string; change: { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[] } }
-  | { type: "custom_mcp_proposal"; proposalId: string; serverName: string; operation: string; arguments: Record<string, unknown>; sensitive?: boolean; result?: string; resultError?: boolean }
+  | { type: "pending_change"; token: string; change: { kind: PendingKind; leadName: string; data: ChangeData; before?: ChangeData; extra?: ChangeExtra; review?: BatchReviewRow[]; autoAllowed?: false } }
+  | { type: "custom_mcp_proposal"; proposalId: string; serverName: string; operation: string; arguments: Record<string, unknown>; sensitive?: boolean; autoAllowed?: false; result?: string; resultError?: boolean }
   | { type: "lead_candidates"; candidates: { name: string; category: string; city: string }[] }
   | { type: "message_suggestions"; leadId?: string; leadName: string; previouslyContacted?: boolean; sendChannels?: { whatsapp: boolean; email: boolean }; hasRecipient?: { whatsapp: boolean; email: boolean }; painSources?: Pain[]; messages: { channel: "whatsapp" | "email"; subject: string; text: string }[] }
   | { type: "message_model_choice"; models: { id: string; name: string }[] }
@@ -360,7 +361,8 @@ type AttachmentKind = "image" | "pdf" | "text" | "csv";
 /** Extracted by /api/lead-suite/chat/attachments; sent back with the conversation (the server re-validates it). */
 type AttachmentContext = { name: string; kind: AttachmentKind; size: number; text: string; truncated: boolean; csv?: { totalRows: number; rows: unknown[] } & Record<string, unknown>; preview?: { headers: string[]; rows: string[][] }; restored?: boolean };
 type AttachmentChip = { id: number; name: string; size: number; status: "uploading" | "ready" | "error"; error?: string; context?: AttachmentContext };
-type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number; hidden?: boolean };
+type McpProposal = Extract<ChatAction, { type: "custom_mcp_proposal" }>;
+type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number; hidden?: boolean; notice?: string };
 type DraftReplacement = { messageId: number; actionIndex: number; draftIndex: number; leadId: string; channel: "whatsapp" | "email" };
 type SendFailure = "mcp_schema" | "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
 type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure; servers?: string };
@@ -429,15 +431,25 @@ const COMPOSER_MAX_HEIGHT = 176;
 /** Payload for /api/lead-suite/chat: only the 5 most recent attachments travel (the server enforces the same cap). */
 function withRecentAttachments(history: ChatMessage[]) {
   let budget = MAX_FILES;
-  return history.slice().reverse().map(({ role, content, attachments }) => {
+  return history.slice().reverse().map(({ role, content, attachments, hidden }) => {
     // The table preview is UI-only: undefined drops it from the JSON payload.
     // Sessions saved before attachments kept their text restore them empty (`restored`): nothing to send.
     const kept = (attachments ?? []).filter((attachment) => !attachment.restored && attachment.text).slice(0, Math.max(0, budget)).map((attachment) => ({ ...attachment, preview: undefined }));
     budget -= kept.length;
-    return { role, content, ...(kept.length ? { attachments: kept } : {}) };
+    // `hidden` marks an external MCP result fed back as a user turn: the server treats it as untrusted data.
+    return { role, content, ...(kept.length ? { attachments: kept } : {}), ...(role === "user" && hidden ? { hidden: true } : {}) };
   }).reverse();
 }
 const MAX_CHARS = 2000;
+/** Per external MCP result fed back to the model; the whole follow-up also fits in one chat message (MAX_CHARS). */
+const MCP_RESULT_MAX_CHARS = 1500;
+
+/** One hidden user turn with every MCP result of a batch: header + trimmed body each, a single footer, <= MAX_CHARS. */
+function mcpFollowUpContent(results: { header: string; body: string }[]) {
+  const fixed = results.reduce((total, item) => total + item.header.length, 0) + (results.length - 1) * 2 + MCP_RESULT_FOOTER.length;
+  const budget = Math.max(0, Math.min(MCP_RESULT_MAX_CHARS, Math.floor((MAX_CHARS - fixed) / results.length)));
+  return results.map((item) => item.header + item.body.slice(0, budget)).join("\n\n") + MCP_RESULT_FOOTER;
+}
 
 
 type ConversationExtra = { cards: Record<string, string>; results: Record<string, ResultState>; leadPains: Record<string, LeadPainState> };
@@ -1022,6 +1034,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   // Current conversation id + length, so a late server answer never overwrites what the user did meanwhile.
   const live = useRef({ id: "", length: 0 });
   useEffect(() => { live.current = { id: conversationId, length: messages.length }; }, [conversationId, messages.length]);
+  // Latest messages for async flows (MCP confirms outlive renders); writers that need it in the same tick update it too.
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
 
   function hydrate(conversation: Conversation | null, now: number) {
     // Older sessions may hold empty assistant bubbles from failed turns: hide them.
@@ -1534,7 +1549,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     focusComposer();
   }
 
-  async function confirmCustomMcp(action: Extract<ChatAction, { type: "custom_mcp_proposal" }>, messageId: number, base: ChatMessage[] = messages) {
+  /** Confirms one external MCP proposal. Resolves with the header/body to feed back to the model, or null if it did not run. */
+  async function runCustomMcp(action: McpProposal, messageId: number): Promise<{ header: string; body: string } | null> {
     const key = action.proposalId;
     setCards((current) => ({ ...current, [key]: "busy" }));
     setCardErrors((current) => { const next = { ...current }; delete next[key]; return next; });
@@ -1546,28 +1562,61 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       });
       const payload = await response.json().catch(() => ({})) as { result?: unknown; isError?: unknown; error?: string };
       if (!response.ok || typeof payload.result !== "string") {
-        const error = payload.error === "expired" ? "expired" : payload.error === "disconnected" || payload.error === "business_changed" || payload.error === "conversation_inactive" ? "disconnected" : payload.error === "already_used" ? "alreadyUsed" : "generic";
+        const error = payload.error === "expired" ? "expired"
+          : payload.error === "disconnected" || payload.error === "business_changed" || payload.error === "conversation_inactive" ? "disconnected"
+          : payload.error === "already_used" ? "alreadyUsed"
+          // The remote operation may have been applied: never offer a retry.
+          : payload.error === "unknown_outcome" ? "unknownOutcome"
+          : payload.error === "forbidden" ? "forbidden"
+          : payload.error === "rate_limited" || response.status === 429 ? "rateLimited"
+          : "generic";
         setCardErrors((current) => ({ ...current, [key]: t(`customMcp.errors.${error}`) }));
-        setCards((current) => ({ ...current, [key]: ["expired", "disconnected", "alreadyUsed"].includes(error) ? "stale" : "error" }));
-        return;
+        setCards((current) => ({ ...current, [key]: ["expired", "disconnected", "alreadyUsed", "unknownOutcome", "forbidden"].includes(error) ? "stale" : "error" }));
+        return null;
       }
-      const updated = base.map((message) => message.id !== messageId ? message : {
+      const result = payload.result;
+      const isError = payload.isError === true;
+      // Functional update: the confirm can outlive other messages added while it ran.
+      const withResult = (list: ChatMessage[]) => list.map((message) => message.id !== messageId ? message : {
         ...message,
-        actions: message.actions?.map((item) => item.type === "custom_mcp_proposal" && item.proposalId === action.proposalId ? { ...item, result: payload.result as string, resultError: payload.isError === true } : item),
+        actions: message.actions?.map((item) => item.type === "custom_mcp_proposal" && item.proposalId === action.proposalId ? { ...item, result, resultError: isError } : item),
       });
-      setCards((current) => ({ ...current, [key]: payload.isError === true ? "stale" : "done" }));
+      setMessages(withResult);
+      messagesRef.current = withResult(messagesRef.current);
+      setCards((current) => ({ ...current, [key]: isError ? "stale" : "done" }));
       onActivity?.();
-      // Hidden turn: Leadtita reads the result and continues the user's task (the server only sees message text).
-      const header = `[Resultado de ${action.serverName}.${action.operation}${payload.isError === true ? " (error)" : ""}]\n`;
-      const footer = "\n\nInterpretá este resultado para el usuario y seguí con su tarea.";
-      const followUp: ChatMessage = { id: nextId.current++, role: "user", content: header + payload.result.slice(0, MAX_CHARS - header.length - footer.length) + footer, at: timestamp(), hidden: true };
-      const history = [...updated, followUp].slice(-MAX_STORED_MESSAGES);
-      setMessages(history);
-      void request(history);
+      return { header: `[Resultado de ${action.serverName}.${action.operation}${isError ? " (error)" : ""}]\n`, body: result };
     } catch {
       setCardErrors((current) => ({ ...current, [key]: t("customMcp.errors.generic") }));
       setCards((current) => ({ ...current, [key]: "error" }));
+      return null;
     }
+  }
+
+  /** Hidden turn: Leadtita reads the results and continues the user's task (the server only sees message text). */
+  function feedMcpResults(results: { header: string; body: string }[], forConversation: string) {
+    // The person may have switched conversation while the confirm ran: never continue in another one.
+    if (!results.length || live.current.id !== forConversation) return;
+    const followUp: ChatMessage = { id: nextId.current++, role: "user", content: mcpFollowUpContent(results), at: timestamp(), hidden: true };
+    const history = [...messagesRef.current, followUp].slice(-MAX_STORED_MESSAGES);
+    messagesRef.current = history;
+    setMessages((current) => [...current, followUp].slice(-MAX_STORED_MESSAGES));
+    void request(history);
+  }
+
+  async function confirmCustomMcp(action: McpProposal, messageId: number) {
+    const result = await runCustomMcp(action, messageId);
+    if (result) feedMcpResults([result], conversationId);
+  }
+
+  /** Auto-run (Omitir/Peligro): every eligible proposal in series, then a single follow-up with all the results. */
+  async function autoConfirmCustomMcp(proposals: McpProposal[], messageId: number) {
+    const results: { header: string; body: string }[] = [];
+    for (const proposal of proposals) {
+      const result = await runCustomMcp(proposal, messageId);
+      if (result) results.push(result);
+    }
+    feedMcpResults(results, conversationId);
   }
 
   function updateDraftEdit(key: string, value: string) {
@@ -1801,7 +1850,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       const decoder = new TextDecoder();
       let buffer = "";
       // ponytail: assertion stops TS narrowing to null; consumeFrame assigns it inside a closure.
-      let completed = null as { reply?: string; actions?: ChatAction[] } | null;
+      let completed = null as { reply?: string; actions?: ChatAction[]; chainDepth?: number; chainLimit?: number; customMcpSkipped?: string[] } | null;
       let streamFailure: string | null = null;
       const consumeFrame = (rawFrame: string) => {
         const lines = rawFrame.replace(/\r\n/g, "\n").split("\n");
@@ -1824,7 +1873,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           progressRef.current = next;
           setProgress(next);
         } else if (event === "complete" && data && typeof data === "object") {
-          completed = data as { reply?: string; actions?: ChatAction[] };
+          completed = data as { reply?: string; actions?: ChatAction[]; chainDepth?: number; chainLimit?: number; customMcpSkipped?: string[] };
         } else if (event === "failure" && data && typeof data === "object" && "code" in data && typeof data.code === "string") {
           streamFailure = data.code === "member_cap_exceeded" ? "member_cap" : data.code;
           if ("servers" in data && typeof data.servers === "string") failedServers = data.servers;
@@ -1849,7 +1898,10 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       if (!completed) throw new Error("chat_failed");
       const actions = Array.isArray(completed.actions) ? completed.actions : [];
       const cardActions = actions.filter((action) => action.type === "pending_change");
-      const autoActions = cardActions.filter((action) => runsWithoutAsking(permission, action.change.kind));
+      // Chain limit: a result-driven turn at the cap never auto-confirms anything (the server also offers no external tools there).
+      const chainCapped = typeof completed.chainDepth === "number" && completed.chainDepth >= (typeof completed.chainLimit === "number" ? completed.chainLimit : MCP_CHAIN_LIMIT);
+      // `change.autoAllowed === false`: the turn consumed untrusted content, so the card always waits for the person (any permission).
+      const autoActions = chainCapped ? [] : cardActions.filter((action) => runsWithoutAsking(permission, action.change.kind, action.change));
       // An empty reply with a card still needs a line in the history so the model sees its own question next turn.
       const content = completed.reply?.trim() || (cardActions.length ? t(autoActions.length === cardActions.length ? "permissions.running" : "confirmPrompt") : "");
       // Nothing to show: surface the retry state instead of an empty bubble.
@@ -1885,11 +1937,14 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         return;
       }
       const replyId = nextId.current++;
-      const nextMessages = [...history, { id: replyId, role: "assistant" as const, content, actions, ...(progressRef.current.length ? { progress: progressRef.current } : {}), at: timestamp() }].slice(-MAX_STORED_MESSAGES);
+      const skippedServers = Array.isArray(completed.customMcpSkipped) ? completed.customMcpSkipped.filter((name): name is string => typeof name === "string" && name.length > 0) : [];
+      const nextMessages = [...history, { id: replyId, role: "assistant" as const, content, actions, ...(progressRef.current.length ? { progress: progressRef.current } : {}), ...(skippedServers.length ? { notice: t("customMcp.skipped", { servers: skippedServers.join(", ") }) } : {}), at: timestamp() }].slice(-MAX_STORED_MESSAGES);
       setMessages(nextMessages);
-      // External MCP: "Peligro" runs every proposal, "Omitir" all but sensitive ones (destructive or credentials).
-      const autoMcp = actions.find((action): action is Extract<ChatAction, { type: "custom_mcp_proposal" }> => action.type === "custom_mcp_proposal" && (permission === "danger" || (permission === "skip" && !action.sensitive)));
-      if (autoMcp) void confirmCustomMcp(autoMcp, replyId, nextMessages);
+      messagesRef.current = nextMessages;
+      // External MCP: "Peligro" runs every proposal, "Omitir" all but sensitive ones (destructive or credentials). Never when
+      // the server flagged it `autoAllowed: false` (untrusted content in this turn) or the result chain hit its cap.
+      const autoMcp = chainCapped ? [] : actions.filter((action): action is McpProposal => action.type === "custom_mcp_proposal" && action.autoAllowed !== false && (permission === "danger" || (permission === "skip" && !action.sensitive)));
+      if (autoMcp.length) void autoConfirmCustomMcp(autoMcp, replyId);
       progressRef.current = [];
       setProgress([]);
       // Permissions "Omitir"/"Peligro": the card runs through the normal confirm flow, so it shows Procesando… then the result.
@@ -2292,10 +2347,10 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       <li key={lead.id || `${lead.name}-${index}`} className="mb-2.5 grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-(--line) bg-(--paper) p-3.5 last:mb-0 @[40rem]:mb-0 @[40rem]:grid-cols-[minmax(0,1fr)_auto] @[40rem]:items-center @[40rem]:gap-x-5 @[40rem]:gap-y-2 @[40rem]:rounded-none @[40rem]:border-0 @[40rem]:border-b @[40rem]:bg-transparent @[40rem]:px-3 @[40rem]:py-2.5 @[40rem]:transition-colors @[40rem]:first:border-t @[40rem]:hover:bg-(--ash-50) @[40rem]:hover:shadow-[inset_2px_0_0_var(--lime-dark)] @[40rem]:focus-within:bg-(--ash-50)">
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="ls-chat__result-name flex min-w-0 flex-col gap-0.5 @[40rem]:flex-row @[40rem]:flex-wrap @[40rem]:items-baseline @[40rem]:gap-x-2">
-            <strong className="text-base font-bold leading-snug text-(--ink) [overflow-wrap:anywhere] @[40rem]:text-[15px] @[40rem]:font-semibold">{lead.name}</strong>
+            <strong className="text-base font-bold leading-snug text-(--ink) [overflow-wrap:anywhere] @[40rem]:text-[15px] @[40rem]:leading-5 @[40rem]:font-semibold">{lead.name}</strong>
             {lead.category ? <small className="text-[12.5px] text-(--muted) [overflow-wrap:anywhere]">{lead.category}</small> : null}
           </span>
-          <div className="ls-chat__result-contact flex min-w-0 flex-col gap-1.5 text-[13px] text-(--ash-700) @[40rem]:flex-row @[40rem]:flex-wrap @[40rem]:items-center @[40rem]:gap-x-4 @[40rem]:gap-y-1 @[40rem]:text-[12.5px]">
+          <div className="ls-chat__result-contact flex min-w-0 flex-col gap-1.5 text-[13px] leading-5 text-(--ash-700) @[40rem]:flex-row @[40rem]:flex-wrap @[40rem]:items-center @[40rem]:gap-x-4 @[40rem]:gap-y-1 @[40rem]:text-[12.5px]">
             {phone ? <span className="compact-phone text-[13px] font-semibold"><FaWhatsapp aria-hidden="true" /><WhatsAppContact phone={phone} />{lead.whatsappStatus === "verified" ? <span role="img" aria-label={t("result.waVerified")} title={t("result.waVerified")} className="inline-flex size-4 flex-none items-center justify-center rounded-full bg-[linear-gradient(135deg,#8b5cf6,#38bdf8,#34d399)] text-white"><Check aria-hidden="true" size={10} strokeWidth={3.5} /></span> : null}</span> : null}
             {lead.whatsappStatus === "none" ? <span className="text-(--muted)" role="status">{t("result.waNone")}</span> : null}
             {lead.email ? <a className={ROW_LINK} href={`mailto:${lead.email}`}><Mail className="flex-none text-(--ash-500)" aria-hidden="true" size={14} />{lead.email}</a> : null}
@@ -2574,6 +2629,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                   ? <div className="ls-chat__md">{renderMarkdown(message.content.replace(/!\[/g, "["))}</div>
                   : <p className="ls-chat__bubble">{renderUserMessage(message.content, message.leadMentions)}</p>
                 : null}
+              {message.notice ? <p className="ls-chat__action-note" role="status">{message.notice}</p> : null}
               {message.attachments?.length ? (
                 <ul className="ls-chat__msg-files" aria-label={t("attachedFiles")}>
                   {message.attachments.map((attachment) => {
@@ -2623,7 +2679,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
                             </button>
                           </div>
                         </>
-                      ) : state === "cancelled" ? <p className="ls-chat__action-status" role="status">{t("customMcp.cancelled")}</p> : (state === "stale" || state === "expired") && action.result === undefined ? <p className="ls-chat__action-status" role="status">{t("customMcp.unavailable")}</p> : null}
+                      ) : state === "cancelled" ? <p className="ls-chat__action-status" role="status">{t("customMcp.cancelled")}</p> : (state === "stale" || state === "expired") && action.result === undefined && !cardErrors[action.proposalId] ? <p className="ls-chat__action-status" role="status">{t("customMcp.unavailable")}</p> : null}
                     </article>
                   );
                 }
