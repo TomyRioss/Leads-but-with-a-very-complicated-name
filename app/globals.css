@@ -1449,21 +1449,21 @@ td.analysis-cell:has(.has-pain-tags) { height: auto; padding-top: 8px; padding-b
   .side-nav-collapse:focus-visible { outline: 2px solid var(--ash-950); outline-offset: 2px; }
 
   /* Rail colapsado (~72px). El segundo selector cubre el primer paint antes de hidratar (marcador en <head>). */
-  .app-shell:has(> :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed]))) { padding-left: 72px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) { width: 72px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-head { flex-direction: column; justify-content: center; gap: 4px; min-height: 92px; padding: 8px 0; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .brand { display: none; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-mark { display: inline-flex; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-panel { overflow: visible; gap: 8px; padding: 8px 12px 16px; }
+  .app-shell:has(> :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed]))) { padding-left: 72px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) { width: 72px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-head { flex-direction: column; justify-content: center; gap: 4px; min-height: 92px; padding: 8px 0; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .brand { display: none; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-mark { display: inline-flex; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-panel { overflow: visible; gap: 8px; padding: 8px 12px 16px; }
   /* Colapsado: gaps más chicos para que todo (con Panel owner) entre sin scroll a 800px de alto. */
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-list { gap: 4px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-list > li:first-child { margin-bottom: 8px; padding-bottom: 12px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-item { justify-content: center; gap: 0; min-height: 40px; padding: 0; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-item > span:not(.side-nav-chip) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-trigger { justify-content: center; width: 48px; min-height: 48px; margin: 0 auto; padding: 0; border-radius: 12px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-trigger .profile-email, :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-chevron { display: none; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-account-menu { width: 248px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-switcher { justify-self: center; flex-direction: column; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-trigger { padding: 0 12px; }
-  :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-code, :is(.side-nav[data-collapsed="true"], html:has(#side-nav-boot-collapsed) .side-nav:not([data-collapsed])) .side-nav-foot .language-chevron { display: none; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-list { gap: 4px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-list > li:first-child { margin-bottom: 8px; padding-bottom: 12px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-item { justify-content: center; gap: 0; min-height: 40px; padding: 0; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-item > span:not(.side-nav-chip) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-account-trigger { justify-content: center; width: 48px; min-height: 48px; margin: 0 auto; padding: 0; border-radius: 12px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-account-trigger .profile-email, :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-account-chevron { display: none; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-account-menu { width: 248px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-switcher { justify-self: center; flex-direction: column; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-trigger { padding: 0 12px; }
+  :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-code, :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-chevron { display: none; }
 }

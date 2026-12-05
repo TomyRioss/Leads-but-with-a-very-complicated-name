@@ -186,6 +186,18 @@ const DraftMessageInput = memo(function DraftMessageInput({ value, onEdit, onCom
   );
 });
 
+/** Own state: ticking every second must not re-render the whole chat log (it mounts only while a reply is pending). */
+function ElapsedTimer() {
+  const t = useTranslations("leadSuiteChat");
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const startedAt = Date.now();
+    const interval = window.setInterval(() => setSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  return <span className="ls-chat__elapsed" aria-hidden="true">{t("typingElapsed", { time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` })}</span>;
+}
+
 type QuotaChannel = "whatsapp" | "gmail";
 type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null; /** Enviados hoy por quien consulta (informativo, sin tope). */ today?: { email: number; whatsapp: number } };
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
@@ -616,13 +628,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
     }
   };
   const cancelMessageModelDelete = (cardKey: string) => setMessageModelDeleteState((current) => ({ ...current, [cardKey]: "cancelled" }));
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  useEffect(() => {
-    if (!sending) return;
-    const startedAt = Date.now();
-    const interval = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
-    return () => window.clearInterval(interval);
-  }, [sending]);
   const [failed, setFailed] = useState<FailedRequest | null>(null);
   // The model could not answer this conversation (too long / empty reply): offer a fresh chat instead of a retry loop.
   const [contextFull, setContextFull] = useState(false);
@@ -1820,7 +1825,6 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   async function request(history: ChatMessage[], turnId = newConversationId(), overrides: { mode?: LeadtitaMode; salesChannel?: LeadtitaSalesChannel; messageModelId?: string | null; messageModelChoiceMade?: boolean } = {}, replaceDraft?: DraftReplacement) {
     const controller = new AbortController();
     requestController.current = controller;
-    setElapsedSeconds(0);
     setSending(true);
     setFailed(null);
     setContextFull(false);
@@ -3198,7 +3202,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
             <span className="ls-chat__avatar" aria-hidden="true"><BrandMark /></span>
             <div className="ls-chat__msg-body">
               <span className="ls-chat__typing-row"><BrandMark className="ls-chat__typing-mark mr-1.5 min-h-0! text-[14px]! [&_.brand-mark-dot]:mb-[0.1em]! [&_.brand-mark-dot]:size-[0.28em]! motion-safe:animate-pulse" /><span role="status">{t("typing")}</span><span className="ls-chat__typing-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></span>
-              <span className="ls-chat__elapsed" aria-hidden="true">{t("typingElapsed", { time: `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}` })}</span>
+              <ElapsedTimer />
             </div>
           </li>
         ) : null}

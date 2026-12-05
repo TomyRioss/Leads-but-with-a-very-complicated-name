@@ -10,7 +10,7 @@ import { Link } from "@/i18n/navigation";
 
 // Los subítems llevan la clase del sidebar (modo colapsado: solo ícono) y, con "!", el verde lima del activo por sobre el gris de .side-nav-item.
 const SUB_ITEM = "side-nav-item min-h-10 text-[13px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(color:--ash-950) aria-[current=page]:bg-[color-mix(in_srgb,var(--lime)_55%,var(--paper))]! aria-[current=page]:font-bold";
-const COLLAPSED_FLUSH = "min-[901px]:[.side-nav[data-collapsed=true]_&]:pl-0 min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:pl-0";
+const COLLAPSED_FLUSH = "min-[901px]:[.side-nav[data-collapsed=true]_&]:pl-0 min-[901px]:[html[data-side-nav-boot-collapsed]_.side-nav:not([data-collapsed])_&]:pl-0";
 
 type Props = {
   /** Página actual del sidebar: "proposals" = Outbox, "inbox" = Inbox. */

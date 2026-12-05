@@ -31,7 +31,7 @@ type AppSidebarProps = {
 const COLLAPSED_KEY = "leadta.sideNavCollapsed";
 // Runs while the HTML is parsed, before the first paint: adds a marker in <head> that CSS uses to
 // show the rail until React hydrates (React 19 tolerates extra nodes in <head>).
-const BOOT_SCRIPT = `try{if(localStorage.getItem("${COLLAPSED_KEY}")==="1"&&!document.getElementById("side-nav-boot-collapsed")){var m=document.createElement("meta");m.id="side-nav-boot-collapsed";document.head.appendChild(m)}}catch(e){}`;
+const BOOT_SCRIPT = `try{if(localStorage.getItem("${COLLAPSED_KEY}")==="1"){document.documentElement.setAttribute("data-side-nav-boot-collapsed","")}}catch(e){}`;
 // After the first hydration, later mounts (client navigation) read storage directly and skip the script.
 let hydrated = false;
 
@@ -50,7 +50,7 @@ function subscribeCollapsed(listener: () => void) {
 function writeCollapsed(next: boolean) {
   memoryCollapsed = next;
   try { localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0"); } catch { /* storage blocked: memory fallback */ }
-  document.getElementById("side-nav-boot-collapsed")?.remove();
+  document.documentElement.removeAttribute("data-side-nav-boot-collapsed");
   collapseListeners.forEach((listener) => listener());
 }
 
@@ -156,7 +156,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
   return (
     <div className="side-nav-business grid grid-cols-1 gap-1.5">
       {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
-      <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html:has(#side-nav-boot-collapsed)_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
+      <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html[data-side-nav-boot-collapsed]_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
       <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={active.name} className="side-nav-item min-w-0 border border-(color:--lime) bg-(--lime)! text-(color:--ink) hover:bg-(--lime-dark)!">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
         <span className="min-w-0 flex-1 truncate">{active.name}</span>
