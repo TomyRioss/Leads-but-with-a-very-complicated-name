@@ -32,6 +32,7 @@ const maskPhone = (phone: string) => {
 /** WhatsApp (Baileys) link card: QR scan, daily usage and queue. Used on /integraciones and inline in Leadtita (`compact`). */
 export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) {
   const t = useTranslations("integrations.whatsapp");
+  const tInt = useTranslations("integrations");
   const { canManageBusiness } = useTeamAccess();
   const titleId = useId();
   const cardRef = useRef<HTMLElement>(null);
@@ -199,7 +200,7 @@ export function WhatsAppConnectCard({ compact = false }: { compact?: boolean }) 
 
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
-      {state === "disconnected" && !canManageBusiness && <p className="gdrive-state">{t("adminConnects")}</p>}
+      {state === "disconnected" && !canManageBusiness && <p className="gdrive-state">{tInt("adminConnects")}</p>}
       {state === "disconnected" && canManageBusiness && (
         <div className="gdrive-actions">
           <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void connect()}>

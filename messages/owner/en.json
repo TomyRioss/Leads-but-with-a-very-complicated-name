@@ -6,6 +6,7 @@
     "common": {
       "loading": "Loading…",
       "refresh": "Refresh",
+      "retry": "Retry",
       "back": "Back",
       "cancel": "Cancel",
       "confirm": "Confirm",
