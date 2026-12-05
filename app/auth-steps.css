@@ -28,6 +28,8 @@ a.primary-button.auth-submit { text-decoration: none; }
 .auth-forgot { margin: -8px 0 0; text-align: right; }
 /* Responsive: la topbar fija (verificar, restablecer, oauth) no tapa el panel en pantallas bajas. */
 .auth-shell > .topbar + .auth-workspace { padding-top: 82px; }
+/* Topbar de dos hijos (logo + controles): los controles van al extremo derecho, no al centro de la grilla de 3 columnas. */
+.auth-shell > .topbar > .language-switcher { grid-column: 3; justify-self: end; }
 /* Táctil (también en el modal de /explorar): objetivos de 40px y el texto de la contraseña no queda debajo del botón "Mostrar contraseña". */
 .password-control .password-toggle { min-height: 40px; }
 .auth-fields .password-control input { padding-right: 140px; }
