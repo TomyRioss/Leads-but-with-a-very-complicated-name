@@ -157,7 +157,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
     <div className="side-nav-business grid grid-cols-1 gap-1.5">
       {/* Label visible del selector (su texto encabeza el aria-label del botón); se oculta con el sidebar colapsado. */}
       <span aria-hidden="true" className="px-1 pt-2 text-xs font-medium min-[901px]:pt-0 text-(color:--muted) min-[901px]:[.side-nav[data-collapsed=true]_&]:hidden min-[901px]:[html[data-side-nav-boot-collapsed]_.side-nav:not([data-collapsed])_&]:hidden">{t("label")}</span>
-      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={active.name} className="side-nav-item min-w-0 border border-(color:--lime) bg-(--lime)! text-(color:--ink) hover:bg-(--lime-dark)!">
+      <button {...menu.triggerProps} type="button" aria-haspopup="menu" aria-label={`${t("label")}: ${active.name}${activeRole === "owner" ? "" : ` (${roles(activeRole)})`}`} title={active.name} className="side-nav-item min-w-0 border-1! border-solid! border-(color:--lime-dark)! bg-transparent text-(color:--ink) hover:bg-(--ash-50) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(color:--ash-950)">
         <span className="side-nav-chip bg-transparent! shadow-none!" aria-hidden="true"><Favicon domain={active.domain} size={20} plain /></span>
         <span className="min-w-0 flex-1 truncate">{active.name}</span>
         <RoleBadge role={activeRole} />
@@ -392,12 +392,12 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
               {user && !access.canBilling ? (
               <span className="side-nav-item side-nav-credits cursor-default" aria-label={s("creditsAria", { credits: user.credits })}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>
+                <span className="side-nav-credits-value"><span className="bg-[linear-gradient(115deg,var(--lime),var(--lime-dark))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
               </span>
               ) : user ? (
               <Link className="side-nav-item side-nav-credits" href="/planes" aria-current={active === "plans" ? "page" : undefined} aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                <span className="side-nav-credits-value"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span>
+                <span className="side-nav-credits-value"><span className="bg-[linear-gradient(115deg,var(--lime),var(--lime-dark))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
                 {planName ? <span className="shrink-0 rounded-full bg-(--ash-950) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--lime)">{planName}</span> : null}
                 <span className="credits-add-sign" aria-hidden="true">+</span>
               </Link>
