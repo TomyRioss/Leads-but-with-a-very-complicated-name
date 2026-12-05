@@ -1,7 +1,7 @@
 import type { OwnerIdentity } from "@/lib/server/owner";
 import { recordOwnerAction } from "@/lib/server/owner-audit";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
-import { cancelUserSubscriptions, SubscriptionError, syncOwnerStatusToMercadoPago } from "@/lib/server/subscriptions";
+import { cancelUserSubscriptions, isAlreadyClaimed, SubscriptionError, syncOwnerStatusToMercadoPago } from "@/lib/server/subscriptions";
 import { sendFeedbackThanksEmail } from "@/lib/server/email";
 import { getFeedbackIssue, setFeedbackIssueState } from "@/lib/server/linear";
 import {
@@ -191,6 +191,9 @@ export async function deleteOwnerUser(request: Request, owner: OwnerIdentity, id
 
 // ---------- Subscriptions ----------
 
+/** Stored spelling of a status the owner can set (cancelled is stored as "canceled"). */
+const isOwnerSubscriptionStatus = (value: unknown): value is "authorized" | "paused" | "canceled" => value === "authorized" || value === "paused" || value === "canceled";
+
 /** Changes a subscription status (plans are managed by the external billing system). `expectBefore` = stored status the caller saw. */
 export async function setOwnerSubscriptionStatus(
   request: Request,
@@ -217,10 +220,37 @@ export async function setOwnerSubscriptionStatus(
     console.error("Owner subscription Mercado Pago sync failed:", error instanceof Error ? error.name : "unknown");
     return fail(502, "ownerSubscriptionSaveFailed");
   }
-  try {
-    await pocketBaseFetch(`/api/collections/subscriptions/records/${subscription.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
-  } catch (error) {
-    console.error("Owner subscription save failed:", error instanceof Error ? error.name : "unknown");
+  // Mercado Pago already changed: save locally with one retry, otherwise undo it so both sides keep agreeing.
+  let saveError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await pocketBaseFetch(`/api/collections/subscriptions/records/${subscription.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      saveError = undefined;
+      break;
+    } catch (error) {
+      saveError = error;
+    }
+  }
+  if (saveError !== undefined) {
+    console.error("Owner subscription save failed:", saveError instanceof Error ? saveError.name : "unknown");
+    let mercadoPagoReverted = false;
+    if (isOwnerSubscriptionStatus(subscription.status)) {
+      try {
+        await syncOwnerStatusToMercadoPago(subscription.external_reference, subscription.status);
+        mercadoPagoReverted = true;
+      } catch (error) {
+        console.error("Owner subscription Mercado Pago revert failed:", error instanceof Error ? error.name : "unknown");
+      }
+    }
+    const failedAccount = await findUserSummary(subscription.user).catch(() => null);
+    await recordOwnerAction(request, owner, {
+      action: "subscription.status",
+      targetType: "subscription",
+      targetId: subscription.id,
+      targetLabel: `${failedAccount?.email ?? subscription.user} · ${subscription.plan_id}`,
+      // mercadoPagoReverted=false means Mercado Pago may now differ from the stored status: reconcile by hand.
+      details: { status: "failed", reason: "save_failed", requested: status, stored: subscription.status, mercadoPagoReverted },
+    });
     return fail(502, "ownerSubscriptionSaveFailed");
   }
 
@@ -266,9 +296,33 @@ export async function setOwnerSubscriptionDemo(request: Request, owner: OwnerIde
 
 // ---------- Feedback ----------
 
+// Fallback while the feedback_rewards collection is not applied yet: per-instance guard only.
+const localFeedbackClaims = new Set<string>();
+
+/**
+ * Claims the single reward of a feedback issue. The unique feedback_rewards.issue_id row is created first, so two
+ * simultaneous closes can never both pay. `claimed: false` = somebody else already holds it.
+ */
+async function claimFeedbackReward(issueId: string, userId: string): Promise<{ claimed: true; release: () => Promise<void> } | { claimed: false }> {
+  try {
+    const claim = await pocketBaseFetch<{ id: string }>("/api/collections/feedback_rewards/records", {
+      method: "POST",
+      body: JSON.stringify({ issue_id: issueId, user_id: userId, credits: FEEDBACK_REWARD_CREDITS }),
+    });
+    return { claimed: true, release: async () => { await pocketBaseFetch(`/api/collections/feedback_rewards/records/${claim.id}`, { method: "DELETE" }).catch(() => undefined); } };
+  } catch (error) {
+    if (isAlreadyClaimed(error)) return { claimed: false };
+    if (!isNotFound(error)) throw error;
+  }
+  if (localFeedbackClaims.has(issueId)) return { claimed: false };
+  localFeedbackClaims.add(issueId);
+  return { claimed: true, release: async () => { localFeedbackClaims.delete(issueId); } };
+}
+
 /**
  * Closes a feedback issue: moves it to Done in Linear, adds the reward credits to its author and emails the thanks.
- * The Linear state is the lock: a closed comment never pays twice. Callers check isLinearConfigured() first.
+ * The unique reward claim per issue is the lock (the Linear state is only a fast pre-check): it never pays twice.
+ * Callers check isLinearConfigured() first.
  */
 export async function closeOwnerFeedback(request: Request, owner: OwnerIdentity, id: string): Promise<OwnerActionResult<{ credits: number; emailSent: boolean }>> {
   let feedback;
@@ -285,10 +339,19 @@ export async function closeOwnerFeedback(request: Request, owner: OwnerIdentity,
   if (!account) return fail(404, "ownerUserNotFound");
   const author = { ...feedback.user, email: account.email };
 
-  // ponytail: two simultaneous closes of the same comment could add twice; the UI button locks while it runs.
+  let claim;
+  try {
+    claim = await claimFeedbackReward(feedback.id, author.id);
+  } catch (error) {
+    console.error("Owner feedback claim failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return fail(502, "ownerFeedbackCloseFailed");
+  }
+  if (!claim.claimed) return fail(409, "ownerFeedbackAlreadyClosed");
+
   try {
     await setFeedbackIssueState(feedback.id, "closed");
   } catch (error) {
+    await claim.release();
     console.error("Owner feedback close failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
     return fail(502, "ownerFeedbackCloseFailed");
   }
@@ -303,8 +366,9 @@ export async function closeOwnerFeedback(request: Request, owner: OwnerIdentity,
     });
     if (credits === null) throw new Error("Credit limit reached.");
   } catch (error) {
-    // Without the credits it does not stay closed: reopen so it can be retried.
+    // Without the credits it does not stay closed: reopen and free the claim so it can be retried.
     await setFeedbackIssueState(feedback.id, "open").catch(() => undefined);
+    await claim.release();
     if (error instanceof OwnerCreditsBusyError) return fail(409, "ownerCreditsBusy");
     console.error("Owner feedback credits failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
     return fail(502, "ownerFeedbackCloseFailed");

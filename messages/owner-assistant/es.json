@@ -107,14 +107,14 @@
       "hints": {
         "skip": "Pregunta antes de borrar, tocar créditos, suscripciones o publicar.",
         "ask": "Confirma cada cambio.",
-        "danger": "Todo sin preguntar."
+        "danger": "Todo sin preguntar, salvo borrar, créditos, suscripciones y cerrar feedback."
       },
       "danger": {
         "title": "Activar modo Peligro",
-        "intro": "Leadtita Staff va a aplicar todos los cambios sin pedirte confirmación.",
-        "risk1": "Puede eliminar cuentas, búsquedas y artículos al instante.",
-        "risk2": "Puede cambiar créditos y estados de suscripción sin que los revises.",
-        "risk3": "Lo eliminado no se puede deshacer. Se desactiva al recargar la página.",
+        "intro": "Leadtita Staff va a aplicar los cambios sin pedirte confirmación, salvo los críticos.",
+        "risk1": "Borrar cuentas, búsquedas y artículos siempre pide confirmación.",
+        "risk2": "Créditos, suscripciones y cerrar feedback también piden confirmación.",
+        "risk3": "Aplica sin preguntar el resto: perfiles, emails y artículos. Se desactiva al recargar la página.",
         "cancel": "Cancelar",
         "confirm": "Activar Peligro"
       }

@@ -107,14 +107,14 @@
       "hints": {
         "skip": "Asks before deleting, touching credits, subscriptions or publishing.",
         "ask": "Confirms every change.",
-        "danger": "Everything without asking."
+        "danger": "Everything without asking, except deleting, credits, subscriptions and closing feedback."
       },
       "danger": {
         "title": "Turn on Danger mode",
-        "intro": "Leadtita Staff will apply every change without asking you.",
-        "risk1": "It can delete accounts, searches and posts instantly.",
-        "risk2": "It can change credits and subscription statuses without your review.",
-        "risk3": "Deleted data can't be restored. It turns off when the page reloads.",
+        "intro": "Leadtita Staff will apply changes without asking you, except critical ones.",
+        "risk1": "Deleting accounts, searches and posts always asks for confirmation.",
+        "risk2": "Credits, subscriptions and closing feedback also always ask.",
+        "risk3": "Everything else applies without asking: profiles, emails and posts. It turns off when the page reloads.",
         "cancel": "Cancel",
         "confirm": "Turn on Danger"
       }

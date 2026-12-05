@@ -13,7 +13,7 @@ import "./staff-chat.css";
 
 type ChangeKind = "adjust_credits" | "update_user" | "delete_user" | "subscription_status" | "close_feedback" | "delete_batch" | "create_blog_post" | "update_blog_post" | "delete_blog_post";
 type CardField = { key: string; before?: string | number; after?: string | number };
-type PendingAction = { type: "pending_change"; token: string; change: { kind: ChangeKind; target: string; fields: CardField[]; needsCard: boolean; destructive: boolean } };
+type PendingAction = { type: "pending_change"; token: string; change: { kind: ChangeKind; target: string; fields: CardField[]; needsCard: boolean; alwaysCard?: boolean; destructive: boolean } };
 type ProgressItem = { id: string; label: string; status: "running" | "done" | "failed" };
 type Message = { id: number; role: "user" | "assistant"; content: string; actions?: PendingAction[]; progress?: ProgressItem[] };
 type CardState = "busy" | "done" | "cancelled" | "stale" | "expired" | "error";
@@ -224,7 +224,7 @@ export default function StaffChat({ hidden = false }: { hidden?: boolean }) {
       if (streamFailure) throw new Error(streamFailure);
       if (!completed) throw new Error("error");
       const actions = (Array.isArray(completed.actions) ? completed.actions : []).filter((action) => action?.type === "pending_change" && typeof action.token === "string");
-      const autoActions = actions.filter((action) => runsWithoutAsking(permission, action.change.needsCard));
+      const autoActions = actions.filter((action) => runsWithoutAsking(permission, action.change));
       const content = completed.reply?.trim() || (actions.length ? t(autoActions.length === actions.length ? "running" : "confirmPrompt") : "");
       if (!content && !actions.length) throw new Error("context");
       setMessages([...history, { id: nextId.current++, role: "assistant", content, actions, ...(progressRef.current.length ? { progress: progressRef.current } : {}) }]);

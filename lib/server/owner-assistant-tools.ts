@@ -16,7 +16,7 @@ import {
   type OwnerActionResult,
   type OwnerSubscriptionStatus,
 } from "@/lib/server/owner-actions";
-import { requiresCard, signOwnerChange, type OwnerChangeArgs, type OwnerChangeKind, type OwnerPermission } from "@/lib/server/owner-assistant-policy";
+import { alwaysRequiresCard, requiresCard, runsWithoutCard, signOwnerChange, type OwnerChangeArgs, type OwnerChangeKind, type OwnerPermission } from "@/lib/server/owner-assistant-policy";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
 import { filterString, findUserSummary, isNotFound, isValidRecordId, maxCredits, normalizeCredits, type SubscriptionRecord } from "@/app/api/owner/_shared";
 
@@ -26,7 +26,7 @@ import { filterString, findUserSummary, isNotFound, isValidRecordId, maxCredits,
 export type OwnerInternalCall = { origin: string; cookie: string; locale: "es" | "en" };
 /** One line on the Yes/No card. Values are display data (rendered as text), never instructions. */
 export type OwnerCardField = { key: string; before?: string | number; after?: string | number };
-export type OwnerPendingCard = { kind: OwnerChangeKind; target: string; fields: OwnerCardField[]; needsCard: boolean; destructive: boolean };
+export type OwnerPendingCard = { kind: OwnerChangeKind; target: string; fields: OwnerCardField[]; needsCard: boolean; alwaysCard: boolean; destructive: boolean };
 export type OwnerAssistantAction = { type: "pending_change"; token: string; change: OwnerPendingCard };
 
 export type OwnerToolContext = {
@@ -386,8 +386,9 @@ function propose(ctx: OwnerToolContext, kind: OwnerChangeKind, rawArgs: OwnerCha
   ctx.proposals += 1;
   const token = signOwnerChange({ uid: ctx.owner.id, kind, args, perm: ctx.permission });
   const needsCard = requiresCard(kind, args);
-  ctx.actions.push({ type: "pending_change", token, change: { kind, target: clip(card.target, 200), fields: card.fields, needsCard, destructive: Boolean(card.destructive) } });
-  const autoRun = ctx.permission === "danger" || (ctx.permission === "skip" && !needsCard);
+  const alwaysCard = alwaysRequiresCard(kind);
+  ctx.actions.push({ type: "pending_change", token, change: { kind, target: clip(card.target, 200), fields: card.fields, needsCard, alwaysCard, destructive: Boolean(card.destructive) } });
+  const autoRun = runsWithoutCard(ctx.permission, kind, args);
   return { proposed: true, note: autoRun ? "The app runs it now. Reply with one short line saying what you are doing." : "Shown as a Yes/No card. Reply with one short line asking to confirm." };
 }
 

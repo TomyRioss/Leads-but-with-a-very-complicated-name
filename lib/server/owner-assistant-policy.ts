@@ -37,8 +37,18 @@ export function requiresCard(kind: string, args: OwnerChangeArgs): boolean {
   return true;
 }
 
+/**
+ * Kinds that always need the owner's Yes/No card, even in "danger" mode: deletions, credit changes (including the
+ * feedback reward) and subscription changes. A prompt-injected proposal can never run them without a click.
+ */
+const ALWAYS_CARD_KINDS: readonly OwnerChangeKind[] = ["delete_user", "adjust_credits", "subscription_status", "close_feedback", "delete_batch", "delete_blog_post"];
+
+/** Whether a change must show the Yes/No card whatever the permission mode (unknown kinds included). */
+export const alwaysRequiresCard = (kind: string) => !isOwnerChangeKind(kind) || (ALWAYS_CARD_KINDS as readonly string[]).includes(kind);
+
 /** Client and server rule: does a proposal made under `permission` run without the Yes/No step? */
 export function runsWithoutCard(permission: OwnerPermission, kind: string, args: OwnerChangeArgs) {
+  if (alwaysRequiresCard(kind)) return false;
   return permission === "danger" || (permission === "skip" && !requiresCard(kind, args));
 }
 

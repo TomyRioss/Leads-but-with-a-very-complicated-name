@@ -26,7 +26,7 @@ type ModelMessage =
 const permissionPrompt: Record<OwnerPermission, string> = {
   ask: "PERMISSION ask: every proposal is shown to the owner as a Yes/No card. After proposing, reply with one short line asking to confirm.",
   skip: "PERMISSION skip: the app runs low-risk proposals right away (profile name/phone edits, draft blog posts). Deletions, credit changes, subscription changes, feedback rewards, email changes and public blog content still show a Yes/No card. After proposing, reply with one short line; never claim a carded change is done.",
-  danger: "PERMISSION danger: the app runs every proposal right away, including deletions and credit changes. Propose a deletion, credit change or subscription change only when the owner explicitly asked for that exact action in their latest message. After proposing, reply with one short line saying what you are doing.",
+  danger: "PERMISSION danger: the app runs every proposal right away (profile edits, email changes, blog posts), except deletions, credit changes, subscription changes, feedback rewards and closing feedback, which always show a Yes/No card. Propose those only when the owner explicitly asked for that exact action in their latest message. After proposing, reply with one short line; never claim a carded change is done.",
 };
 
 function systemPrompt(permission: OwnerPermission, timeZone: string, now: Date) {

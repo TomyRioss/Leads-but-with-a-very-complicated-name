@@ -33,9 +33,14 @@ function subscribe(listener: () => void) {
 
 export const useStaffPermission = () => useSyncExternalStore(subscribe, read, () => "ask" as const);
 
-/** Client side of the rule the confirm endpoint re-checks: `needsCard` comes from the server's signed proposal. */
-export function runsWithoutAsking(permission: StaffPermission, needsCard: boolean) {
-  return permission === "danger" || (permission === "skip" && !needsCard);
+/**
+ * Client side of the rule the confirm endpoint re-checks (runsWithoutCard in owner-assistant-policy). `needsCard` and
+ * `alwaysCard` come from the server's proposal: always-card changes (deletions, credits, subscriptions, feedback)
+ * ask even in "danger"; a missing `alwaysCard` is treated as true.
+ */
+export function runsWithoutAsking(permission: StaffPermission, change: { needsCard: boolean; alwaysCard?: boolean }) {
+  if (change.alwaysCard !== false) return false;
+  return permission === "danger" || (permission === "skip" && !change.needsCard);
 }
 
 export function StaffPermissionControl({ onResumeTyping }: { onResumeTyping: () => void }) {
