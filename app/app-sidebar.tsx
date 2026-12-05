@@ -392,12 +392,12 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
               {user && !access.canBilling ? (
               <span className="side-nav-item side-nav-credits cursor-default" aria-label={s("creditsAria", { credits: user.credits })}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                <span className="side-nav-credits-value"><span className="bg-[linear-gradient(115deg,var(--credits-from),var(--credits-to))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
+                <span className="side-nav-credits-value"><span className="inline-block bg-[linear-gradient(115deg,var(--credits-from),var(--credits-to))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
               </span>
               ) : user ? (
               <Link className="side-nav-item side-nav-credits" href="/planes" aria-current={active === "plans" ? "page" : undefined} aria-label={s("creditsAria", { credits: user.credits })} title={s("creditsTitle")} onClick={close}>
                 <Stars className="menu-icon" size={18} strokeWidth={1.8} aria-hidden="true" />
-                <span className="side-nav-credits-value"><span className="bg-[linear-gradient(115deg,var(--credits-from),var(--credits-to))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
+                <span className="side-nav-credits-value"><span className="inline-block bg-[linear-gradient(115deg,var(--credits-from),var(--credits-to))] bg-clip-text text-transparent"><strong>{user.credits.toLocaleString(locale === "es" ? "es-AR" : "en-US")}</strong> {t("t_bcc0da40b3")}</span></span>
                 {planName ? <span className="shrink-0 rounded-full bg-(--ash-950) px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-(--lime)">{planName}</span> : null}
                 <span className="credits-add-sign" aria-hidden="true">+</span>
               </Link>
