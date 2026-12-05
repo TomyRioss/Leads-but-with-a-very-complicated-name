@@ -696,53 +696,96 @@ export const MANUAL_BATCH_COUNTRY = "Manual";
 /** Country of the batches created by a Leadtita import into a new batch. */
 export const IMPORT_BATCH_COUNTRY = "Importado";
 
-/** Adds a lead to the user's "Manual" batch (created on first use). Replaying the same lead returns the existing one. */
+/** lead_batches.requested_count / result_count max (migration 1794151147): one batch never holds more leads than this. */
+export const BATCH_LEAD_CAPACITY = 150;
+
+/** Splits rows into consecutive groups of at most `size` (each group fits one lead batch). */
+export function chunkForBatches<T>(items: T[], size = BATCH_LEAD_CAPACITY): T[][] {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
+  return groups;
+}
+
+/** A lead somebody already worked (contact status or a logged contact): never discarded by a batch filter, so its cost is never refunded. */
+export function isWorkedLead(lead: { contactStatus?: string; lastContactedAt?: string | null }): boolean {
+  return Boolean(lead.contactStatus && lead.contactStatus !== "not_contacted") || Boolean(lead.lastContactedAt);
+}
+
+type ManualRecord = Record<string, unknown>;
+
+/**
+ * Saves leads into the scope's "Manual" batches, opening a new Manual batch whenever the current one is full (150), so the
+ * counters never exceed the collection max. Counters match what was really saved.
+ */
+export async function saveManualLeadRecords(scope: BusinessScope, records: ManualRecord[]): Promise<{ created: number; failed: number; batchId: string }> {
+  let created = 0;
+  let failed = 0;
+  let firstBatchId = "";
+  let index = 0;
+  while (index < records.length) {
+    // Oldest Manual batch with room left (both counters under the max); none = a new one sized for this chunk.
+    const open = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string; result_count?: number; requested_count?: number }>>(listPath("lead_batches", {
+      filter: `${f.batch} && country = ${quote(MANUAL_BATCH_COUNTRY)} && province = "" && district = "" && result_count < ${BATCH_LEAD_CAPACITY} && requested_count < ${BATCH_LEAD_CAPACITY}`,
+      sort: "created_at",
+      perPage: "1",
+      skipTotal: "1",
+      fields: "id,result_count,requested_count",
+    })));
+    const existing = open.items[0];
+    const room = existing ? BATCH_LEAD_CAPACITY - Math.max(wholeCount(existing.result_count), wholeCount(existing.requested_count)) : BATCH_LEAD_CAPACITY;
+    const chunk = records.slice(index, index + Math.max(1, room));
+    // requested_count can't be 0: a new Manual batch starts at the chunk size and only result_count grows with each saved lead.
+    const batchId = existing?.id ?? (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
+      method: "POST",
+      body: JSON.stringify({
+        user: scope.userId,
+        business: scope.businessId,
+        // Quien lo creó: el vendedor solo ve los lotes propios (el "Manual" de cada vendedor es suyo).
+        created_by: scopeActorId(scope),
+        keywords: [MANUAL_BATCH_COUNTRY],
+        country: MANUAL_BATCH_COUNTRY,
+        province: "",
+        district: "",
+        requested_count: chunk.length,
+        result_count: 0,
+        status: "completed",
+        created_at: new Date().toISOString(),
+      }),
+    })).id;
+    if (!firstBatchId) firstBatchId = batchId;
+    const result = await createLeadRecords(batchId, chunk);
+    created += result.created;
+    failed += result.failed;
+    if (result.created) {
+      const counts: Record<string, number> = existing
+        ? { "result_count+": result.created, "requested_count+": result.created }
+        : { "result_count+": result.created, ...(result.created < chunk.length ? { requested_count: result.created } : {}) };
+      await pocketBaseFetch(recordPath("lead_batches", batchId), { method: "PATCH", body: JSON.stringify(counts) });
+    }
+    index += chunk.length;
+  }
+  return { created, failed, batchId: firstBatchId };
+}
+
+/** Adds a lead to the user's "Manual" batch (created on first use, a new one when it fills up). Replaying the same lead returns the existing one. */
 export async function addManualLead(scope: BusinessScope, input: ManualLeadInput): Promise<{ lead: LeadMatch; batchId: string; created: boolean }> {
-  const userId = scope.userId;
   const name = input.name.trim().slice(0, 255);
   if (!name) throw new Error("Lead name is required.");
-  // Un lote "Manual" por negocio.
-  const existingBatch = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string; result_count?: number }>>(listPath("lead_batches", {
-    filter: `${f.batch} && country = ${quote(MANUAL_BATCH_COUNTRY)} && province = "" && district = ""`,
-    sort: "created_at",
-    perPage: "1",
-    skipTotal: "1",
-    fields: "id,result_count",
-  })));
-  const isNewBatch = !existingBatch.items[0];
-  // requested_count can't be 0: a new Manual batch starts at 1 (this lead) and grows by one per added lead.
-  const batchId = existingBatch.items[0]?.id ?? (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
-    method: "POST",
-    body: JSON.stringify({
-      user: userId,
-      business: scope.businessId,
-      // Quien lo creó: el vendedor solo ve los lotes propios (el "Manual" de cada vendedor es suyo).
-      created_by: scopeActorId(scope),
-      keywords: [MANUAL_BATCH_COUNTRY],
-      country: MANUAL_BATCH_COUNTRY,
-      province: "",
-      district: "",
-      requested_count: 1,
-      result_count: 0,
-      status: "completed",
-      created_at: new Date().toISOString(),
-    }),
-  })).id;
-
   const phone = (input.phone ?? "").trim().slice(0, 100);
   const email = (input.email ?? "").trim().slice(0, 500);
-  const duplicate = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
-    filter: `batch = ${quote(batchId)} && name = ${quote(name)} && phone = ${quote(phone)} && email = ${quote(email)}`,
+  // Replay guard across every Manual batch of the scope (a full batch rolls over to a new one).
+  const duplicate = await withScope(scope, (f) => pocketBaseFetch<List<LeadRow>>(listPath("leads", {
+    filter: `batch.country = ${quote(MANUAL_BATCH_COUNTRY)} && batch.province = "" && batch.district = "" && ${f.lead} && name = ${quote(name)} && phone = ${quote(phone)} && email = ${quote(email)}`,
     perPage: "1",
     skipTotal: "1",
     expand: LEAD_EXPAND,
     fields: LEAD_FIELDS,
-  }));
-  if (duplicate.items[0]) return { lead: toLead(duplicate.items[0]), batchId, created: false };
+  })));
+  if (duplicate.items[0]) return { lead: toLead(duplicate.items[0]), batchId: duplicate.items[0].batch ?? "", created: false };
 
   const website = (input.website ?? "").trim();
   const city = (input.city ?? "").trim().slice(0, 160);
-  const { created } = await createLeadRecords(batchId, [{
+  const { created, batchId } = await saveManualLeadRecords(scope, [{
     name,
     category: (input.category ?? "").trim().slice(0, 500),
     address: city,
@@ -752,7 +795,6 @@ export async function addManualLead(scope: BusinessScope, input: ManualLeadInput
     created_at: new Date().toISOString(),
   }]);
   if (!created) throw new Error("Couldn't save the lead.");
-  await pocketBaseFetch(recordPath("lead_batches", batchId), { method: "PATCH", body: JSON.stringify(isNewBatch ? { "result_count+": 1 } : { "result_count+": 1, "requested_count+": 1 }) });
   logLead(scope, "lead_update", batchId, { manual: true }, "batch");
   const saved = await pocketBaseFetch<List<LeadRow>>(listPath("leads", {
     filter: `batch = ${quote(batchId)} && name = ${quote(name)}`,
@@ -828,8 +870,8 @@ export async function getUserBatch(owner: Owner, batchId: string): Promise<Batch
 }
 
 export const MAX_FILTER_BATCH_LEADS = 150;
-export type BatchLead = { id: string; name: string; phone: string; email: string; website: string; category: string; address: string; creditCost: number };
-type BatchLeadRow = { id: string; name?: string; phone?: string; email?: string; website?: string; category?: string; address?: string; credit_cost?: number };
+export type BatchLead = { id: string; name: string; phone: string; email: string; website: string; category: string; address: string; creditCost: number; contactStatus: string; lastContactedAt: string };
+type BatchLeadRow = { id: string; name?: string; phone?: string; email?: string; website?: string; category?: string; address?: string; credit_cost?: number; contact_status?: string; last_contacted_at?: string };
 
 /** Every lead of one of the user's batches; null when it has more than MAX_FILTER_BATCH_LEADS (never a partial list). */
 export async function listBatchLeads(owner: Owner, batchId: string): Promise<BatchLead[] | null> {
@@ -838,13 +880,14 @@ export async function listBatchLeads(owner: Owner, batchId: string): Promise<Bat
     sort: "created_at",
     perPage: String(MAX_FILTER_BATCH_LEADS + 1),
     skipTotal: "1",
-    fields: "id,name,phone,email,website,category,address,credit_cost",
+    fields: "id,name,phone,email,website,category,address,credit_cost,contact_status,last_contacted_at",
   })));
   if (result.items.length > MAX_FILTER_BATCH_LEADS) return null;
   return result.items.map((row) => ({
     id: row.id, name: row.name ?? "", phone: row.phone ?? "", email: row.email ?? "", website: row.website ?? "",
         // Not wholeCount: campaign discounts make per-lead costs fractional, and the refund must return exactly that.
     category: row.category ?? "", address: row.address ?? "", creditCost: typeof row.credit_cost === "number" && Number.isFinite(row.credit_cost) ? Math.max(0, row.credit_cost) : 0,
+    contactStatus: row.contact_status ?? "", lastContactedAt: row.last_contacted_at ?? "",
   }));
 }
 

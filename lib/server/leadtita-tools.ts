@@ -12,6 +12,7 @@ import type { CampaignFeature } from "@/lib/campaigns";
 import { FREE_TOPUP_MAX_ROUNDS, isFreeTopUp, LEAD_RULE_FIELDS, LEAD_RULE_OPS, MAX_LEAD_RULES, matchesLeadRules, parseLeadRules, TOPUP_MAX_MISSING, type LeadRule } from "@/lib/lead-rules";
 import {
   addManualLead,
+  chunkForBatches,
   findDuplicateContact,
   findRecentBatch,
   getLeadPainBrief,
@@ -20,6 +21,7 @@ import {
   getUserLeadFields,
   IMPORT_BATCH_COUNTRY,
   isSearchBatch,
+  isWorkedLead,
   LEAD_EDIT_FIELDS,
   listBatchLeads,
   listLeadContacts,
@@ -30,12 +32,12 @@ import {
   MAX_FILTER_BATCH_LEADS,
   getUserLead,
   recordLeadContact,
+  saveManualLeadRecords,
   updateUserLead,
   type BatchLead,
   type BatchSummary,
   type LeadEditField,
   type LeadPainEvidence,
-  type ManualLeadInput,
 } from "@/lib/server/lead-suite";
 import { deleteBatchLeads } from "@/lib/server/leads";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type AttachmentContext } from "@/lib/server/leadtita-attachments";
@@ -45,7 +47,7 @@ import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
 import { googleCalendarUrl } from "@/lib/calendar-link";
 import { GoogleDriveError, readDriveFile } from "@/lib/server/google-drive";
-import { createLeadRecords, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { createLeadRecords, PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { toUserRole } from "@/lib/server/auth";
 import { createHash } from "node:crypto";
 import { enqueueWhatsApp, getLeadWhatsApp, isWhatsAppConfigured, isWhatsAppConnected, WHATSAPP_BATCH_MAX, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
@@ -417,7 +419,7 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     if (!rules?.length) return { error: `Pass 1-${MAX_LEAD_RULES} valid rules (starts_with/contains/not_contains need a value).` };
     const leads = await listBatchLeads(h.scope, batch.id);
     if (!leads) return { error: `This batch has more than ${MAX_FILTER_BATCH_LEADS} leads and can't be filtered from the chat.` };
-    const discard = leads.filter((lead) => !matchesLeadRules(lead, rules));
+    const discard = filterDiscardable(leads, rules);
     if (!discard.length) return { nothingToDiscard: true, kept: leads.length, note: "Every lead of the batch already matches; tell the user in one line." };
     return h.propose({
       kind: "filter_batch", leadId: "", leadName: "", data: {},
@@ -522,6 +524,8 @@ const BATCH_LIST_LIMIT = 10;
 const batchPlace = (batch: Pick<BatchSummary, "district" | "province" | "country">) => [batch.district, batch.province, batch.country].filter(Boolean).join(", ");
 const batchLabel = (batch: BatchSummary) => [batch.keywords[0] || "-", batchPlace(batch)].filter(Boolean).join(" · ");
 const refundOf = (leads: BatchLead[]) => leads.reduce((total, lead) => total + lead.creditCost, 0);
+/** Leads a batch filter may delete (and refund): those that fail the rules AND were never worked (no contact status, no logged contact). */
+export const filterDiscardable = (leads: BatchLead[], rules: LeadRule[]) => leads.filter((lead) => !matchesLeadRules(lead, rules) && !isWorkedLead(lead));
 /** website/phone/email presence filters of a card, as card extra. */
 const presenceFilters = (extra: ChangeExtra) => Object.fromEntries((["website", "phone", "email"] as const).filter((key) => extra[key] === "with" || extra[key] === "without").map((key) => [key, extra[key]]));
 const cardCountries = (extra: ChangeExtra) => (extra.countries ? String(extra.countries).split(KEYWORD_SEPARATOR).filter(Boolean) : []);
@@ -851,7 +855,7 @@ async function applyFilterBatch(actorId: string, payload: PendingPayload): Promi
     batch = found;
     const leads = await listBatchLeads(owner, batchId);
     if (!leads) throw new Error(`Batch has more than ${MAX_FILTER_BATCH_LEADS} leads.`);
-    const discard = leads.filter((lead) => !matchesLeadRules(lead, rules));
+    const discard = filterDiscardable(leads, rules);
     if (discard.length) {
       // Before deleting, so a failure halfway never leaves refunded leads replaceable for free.
       if (batch.topupRounds < FREE_TOPUP_MAX_ROUNDS) {
@@ -1059,26 +1063,32 @@ export async function applyImport(actorId: string, payload: PendingPayload, scop
     let created = 0;
     let failed = 0;
     let batchId = "";
+    let batches = 0;
     if (plan.toCreate.length) {
+      const toRecord = (row: (typeof plan.toCreate)[number]) => ({ name: row.name, category: row.category ?? "", address: row.city ?? "", phone: row.phone ?? "", email: row.email ?? "", website: row.website ?? "", created_at: new Date().toISOString() });
       if (payload.extra?.target === "new_batch") {
-        batchId = (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
-          method: "POST",
-          body: JSON.stringify({ user: scope.userId, created_by: scope.actorId ?? actorId, ...(scope.businessId ? { business: scope.businessId } : {}), keywords: [file.slice(0, 120)], country: IMPORT_BATCH_COUNTRY, province: "", district: "", requested_count: plan.toCreate.length, result_count: 0, status: "completed", created_at: new Date().toISOString() }),
-        })).id;
+        // lead_batches counters cap at 150: a bigger file becomes several batches of up to 150, each with its own exact counters.
+        const groups = chunkForBatches(plan.toCreate);
+        for (const [index, group] of groups.entries()) {
+          const label = groups.length > 1 ? `${file.slice(0, 100)} (${index + 1}/${groups.length})` : file.slice(0, 120);
+          const id = (await pocketBaseFetch<{ id: string }>("/api/collections/lead_batches/records", {
+            method: "POST",
+            body: JSON.stringify({ user: scope.userId, created_by: scope.actorId ?? actorId, ...(scope.businessId ? { business: scope.businessId } : {}), keywords: [label], country: IMPORT_BATCH_COUNTRY, province: "", district: "", requested_count: group.length, result_count: 0, status: "completed", created_at: new Date().toISOString() }),
+          })).id;
+          if (!batchId) batchId = id;
+          batches++;
+          const result = await createLeadRecords(id, group.map(toRecord));
+          created += result.created;
+          failed += result.failed;
+          // Counters stay equal to what was really saved (requested_count can't go below 1).
+          if (result.created) await pocketBaseFetch(`/api/collections/lead_batches/records/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ "result_count+": result.created, ...(result.created < group.length ? { requested_count: result.created } : {}) }) });
+        }
       } else {
-        // First row through addManualLead: it finds or creates the user's Manual batch and counts itself.
-        const first = await addManualLead(scope, plan.toCreate[0] as ManualLeadInput);
-        batchId = first.batchId;
-        if (first.created) created++;
-        plan.toCreate.shift();
-      }
-      const records = plan.toCreate.map((row) => ({ name: row.name, category: row.category ?? "", address: row.city ?? "", phone: row.phone ?? "", email: row.email ?? "", website: row.website ?? "", created_at: new Date().toISOString() }));
-      const result = await createLeadRecords(batchId, records);
-      created += result.created;
-      failed += result.failed;
-      if (result.created) {
-        const counts = payload.extra?.target === "new_batch" ? { "result_count+": result.created } : { "result_count+": result.created, "requested_count+": result.created };
-        await pocketBaseFetch(`/api/collections/lead_batches/records/${encodeURIComponent(batchId)}`, { method: "PATCH", body: JSON.stringify(counts) });
+        // Manual batches roll over to a new one every 150 leads (saveManualLeadRecords).
+        const result = await saveManualLeadRecords(scope, plan.toCreate.map(toRecord));
+        batchId = result.batchId;
+        created += result.created;
+        failed += result.failed;
       }
     }
     // Preview from the saved records (with ids) so the chat can analyze a single lead; one bounded query.
@@ -1089,7 +1099,7 @@ export async function applyImport(actorId: string, payload: PendingPayload, scop
       const saved = await pocketBaseFetch<{ items: Record<string, unknown>[] }>(`/api/collections/leads/records?perPage=5&skipTotal=1&sort=created_at&fields=id,name,phone,whatsapp,email,social_profiles&filter=${filter}`).catch(() => ({ items: [] }));
       preview = previewLeads(saved.items.length ? saved.items : planned);
     }
-    return { kind: payload.kind, leadName: file, summary: { created, skipped: plan.duplicates + plan.invalid, failed, ...(batchId ? { batchId } : {}), ...(preview.length ? { preview } : {}) } };
+    return { kind: payload.kind, leadName: file, summary: { created, skipped: plan.duplicates + plan.invalid, failed, ...(batchId ? { batchId } : {}), ...(batches > 1 ? { batches } : {}), ...(preview.length ? { preview } : {}) } };
   }
 
   let created = 0;
@@ -1346,6 +1356,35 @@ export async function sendBusinessId(actorId: string, leadId: string | undefined
   return lead?.businessId || scope.businessId || undefined;
 }
 
+const SEND_CLAIM_KIND = "send_claim";
+const SEND_CLAIM_TTL_MS = 2 * 86_400_000;
+
+/**
+ * Idempotent claim of one signed card before an external send. Uses the existing ai_cache collection, whose unique index on
+ * (kind, key_hash) makes the POST the atomic step: the second concurrent confirmation gets 400 and does not send.
+ * No ai_cache collection (404) = no claim (the check-then-act log guard still applies). Any other error propagates (nothing sent).
+ */
+export async function claimSend(ownerId: string, payload: PendingPayload): Promise<{ won: boolean; release: () => Promise<void> }> {
+  const keyHash = createHash("sha256").update(`${ownerId}:${JSON.stringify(payload)}`).digest("hex");
+  const noop = async () => undefined;
+  try {
+    const row = await pocketBaseFetch<{ id: string }>("/api/collections/ai_cache/records", {
+      method: "POST",
+      body: JSON.stringify({ kind: SEND_CLAIM_KIND, key_hash: keyHash, payload: { claimedAt: new Date().toISOString() }, expires_at: new Date(Date.now() + SEND_CLAIM_TTL_MS).toISOString() }),
+    });
+    return { won: true, release: async () => { await pocketBaseFetch(`/api/collections/ai_cache/records/${encodeURIComponent(row.id)}`, { method: "DELETE" }).catch(() => undefined); } };
+  } catch (error) {
+    if (!(error instanceof PocketBaseRequestError)) throw error;
+    if (error.status === 404) return { won: true, release: noop };
+    if (error.status === 400) {
+      const params = new URLSearchParams({ filter: `kind = ${JSON.stringify(SEND_CLAIM_KIND)} && key_hash = ${JSON.stringify(keyHash)}`, fields: "id", perPage: "1", skipTotal: "1" });
+      const existing = await pocketBaseFetch<{ items?: { id: string }[] }>(`/api/collections/ai_cache/records?${params}`);
+      if (existing.items?.length) return { won: false, release: noop };
+    }
+    throw error;
+  }
+}
+
 export async function applyGoogleAction(actorId: string, payload: PendingPayload): Promise<ConfirmedChange> {
   // Gmail, cupos y contactos son del negocio (dueño); el actor solo identifica quién confirmó.
   const { owner, ownerId } = await changeOwner(actorId);
@@ -1361,13 +1400,21 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
       await markLeadtitaDraftsSent(ownerId, proposalIds);
       return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 1, replayed: true } };
     }
-    const quota = await reserveGmailDailyUsage(ownerId, 1);
-    if (!quota.granted) return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 0, skipped: 1, limitReached: true } };
-    const businessId = await sendBusinessId(actorId, payload.leadId);
+    // Atomic claim of this exact card before sending: of two concurrent confirmations only one wins the unique row.
+    const claim = await claimSend(ownerId, payload);
+    if (!claim.won) return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 1, replayed: true } };
+    const quota = await reserveGmailDailyUsage(ownerId, 1).catch(async (error) => { await claim.release(); throw error; });
+    if (!quota.granted) {
+      await claim.release();
+      return { kind: payload.kind, leadName: payload.leadName, summary: { delivered: 0, skipped: 1, limitReached: true } };
+    }
+    const businessId = await sendBusinessId(actorId, payload.leadId).catch(async (error) => { await quota.settle(0).catch(() => undefined); await claim.release(); throw error; });
     try {
       await sendGmail(ownerId, { to: String(extra.to), subject, text: body }, businessId);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
+      // Nothing was sent: free the card so the user can confirm it again.
+      await claim.release();
       throw error;
     }
     await markLeadtitaDraftsSent(ownerId, proposalIds);
