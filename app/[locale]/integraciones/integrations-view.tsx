@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { Blocks, Check, ChevronDown, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
+import { AlertTriangle, Blocks, Check, ChevronDown, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
-import { MCP_CONNECTIONS_EVENT } from "@/lib/client/mcp-events";
+import { notifyMcpConnectionsChanged } from "@/lib/client/mcp-events";
+import { findMcpMarketplaceItemByUrl } from "@/lib/mcp-marketplace";
+import { MCP_LIST_URL, mcpSignal, toolState, useMcpConnections, type McpConnection, type McpConnectionsState, type McpScope } from "@/app/[locale]/conectores/marketplace/use-mcp-connections";
 import type { Business } from "@/lib/workspace/types";
 import { useIntegrationFlash } from "@/lib/client/integration-flash";
 import { getSession } from "@/lib/client/session";
@@ -47,21 +49,27 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
   );
 }
 
-type McpScope = "account" | "business";
-type CustomMcpConnection = { id: string; name: string; url: string; authMode: "none" | "token" | "oauth"; scope: McpScope; canManage: boolean };
-type CustomMcpStatus = "loading" | "ready" | "error";
-const CUSTOM_MCP_URL = "/api/integrations/custom-mcp";
+type CustomMcpConnection = McpConnection;
+const CUSTOM_MCP_URL = MCP_LIST_URL;
+const MARKETPLACE_CONNECT_URL = "/api/integrations/mcp-marketplace";
 
-/** Administración de servidores MCP externos. El chat consume estas conexiones desde otra superficie. */
-export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibleForm }: { businessId: string; businessName: string; fixedScope?: McpScope; collapsibleForm?: boolean }) {
+/** Administración de servidores MCP externos con su propio estado (un solo pedido). Para varias tarjetas en una página, usar `useMcpConnections` una vez y `CustomMcpPanel`. */
+export function CustomMcpCard(props: { businessId: string; businessName: string; fixedScope?: McpScope; collapsibleForm?: boolean }) {
+  const mcp = useMcpConnections();
+  return <CustomMcpPanel {...props} mcp={mcp} />;
+}
+
+/** Tarjeta de servidores MCP sobre un estado compartido: no pide nada por su cuenta. Con `fixedScope` lista solo las conexiones de ese alcance. */
+export function CustomMcpPanel({ mcp, businessId, businessName, fixedScope, collapsibleForm }: { mcp: McpConnectionsState; businessId: string; businessName: string; fixedScope?: McpScope; collapsibleForm?: boolean }) {
   const t = useTranslations("integrations.customMcp");
   const titleId = useId();
-  const [status, setStatus] = useState<CustomMcpStatus>("loading");
-  const [hasActivePlan, setHasActivePlan] = useState(false);
-  const [business, setBusiness] = useState<{ id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null>(null);
-  const [connections, setConnections] = useState<CustomMcpConnection[]>([]);
+  const { hasPlan: hasActivePlan, business, connections: allConnections, setConnections, refresh } = mcp;
   const [pickedScope, setScope] = useState<McpScope>("account");
   const scope = fixedScope ?? pickedScope;
+  const connections = fixedScope ? allConnections.filter((connection) => connection.scope === fixedScope) : allConnections;
+  // El negocio activo cambió respecto del que muestra esta pantalla: se resuelve solo cuando ambos se actualizan.
+  const mismatch = Boolean(businessId && business?.id && business.id !== businessId);
+  const status = mismatch ? "error" : mcp.load;
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [authMode, setAuthMode] = useState<"none" | "token" | "oauth">("none");
@@ -75,47 +83,15 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
   const [confirmId, setConfirmId] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const requestSeq = useRef(0);
+  const epoch = useRef(0);
   const canAdd = scope === "account" ? hasActivePlan : Boolean(business?.canManage && business.hasActivePlan);
+  const shownError = error || (status === "error" ? (mismatch ? t("businessChanged") : t("loadError")) : "");
 
-  const load = useCallback(async () => {
-    const current = ++requestSeq.current;
-    setStatus("loading");
-    setError("");
-    try {
-      const response = await fetch(CUSTOM_MCP_URL, { cache: "no-store" });
-      if (!response.ok) throw new Error(String(response.status));
-      const data = await response.json() as { hasActivePlan?: boolean; connections?: CustomMcpConnection[]; business?: { id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null };
-      if (current !== requestSeq.current) return;
-      if (businessId && data.business?.id && data.business.id !== businessId) {
-        setError(t("businessChanged"));
-        setStatus("error");
-        return;
-      }
-      setHasActivePlan(Boolean(data.hasActivePlan));
-      setConnections(Array.isArray(data.connections) ? data.connections : []);
-      setBusiness(data.business ?? null);
-      setStatus("ready");
-    } catch {
-      if (current !== requestSeq.current) return;
-      setError(t("loadError"));
-      setStatus("error");
-    }
-  }, [businessId, t]);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- Carga del estado remoto al montar.
-  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const refresh = () => { ++requestSeq.current; setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setScope("account"); void load(); };
-    window.addEventListener(ACTIVE_BUSINESS_EVENT, refresh);
-    return () => window.removeEventListener(ACTIVE_BUSINESS_EVENT, refresh);
-  }, [load]);
-  // Otra tarjeta (marketplace) conectó o desconectó un servidor: recarga la lista sin pisar el formulario.
-  useEffect(() => {
-    const reload = () => void load();
-    window.addEventListener(MCP_CONNECTIONS_EVENT, reload);
-    return () => window.removeEventListener(MCP_CONNECTIONS_EVENT, reload);
-  }, [load]);
+    const reset = () => { ++epoch.current; setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setScope("account"); };
+    window.addEventListener(ACTIVE_BUSINESS_EVENT, reset);
+    return () => window.removeEventListener(ACTIVE_BUSINESS_EVENT, reset);
+  }, []);
   useEffect(() => { if (confirmId) confirmRef.current?.focus(); }, [confirmId]);
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get("customMcp");
@@ -136,7 +112,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
     try { parsedUrl = new URL(url); } catch { setError(t("httpsError")); return; }
     if (parsedUrl.protocol !== "https:") { setError(t("httpsError")); return; }
     const startedForBusiness = businessId;
-    const startedAtRequestSeq = requestSeq.current;
+    const startedAtEpoch = epoch.current;
     setBusy(true);
     try {
       const body: Record<string, string> = { name: name.trim(), url: parsedUrl.toString(), authMode, scope };
@@ -146,11 +122,11 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
         if (clientId.trim()) body.clientId = clientId.trim();
         if (clientSecret) body.clientSecret = clientSecret;
       }
-      const response = await fetch(CUSTOM_MCP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(CUSTOM_MCP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mcpSignal() });
       const data = await response.json() as { connection?: CustomMcpConnection; authorizationUrl?: string; error?: string };
-      if (startedAtRequestSeq !== requestSeq.current) return;
+      if (startedAtEpoch !== epoch.current) return;
       if (!response.ok) {
-        if (data.error === "plan_required") { setHasActivePlan(false); return; }
+        if (data.error === "plan_required") { void refresh(true); return; }
         if (data.error === "connection_limit") throw new Error("connection_limit");
         if (data.error === "registration_rejected") throw new Error("registration_rejected");
         throw new Error(String(response.status));
@@ -163,6 +139,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
       }
       if (!data.connection) throw new Error("invalid_response");
       setConnections((current) => [data.connection!, ...current]);
+      notifyMcpConnectionsChanged();
       setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setAuthMode("none");
       setNotice(t("added")); setFormOpen(false);
     } catch (failure) {
@@ -173,12 +150,38 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
   async function disconnect(id: string) {
     setBusyId(id); setError(""); setNotice("");
     try {
-      const response = await fetch(`${CUSTOM_MCP_URL}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const response = await fetch(`${CUSTOM_MCP_URL}/${encodeURIComponent(id)}`, { method: "DELETE", signal: mcpSignal() });
       if (!response.ok) throw new Error(String(response.status));
       setConnections((current) => current.filter((item) => item.id !== id));
+      notifyMcpConnectionsChanged();
       setConfirmId(""); setNotice(t("removed"));
     } catch { setError(t("removeError")); }
     finally { setBusyId(""); }
+  }
+
+  /** Vuelve a autorizar una conexión OAuth sin completar o vencida: la reemplaza (mismo patrón que el detalle del marketplace). */
+  async function reconnect(connection: CustomMcpConnection) {
+    setBusyId(connection.id); setError(""); setNotice("");
+    let removed = false;
+    try {
+      const response = await fetch(`${CUSTOM_MCP_URL}/${encodeURIComponent(connection.id)}`, { method: "DELETE", signal: mcpSignal() });
+      if (!response.ok && response.status !== 404) throw new Error(String(response.status));
+      removed = true;
+      const item = findMcpMarketplaceItemByUrl(connection.url);
+      const body: Record<string, string> = item
+        ? { id: item.id, scope: connection.scope }
+        : { name: connection.name, url: connection.url, authMode: "oauth", scope: connection.scope };
+      if (connection.scope === "business") body.businessId = business?.id ?? businessId;
+      const created = await fetch(item ? MARKETPLACE_CONNECT_URL : CUSTOM_MCP_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mcpSignal() });
+      const data = await created.json().catch(() => ({})) as { authorizationUrl?: string };
+      if (!created.ok || !data.authorizationUrl) throw new Error(String(created.status));
+      const target = new URL(data.authorizationUrl, window.location.origin);
+      if (target.protocol !== "https:") throw new Error("unsafe_url");
+      window.location.assign(target.href);
+    } catch {
+      setError(t("reconnectError"));
+      if (removed) notifyMcpConnectionsChanged();
+    } finally { setBusyId(""); }
   }
 
   return (
@@ -188,7 +191,7 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
         <div className="gdrive-head-text"><h2 id={titleId}>{t("title")}</h2><p>{t("description")}</p></div>
       </header>
       {status === "loading" && <p className="gdrive-state" role="status">{t("loading")}</p>}
-      {error && <p className="gdrive-error" role="alert">{error}{status === "error" && <button type="button" className="gdrive-link" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" /> {t("retry")}</button>}</p>}
+      {shownError && <p className="gdrive-error" role="alert">{shownError}{status === "error" && <button type="button" className="gdrive-link" onClick={() => { setError(""); void refresh(); }}><RefreshCw size={14} aria-hidden="true" /> {t("retry")}</button>}</p>}
       {notice && <p className="apps-notice" role="status">{notice}</p>}
       {status === "ready" && !fixedScope && <label className="custom-mcp-scope">{t("scopeLabel")}<select value={scope} onChange={(event) => { setScope(event.target.value as McpScope); setToken(""); setClientId(""); setClientSecret(""); setError(""); }}>
         <option value="account">{t("accountScope")}</option>
@@ -199,15 +202,24 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
       </div>}
       {status === "ready" && connections.length === 0 && <p className="gdrive-state">{t("empty")}</p>}
       {status === "ready" && connections.length > 0 && <ul className="apps-list">
-        {connections.map((connection) => <li className="apps-item" key={connection.id}>
-          <div className="apps-item-head"><strong className="apps-item-name">{connection.name}</strong><span className="custom-mcp-mode">{t(`modes.${connection.authMode}`)}</span><span className="custom-mcp-mode">{t(connection.scope === "business" ? "businessTag" : "accountTag")}</span></div>
-          <p className="custom-mcp-url">{connection.url}</p>
-          {!connection.canManage ? <p className="gdrive-hint">{t("managedByOwner")}</p> : confirmId === connection.id ? <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle", { name: connection.name })}>
-            <p>{t("disconnectBody", { name: connection.name })}</p><div>
-              <button ref={confirmRef} type="button" className="gdrive-danger" disabled={Boolean(busyId)} onClick={() => void disconnect(connection.id)}>{busyId === connection.id ? t("disconnecting") : t("disconnectConfirm")}</button>
-              <button type="button" className="gdrive-secondary" disabled={Boolean(busyId)} onClick={() => setConfirmId("")}>{t("cancel")}</button>
-            </div></div> : <button type="button" className="gdrive-link gdrive-disconnect" aria-label={t("disconnectTitle", { name: connection.name })} disabled={Boolean(busyId)} onClick={() => setConfirmId(connection.id)}><Unplug size={14} aria-hidden="true" /> {t("disconnect")}</button>}
-        </li>)}
+        {connections.map((connection) => {
+          const unhealthy = toolState(connection) === "error";
+          const working = busyId === connection.id;
+          return <li className="apps-item" key={connection.id} data-testid={`custom-mcp-${connection.id}`} data-health={connection.status ?? "active"}>
+            <div className="apps-item-head"><strong className="apps-item-name">{connection.name}</strong><span className="custom-mcp-mode">{t(`modes.${connection.authMode}`)}</span><span className="custom-mcp-mode">{t(connection.scope === "business" ? "businessTag" : "accountTag")}</span>
+              {unhealthy && <span className="inline-flex items-center gap-1 rounded-full bg-[#fff6f5] px-2 py-0.5 text-[11px] font-bold text-[#8a1c12] ring-1 ring-[#f1c7c2]"><AlertTriangle size={12} aria-hidden="true" />{t(connection.status === "expired" ? "statusExpired" : "statusPending")}</span>}
+            </div>
+            <p className="custom-mcp-url">{connection.url}</p>
+            {!connection.canManage ? <p className="gdrive-hint">{t("managedByOwner")}</p> : confirmId === connection.id ? <div className="gdrive-confirm" role="group" aria-label={t("disconnectTitle", { name: connection.name })}>
+              <p>{t("disconnectBody", { name: connection.name })}</p><div>
+                <button ref={confirmRef} type="button" className="gdrive-danger" disabled={Boolean(busyId)} onClick={() => void disconnect(connection.id)}>{working ? t("disconnecting") : t("disconnectConfirm")}</button>
+                <button type="button" className="gdrive-secondary" disabled={Boolean(busyId)} onClick={() => setConfirmId("")}>{t("cancel")}</button>
+              </div></div> : <div className="flex flex-wrap items-center gap-2">
+              {unhealthy && connection.authMode === "oauth" && <button type="button" className="gdrive-primary" aria-label={t("reconnectTitle", { name: connection.name })} disabled={Boolean(busyId)} onClick={() => void reconnect(connection)}><RefreshCw size={14} aria-hidden="true" /> {working ? t("reconnecting") : t("reconnect")}</button>}
+              <button type="button" className="gdrive-link gdrive-disconnect" aria-label={t("disconnectTitle", { name: connection.name })} disabled={Boolean(busyId)} onClick={() => setConfirmId(connection.id)}><Unplug size={14} aria-hidden="true" /> {t("disconnect")}</button>
+            </div>}
+          </li>;
+        })}
       </ul>}
       {status === "ready" && canAdd && collapsibleForm && <button type="button" className="gdrive-secondary inline-flex items-center gap-2" aria-expanded={formOpen} aria-controls={`${titleId}-form`} onClick={() => setFormOpen((open) => !open)}>{formOpen ? <X size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}{formOpen ? t("cancel") : t("addTitle")}</button>}
       {status === "ready" && canAdd && (!collapsibleForm || formOpen) && <form id={`${titleId}-form`} className="custom-mcp-form" onSubmit={(event) => void addConnection(event)}>
@@ -243,7 +255,7 @@ export function useActiveBusiness() {
     let alive = true;
     const load = () => {
       const current = ++seq;
-      fetch("/api/businesses", { cache: "no-store" })
+      fetch("/api/businesses", { cache: "no-store", signal: mcpSignal() })
         .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
         .then((payload: { businesses?: Business[]; activeId?: string }) => {
           // Solo la respuesta más reciente: un pedido viejo nunca pisa uno nuevo.
@@ -287,7 +299,7 @@ export function ConnectedAppsCard() {
     setError("");
     try {
       // Session and grants in parallel: signed-out users never see the card.
-      const [session, response] = await Promise.all([getSession(), fetch(GRANTS_URL, { cache: "no-store" })]);
+      const [session, response] = await Promise.all([getSession(), fetch(GRANTS_URL, { cache: "no-store", signal: mcpSignal() })]);
       if (!session.user || response.status === 401) return setStatus("hidden");
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json() as { items?: Grant[] };
@@ -309,7 +321,7 @@ export function ConnectedAppsCard() {
     setError("");
     setNotice("");
     try {
-      const response = await fetch(GRANTS_URL, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: grant.id }) });
+      const response = await fetch(GRANTS_URL, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: grant.id }), signal: mcpSignal() });
       if (!response.ok) throw new Error(String(response.status));
       setGrants((current) => current.filter((item) => item.id !== grant.id));
       setConfirmId("");

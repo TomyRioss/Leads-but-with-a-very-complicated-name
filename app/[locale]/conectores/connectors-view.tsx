@@ -3,9 +3,10 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Building2, Store, UserRound } from "lucide-react";
-import { ConnectedAppsCard, CustomMcpCard, useActiveBusiness } from "@/app/[locale]/integraciones/integrations-view";
+import { ConnectedAppsCard, CustomMcpPanel, useActiveBusiness } from "@/app/[locale]/integraciones/integrations-view";
 import { FOCUS, PageHeader, SECONDARY_BUTTON } from "@/app/workspace/workspace-ui";
 import { MarketplaceIntroDialog } from "./marketplace-intro-dialog";
+import { useMcpConnections } from "./marketplace/use-mcp-connections";
 
 type Tab = "personal" | "business";
 const TABS = ["personal", "business"] as const;
@@ -16,6 +17,8 @@ export function ConnectorsView() {
   const t = useTranslations("Connectors");
   const tm = useTranslations("McpMarketplace");
   const { business, generation } = useActiveBusiness();
+  // Un solo pedido de conexiones para las dos pestañas (ambas quedan montadas, una oculta).
+  const mcp = useMcpConnections();
   const [tab, setTab] = useState<Tab>("personal");
   const [introOpen, setIntroOpen] = useState(false);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ personal: null, business: null });
@@ -49,12 +52,12 @@ export function ConnectorsView() {
       <div key={generation} className="max-w-3xl">
         <section role="tabpanel" id="connectors-panel-personal" aria-labelledby="connectors-tab-personal" data-testid="connectors-personal" hidden={tab !== "personal"} className="grid gap-4">
           <p className="text-sm text-(color:--muted)">{t("personalNote")}</p>
-          <CustomMcpCard businessId={business?.id ?? ""} businessName={business?.name ?? ""} fixedScope="account" collapsibleForm />
+          <CustomMcpPanel mcp={mcp} businessId={business?.id ?? ""} businessName={business?.name ?? ""} fixedScope="account" collapsibleForm />
           <ConnectedAppsCard />
         </section>
         <section role="tabpanel" id="connectors-panel-business" aria-labelledby="connectors-tab-business" data-testid="connectors-business" hidden={tab !== "business"} className="grid gap-4">
           <p className="text-sm text-(color:--muted)">{business ? t("businessNote", { name: business.name }) : t("businessNone")}</p>
-          {business ? <CustomMcpCard businessId={business.id} businessName={business.name} fixedScope="business" collapsibleForm /> : null}
+          {business ? <CustomMcpPanel mcp={mcp} businessId={business.id} businessName={business.name} fixedScope="business" collapsibleForm /> : null}
         </section>
       </div>
     </>

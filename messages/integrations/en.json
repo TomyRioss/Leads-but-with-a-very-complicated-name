@@ -140,7 +140,13 @@
       "disconnecting": "Disconnecting…",
       "cancel": "Cancel",
       "removed": "Server disconnected.",
-      "removeError": "We couldn't disconnect the server. Try again."
+      "removeError": "We couldn't disconnect the server. Try again.",
+      "statusPending": "Authorization not completed",
+      "statusExpired": "Credential expired",
+      "reconnect": "Reconnect",
+      "reconnecting": "Reconnecting…",
+      "reconnectTitle": "Reconnect {name}",
+      "reconnectError": "We could not reconnect the server. Connect it again from Add server."
     },
     "apps": {
       "title": "Connected apps",

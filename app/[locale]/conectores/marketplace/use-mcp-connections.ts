@@ -11,6 +11,9 @@ export type McpBusiness = { id: string; name?: string; canManage: boolean; hasAc
 export type McpLoad = "loading" | "ready" | "error";
 
 export const MCP_LIST_URL = "/api/integrations/custom-mcp";
+/** Tope de espera de todos los pedidos de esta UI: sin respuesta, el estado pasa a error y se puede reintentar. */
+export const MCP_FETCH_TIMEOUT_MS = 15_000;
+export const mcpSignal = () => AbortSignal.timeout(MCP_FETCH_TIMEOUT_MS);
 
 /** Estado visible de una herramienta del catálogo en un alcance. */
 export type McpToolState = "idle" | "connected" | "error";
@@ -18,7 +21,7 @@ export const toolConnection = (connections: McpConnection[], itemId: string, sco
   connections.find((connection) => connection.scope === scope && findMcpMarketplaceItemByUrl(connection.url)?.id === itemId);
 export const toolState = (connection: McpConnection | undefined): McpToolState => !connection ? "idle" : (connection.status ?? "active") === "active" ? "connected" : "error";
 
-/** Conexiones MCP (cuenta + negocio activo) desde la misma API que "MCP personalizados". Recarga ante cambios de conexión o de negocio. */
+/** Conexiones MCP (cuenta + negocio activo) desde la misma API que "MCP personalizados". Recarga ante cambios de conexión (en silencio) o de negocio. */
 export function useMcpConnections() {
   const [load, setLoad] = useState<McpLoad>("loading");
   const [hasPlan, setHasPlan] = useState(false);
@@ -30,7 +33,7 @@ export function useMcpConnections() {
     const current = ++seq.current;
     if (!silent) setLoad("loading");
     try {
-      const response = await fetch(MCP_LIST_URL, { cache: "no-store" });
+      const response = await fetch(MCP_LIST_URL, { cache: "no-store", signal: mcpSignal() });
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json() as { hasActivePlan?: boolean; connections?: McpConnection[]; business?: McpBusiness };
       if (current !== seq.current) return;
@@ -39,7 +42,8 @@ export function useMcpConnections() {
       setBusiness(data.business ?? null);
       setLoad("ready");
     } catch {
-      if (current === seq.current && !silent) setLoad("error");
+      // Un refresco silencioso no pisa datos buenos, pero si la carga inicial seguía en curso no puede quedar colgada.
+      if (current === seq.current) setLoad((previous) => (!silent || previous === "loading" ? "error" : previous));
     }
   }, []);
 
@@ -53,5 +57,7 @@ export function useMcpConnections() {
     return () => { window.removeEventListener(MCP_CONNECTIONS_EVENT, quiet); window.removeEventListener(ACTIVE_BUSINESS_EVENT, full); };
   }, [refresh]);
 
-  return { load, hasPlan, business, connections, refresh };
+  return { load, hasPlan, business, connections, setConnections, refresh };
 }
+
+export type McpConnectionsState = ReturnType<typeof useMcpConnections>;

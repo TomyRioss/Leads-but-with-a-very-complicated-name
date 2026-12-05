@@ -8,7 +8,7 @@ import { FOCUS, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/workspace/
 import { MCP_CONNECTION_LIMIT, type McpMarketplaceItem } from "@/lib/mcp-marketplace";
 import { notifyMcpConnectionsChanged } from "@/lib/client/mcp-events";
 import { McpLogo } from "./mcp-logo";
-import { MCP_LIST_URL, toolConnection, toolState, useMcpConnections, type McpConnection, type McpScope } from "./use-mcp-connections";
+import { MCP_LIST_URL, mcpSignal, toolConnection, toolState, useMcpConnections, type McpConnection, type McpScope } from "./use-mcp-connections";
 
 const CONNECT_URL = "/api/integrations/mcp-marketplace";
 
@@ -47,7 +47,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
     try {
       const body: Record<string, string> = { id: item.id, scope };
       if (scope === "business" && business) body.businessId = business.id;
-      const response = await fetch(CONNECT_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(CONNECT_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mcpSignal() });
       const data = await response.json().catch(() => ({})) as { authorizationUrl?: string; error?: string };
       if (!response.ok) {
         setFailure(scope, data.error === "connection_limit" ? "limit" : data.error === "registration_rejected" ? "registration" : data.error === "oauth_unavailable" ? "oauth" : data.error === "already_connected" ? "already" : data.error === "business_changed" ? "business" : "generic");
@@ -66,7 +66,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
   async function disconnect(scope: McpScope, connection: McpConnection, thenReconnect = false) {
     setFailure(scope, null); setNotice(""); setOauth(null); setBusy(scope);
     try {
-      const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(connection.id)}`, { method: "DELETE" });
+      const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(connection.id)}`, { method: "DELETE", signal: mcpSignal() });
       if (!response.ok && response.status !== 404) throw new Error(String(response.status));
       setConfirm("");
       notifyMcpConnectionsChanged();

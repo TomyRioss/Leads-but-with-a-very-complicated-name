@@ -140,7 +140,13 @@
       "disconnecting": "Desconectando…",
       "cancel": "Cancelar",
       "removed": "Servidor desconectado.",
-      "removeError": "No pudimos desconectar el servidor. Prueba de nuevo."
+      "removeError": "No pudimos desconectar el servidor. Prueba de nuevo.",
+      "statusPending": "Autorización sin completar",
+      "statusExpired": "Credencial vencida",
+      "reconnect": "Reconectar",
+      "reconnecting": "Reconectando…",
+      "reconnectTitle": "Reconectar {name}",
+      "reconnectError": "No pudimos reconectar el servidor. Vuelve a conectarlo desde Agregar servidor."
     },
     "apps": {
       "title": "Apps conectadas",
