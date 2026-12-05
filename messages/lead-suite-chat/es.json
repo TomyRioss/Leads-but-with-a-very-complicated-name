@@ -104,7 +104,6 @@
     "salesUnavailable": "No disponible",
     "salesChecking": "Consultando conexión…",
     "salesStatusError": "No se pudo consultar el estado de conexión.",
-    "gmailExperimental": "Experimental, todavía en desarrollo.",
     "salesConnect": "Conectar",
     "salesGmailConnectHint": "Conecta Gmail para preparar y enviar correos desde tu cuenta.",
     "salesClear": "Sin canal preferido",

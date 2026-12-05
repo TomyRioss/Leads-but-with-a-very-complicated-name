@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, Radio, CircleAlert, TriangleAlert } from "lucide-react";
+import { Check, Radio, CircleAlert } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
@@ -160,7 +160,7 @@ export function ChannelsControl({ salesChannel, onSalesChannelChange, onResumeTy
                 <div className="ls-chat__sales-row">
                   <button type="button" className="ls-chat__sales-choice" aria-pressed={salesChannel === "gmail"} onClick={() => chooseChannel("gmail")}>
                     <SiGmail size={17} aria-hidden="true" />
-                    <span><strong>Gmail</strong><em className="flex items-center gap-1 text-[10px] leading-tight not-italic text-red-600" data-testid="gmail-experimental-popover"><TriangleAlert aria-hidden="true" size={10} className="shrink-0" />{t("gmailExperimental")}</em><small>{statusErrors.gmail ? t("salesStatusError") : gmailConnected ? `${t("salesConnected")}${googleStatus?.email ? ` · ${googleStatus.email}` : ""}` : googleStatus ? t(googleStatus.configured ? "salesDisconnected" : "salesUnavailable") : t("salesChecking")}</small></span>
+                    <span><strong>Gmail</strong><small>{statusErrors.gmail ? t("salesStatusError") : gmailConnected ? `${t("salesConnected")}${googleStatus?.email ? ` · ${googleStatus.email}` : ""}` : googleStatus ? t(googleStatus.configured ? "salesDisconnected" : "salesUnavailable") : t("salesChecking")}</small></span>
                     {salesChannel === "gmail" ? <Check className="is-selected" size={15} aria-hidden="true" /> : null}
                   </button>
                   {canManageBusiness && !gmailConnected && googleStatus?.configured ? <button type="button" className="ls-chat__sales-connect" onClick={() => openChannelConnect("gmail")}>{t("salesConnect")}</button> : null}

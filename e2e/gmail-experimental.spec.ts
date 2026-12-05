@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const user = { id: "gmail-exp-e2e", email: "gmail-exp@example.com", name: "E2E", credits: 50, role: "user", access: "ok", trialEndsAt: "" };
 const SHOTS = process.env.GMAIL_EXP_SHOTS;
 
-test("Gmail se marca como experimental en el medidor y en Canales", async ({ page }) => {
+test("Gmail no muestra aviso experimental en el medidor ni en Canales", async ({ page }) => {
   await page.addInitScript((userId) => {
     localStorage.setItem("leadta:leadtita-history-owner", userId);
     localStorage.setItem("leadta:channel-setup-hidden", "1");
@@ -28,8 +28,9 @@ test("Gmail se marca como experimental en el medidor y en Canales", async ({ pag
   await expect(page.getByTestId("gmail-experimental-meter")).toHaveCount(0);
   if (SHOTS) await page.locator(".ls-chat__quotas").screenshot({ path: `${SHOTS}/gmail-meter.png` });
   await page.getByRole("button", { name: /Canales/ }).click();
-  const popover = page.getByTestId("gmail-experimental-popover");
-  await expect(popover).toHaveText("Experimental, todavía en desarrollo.");
+  await expect(page.getByRole("dialog")).toContainText("Gmail");
+  await expect(page.getByTestId("gmail-experimental-popover")).toHaveCount(0);
+  await expect(page.getByText("Experimental, todavía en desarrollo.")).toHaveCount(0);
   if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/gmail-popover.png` });
 });
 
