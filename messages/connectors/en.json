@@ -128,6 +128,10 @@
     "statusError": "Error",
     "statusIdle": "Not connected",
     "viewDetail": "View {name}",
+    "quickConnect": "Connect {name}",
+    "quickConnectIn": "Connect in:",
+    "quickConnected": "Connected: {name}",
+    "quickReconnect": "Reconnect {name}",
     "detailCapabilities": "What Leadtita can do",
     "detailConfirm": "Leadtita always shows the action and waits for your confirmation before running it.",
     "detailAvailable": "Where to connect it",
@@ -163,6 +167,253 @@
       "already": "This tool is already connected.",
       "business": "The active business changed. Check the status and try again.",
       "remove": "We could not disconnect the tool. Try again."
+    },
+    "toolsTitle": "Tools it adds to Leadtita",
+    "toolsIntroConnected": "These are the tools {name} gives Leadtita today. They are read from the {name} server and nothing runs when you view them.",
+    "toolsIntroReference": "These are some of the tools {name} adds to Leadtita once connected.",
+    "toolsReferenceNote": "Reference list; once connected, the real tools are shown.",
+    "toolsGenericNote": "Once connected, the real {name} tools are shown here.",
+    "toolsScopeLabel": "Connection",
+    "toolsLoading": "Reading the {name} tools…",
+    "toolsError": "We could not read the {name} tools. Check the connection and try again.",
+    "toolsErrorRate": "You made too many requests in a row. Wait a minute and try again.",
+    "toolsEmpty": "{name} did not publish any tools for this connection.",
+    "toolsRetry": "Try again",
+    "toolsRestricted": "As a team member, you only see and use read-only tools.",
+    "toolsTruncated": "Showing the first {count} tools.",
+    "toolsCount": "{count, plural, one {# tool} other {# tools}}",
+    "toolsReadTitle": "Only look things up",
+    "toolsWriteTitle": "Change data",
+    "toolsReadBadge": "Read-only",
+    "toolsWriteBadge": "Modifies data",
+    "toolsAutoRun": "Leadtita runs them on its own",
+    "toolsAskFirst": "Leadtita asks you to confirm each one",
+    "toolsPermissionNote": "Based on your chat permission ({permission}). If Leadtita read outside content in the conversation, it always asks you to confirm.",
+    "toolsShowMore": "Show more",
+    "toolsShowLess": "Show less",
+    "itemTools": {
+      "notion": {
+        "search": {
+          "name": "Search Notion",
+          "description": "Finds pages, databases and people in your workspace by keyword."
+        },
+        "fetch": {
+          "name": "Read a page or database",
+          "description": "Opens a page or database and reads its content."
+        },
+        "getComments": {
+          "name": "View comments",
+          "description": "Reads the comments and discussions on a page."
+        },
+        "getUsers": {
+          "name": "View members",
+          "description": "Lists the people in the workspace."
+        },
+        "createPages": {
+          "name": "Create pages",
+          "description": "Creates new pages, such as proposals or follow-up notes."
+        },
+        "updatePage": {
+          "name": "Edit a page",
+          "description": "Changes the content or properties of an existing page."
+        },
+        "movePages": {
+          "name": "Move pages",
+          "description": "Moves pages or databases to another place in the workspace."
+        },
+        "duplicatePage": {
+          "name": "Duplicate a page",
+          "description": "Makes a copy of an existing page."
+        },
+        "createDatabase": {
+          "name": "Create a database",
+          "description": "Creates a new database with its columns."
+        },
+        "createComment": {
+          "name": "Comment on a page",
+          "description": "Adds a comment to a page."
+        }
+      },
+      "linear": {
+        "listIssues": {
+          "name": "Search tasks",
+          "description": "Lists and filters tasks (issues) by team, status or assignee."
+        },
+        "getIssue": {
+          "name": "View a task",
+          "description": "Reads the details of a task."
+        },
+        "listComments": {
+          "name": "View task comments",
+          "description": "Reads the conversation on a task."
+        },
+        "listProjects": {
+          "name": "View projects",
+          "description": "Lists the projects in the workspace."
+        },
+        "listTeams": {
+          "name": "View teams",
+          "description": "Lists the teams in the workspace."
+        },
+        "listUsers": {
+          "name": "View people",
+          "description": "Lists the people in the workspace."
+        },
+        "listCycles": {
+          "name": "View cycles",
+          "description": "Lists the work cycles of a team."
+        },
+        "listDocuments": {
+          "name": "View documents",
+          "description": "Lists the documents in the workspace."
+        },
+        "saveIssue": {
+          "name": "Create or edit a task",
+          "description": "Creates a new task or changes an existing one."
+        },
+        "saveComment": {
+          "name": "Comment on a task",
+          "description": "Adds or edits a comment on a task."
+        }
+      },
+      "stripe": {
+        "retrieveBalance": {
+          "name": "View the balance",
+          "description": "Checks the balance of your Stripe account."
+        },
+        "listCustomers": {
+          "name": "View customers",
+          "description": "Lists and searches the customers in your account."
+        },
+        "listProducts": {
+          "name": "View products",
+          "description": "Lists the products in your catalog."
+        },
+        "listPrices": {
+          "name": "View prices",
+          "description": "Lists the prices of your products."
+        },
+        "listInvoices": {
+          "name": "View invoices",
+          "description": "Lists the invoices you issued."
+        },
+        "listPaymentIntents": {
+          "name": "View payments",
+          "description": "Lists payment attempts."
+        },
+        "listSubscriptions": {
+          "name": "View subscriptions",
+          "description": "Lists your customers' subscriptions."
+        },
+        "searchDocumentation": {
+          "name": "Search the documentation",
+          "description": "Looks things up in the official Stripe documentation."
+        },
+        "createCustomer": {
+          "name": "Create a customer",
+          "description": "Adds a new customer."
+        },
+        "createProduct": {
+          "name": "Create a product",
+          "description": "Adds a product to the catalog."
+        },
+        "createPrice": {
+          "name": "Create a price",
+          "description": "Sets a price for a product."
+        },
+        "createPaymentLink": {
+          "name": "Create a payment link",
+          "description": "Generates a link for someone to pay."
+        },
+        "createInvoice": {
+          "name": "Create an invoice",
+          "description": "Prepares an invoice for a customer."
+        },
+        "createRefund": {
+          "name": "Refund a payment",
+          "description": "Returns all or part of a payment."
+        },
+        "cancelSubscription": {
+          "name": "Cancel a subscription",
+          "description": "Ends a customer's subscription."
+        }
+      },
+      "atlassian": {
+        "search": {
+          "name": "Search Atlassian",
+          "description": "Searches Jira and Confluence tasks and pages."
+        },
+        "searchJiraIssues": {
+          "name": "Search Jira tasks",
+          "description": "Filters Jira tasks with a JQL query."
+        },
+        "getJiraIssue": {
+          "name": "View a Jira task",
+          "description": "Reads the details of a task."
+        },
+        "getConfluencePage": {
+          "name": "Read a Confluence page",
+          "description": "Opens a page and reads its content."
+        },
+        "createJiraIssue": {
+          "name": "Create a Jira task",
+          "description": "Creates a new task in a project."
+        },
+        "editJiraIssue": {
+          "name": "Edit a Jira task",
+          "description": "Changes the details of an existing task."
+        },
+        "addJiraComment": {
+          "name": "Comment on a Jira task",
+          "description": "Adds a comment to a task."
+        },
+        "transitionJiraIssue": {
+          "name": "Change a task status",
+          "description": "Moves a task to another status in its workflow."
+        },
+        "createConfluencePage": {
+          "name": "Create a Confluence page",
+          "description": "Creates a new page in a space."
+        },
+        "updateConfluencePage": {
+          "name": "Edit a Confluence page",
+          "description": "Changes the content of an existing page."
+        }
+      },
+      "todoist": {
+        "findTasks": {
+          "name": "Search tasks",
+          "description": "Finds tasks by text, project or filter."
+        },
+        "findTasksByDate": {
+          "name": "View tasks by date",
+          "description": "Lists the tasks for a day or a date range."
+        },
+        "findProjects": {
+          "name": "View projects",
+          "description": "Lists your projects."
+        },
+        "addTasks": {
+          "name": "Create tasks",
+          "description": "Adds new tasks."
+        },
+        "updateTasks": {
+          "name": "Edit tasks",
+          "description": "Changes the text, date or project of a task."
+        },
+        "completeTasks": {
+          "name": "Complete tasks",
+          "description": "Marks tasks as done."
+        },
+        "addProjects": {
+          "name": "Create projects",
+          "description": "Adds new projects."
+        },
+        "addComments": {
+          "name": "Comment on tasks",
+          "description": "Adds comments to a task or project."
+        }
+      }
     }
   }
 }

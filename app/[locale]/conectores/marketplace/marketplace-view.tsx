@@ -2,17 +2,18 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ArrowLeft, Check, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { FOCUS, LABEL, PageHeader, SECONDARY_BUTTON } from "@/app/workspace/workspace-ui";
 import { MCP_MARKETPLACE, MCP_MARKETPLACE_CATEGORIES, filterMcpMarketplace, type McpMarketplaceCategory } from "@/lib/mcp-marketplace";
 import { McpLogo } from "./mcp-logo";
+import { QuickConnect } from "./quick-connect";
 import { toolConnection, toolState, useMcpConnections, type McpToolState } from "./use-mcp-connections";
 
-/** /conectores/marketplace: catálogo con búsqueda y filtro por categoría. Cada tarjeta lleva al detalle, donde se conecta. */
+/** /conectores/marketplace: catálogo con búsqueda y filtro por categoría. Cada tarjeta lleva al detalle; el "+" conecta rápido en un alcance. */
 export function MarketplaceView() {
   const t = useTranslations("McpMarketplace");
-  const { load, connections, refresh } = useMcpConnections();
+  const { load, hasPlan, business, connections, refresh } = useMcpConnections();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<McpMarketplaceCategory | "all">("all");
   const descriptions = useMemo(() => Object.fromEntries(MCP_MARKETPLACE.map((item) => [item.id, t(`items.${item.id}.description`)])), [t]);
@@ -70,21 +71,20 @@ export function MarketplaceView() {
           {visible.map((item) => {
             const state = states.get(item.id) ?? "idle";
             return (
-              <li key={item.id} data-testid={`mcp-card-${item.id}`} data-state={state}>
+              <li key={item.id} data-testid={`mcp-card-${item.id}`} data-state={state} className="relative">
                 <Link href={`/conectores/marketplace/${item.id}`} aria-label={t("viewDetail", { name: item.name })}
                   className={`group flex h-full items-start gap-3.5 rounded-xl border bg-(--paper) p-4 transition-colors hover:border-(color:--ash-300) hover:bg-(--ash-50) ${FOCUS} ${state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
                   <McpLogo item={item} size={44} />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 pr-9">
                     <div className="flex items-center gap-2">
                       <h2 className="m-0 min-w-0 flex-1 truncate text-[15px] font-bold text-(color:--ink)">{item.name}</h2>
-                      {load === "loading" ? <LoaderCircle size={14} className="shrink-0 animate-spin text-(color:--muted) motion-reduce:animate-none" aria-hidden="true" /> : null}
-                      {state === "connected" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-(--lime) px-2 py-0.5 text-[11px] font-bold text-(color:--ink)"><Check size={11} strokeWidth={3} aria-hidden="true" />{t("statusConnected")}</span>}
                       {state === "error" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff6f5] px-2 py-0.5 text-[11px] font-bold text-[#8a1c12] ring-1 ring-[#f1c7c2]"><AlertTriangle size={11} aria-hidden="true" />{t("statusError")}</span>}
                     </div>
                     <p className="m-0 mt-1 line-clamp-2 text-[13px] leading-relaxed text-(color:--ash-700)">{descriptions[item.id]}</p>
                     <p className={`${LABEL} m-0 mt-2.5`}>{t(`categories.${item.category}`)}</p>
                   </div>
                 </Link>
+                <QuickConnect item={item} state={state} load={load} hasPlan={hasPlan} business={business} connections={connections} refresh={refresh} />
               </li>
             );
           })}

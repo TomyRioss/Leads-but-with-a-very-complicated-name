@@ -128,6 +128,10 @@
     "statusError": "Con error",
     "statusIdle": "Sin conectar",
     "viewDetail": "Ver {name}",
+    "quickConnect": "Conectar {name}",
+    "quickConnectIn": "Conectar en:",
+    "quickConnected": "Conectado: {name}",
+    "quickReconnect": "Reconectar {name}",
     "detailCapabilities": "Qué puede hacer Leadtita",
     "detailConfirm": "Leadtita siempre te muestra la acción y espera tu confirmación antes de ejecutarla.",
     "detailAvailable": "Dónde conectarla",
@@ -163,6 +167,253 @@
       "already": "Esta herramienta ya está conectada.",
       "business": "El negocio activo cambió. Revisá el estado y volvé a intentarlo.",
       "remove": "No pudimos desconectar la herramienta. Probá de nuevo."
+    },
+    "toolsTitle": "Herramientas que suma a Leadtita",
+    "toolsIntroConnected": "Estas son las herramientas que {name} le da hoy a Leadtita. Se leen del servidor de {name} y no se ejecuta nada al verlas.",
+    "toolsIntroReference": "Estas son algunas de las herramientas que {name} le suma a Leadtita al conectarlo.",
+    "toolsReferenceNote": "Lista de referencia; al conectar se muestran las herramientas reales.",
+    "toolsGenericNote": "Al conectar, se muestran acá las herramientas reales de {name}.",
+    "toolsScopeLabel": "Conexión",
+    "toolsLoading": "Leyendo las herramientas de {name}…",
+    "toolsError": "No pudimos leer las herramientas de {name}. Revisa la conexión y prueba de nuevo.",
+    "toolsErrorRate": "Hiciste demasiados pedidos seguidos. Espera un minuto y prueba de nuevo.",
+    "toolsEmpty": "{name} no publicó herramientas para esta conexión.",
+    "toolsRetry": "Reintentar",
+    "toolsRestricted": "Como integrante del equipo, solo ves y usás las herramientas de solo lectura.",
+    "toolsTruncated": "Mostramos las primeras {count} herramientas.",
+    "toolsCount": "{count, plural, one {# herramienta} other {# herramientas}}",
+    "toolsReadTitle": "Solo consultan",
+    "toolsWriteTitle": "Cambian datos",
+    "toolsReadBadge": "Solo lectura",
+    "toolsWriteBadge": "Modifica datos",
+    "toolsAutoRun": "Leadtita las ejecuta por su cuenta",
+    "toolsAskFirst": "Leadtita te pide confirmar cada una",
+    "toolsPermissionNote": "Según tu permiso en el chat ({permission}). Si Leadtita leyó contenido externo en la conversación, siempre te pide confirmar.",
+    "toolsShowMore": "Ver más",
+    "toolsShowLess": "Ver menos",
+    "itemTools": {
+      "notion": {
+        "search": {
+          "name": "Buscar en Notion",
+          "description": "Encuentra páginas, bases de datos y personas de tu espacio por palabra clave."
+        },
+        "fetch": {
+          "name": "Leer una página o base",
+          "description": "Abre una página o base de datos y lee su contenido."
+        },
+        "getComments": {
+          "name": "Ver comentarios",
+          "description": "Lee los comentarios y discusiones de una página."
+        },
+        "getUsers": {
+          "name": "Ver integrantes",
+          "description": "Lista las personas del espacio de trabajo."
+        },
+        "createPages": {
+          "name": "Crear páginas",
+          "description": "Crea páginas nuevas, por ejemplo propuestas o notas de seguimiento."
+        },
+        "updatePage": {
+          "name": "Editar una página",
+          "description": "Cambia el contenido o las propiedades de una página existente."
+        },
+        "movePages": {
+          "name": "Mover páginas",
+          "description": "Cambia de lugar páginas o bases dentro del espacio."
+        },
+        "duplicatePage": {
+          "name": "Duplicar una página",
+          "description": "Crea una copia de una página existente."
+        },
+        "createDatabase": {
+          "name": "Crear una base de datos",
+          "description": "Crea una base de datos nueva con sus columnas."
+        },
+        "createComment": {
+          "name": "Comentar una página",
+          "description": "Agrega un comentario a una página."
+        }
+      },
+      "linear": {
+        "listIssues": {
+          "name": "Buscar tareas",
+          "description": "Lista y filtra las tareas (issues) por equipo, estado o responsable."
+        },
+        "getIssue": {
+          "name": "Ver una tarea",
+          "description": "Lee el detalle de una tarea."
+        },
+        "listComments": {
+          "name": "Ver comentarios de una tarea",
+          "description": "Lee la conversación de una tarea."
+        },
+        "listProjects": {
+          "name": "Ver proyectos",
+          "description": "Lista los proyectos del espacio."
+        },
+        "listTeams": {
+          "name": "Ver equipos",
+          "description": "Lista los equipos del espacio."
+        },
+        "listUsers": {
+          "name": "Ver personas",
+          "description": "Lista las personas del espacio."
+        },
+        "listCycles": {
+          "name": "Ver ciclos",
+          "description": "Lista los ciclos de trabajo de un equipo."
+        },
+        "listDocuments": {
+          "name": "Ver documentos",
+          "description": "Lista los documentos del espacio."
+        },
+        "saveIssue": {
+          "name": "Crear o editar una tarea",
+          "description": "Crea una tarea nueva o cambia una existente."
+        },
+        "saveComment": {
+          "name": "Comentar una tarea",
+          "description": "Agrega o edita un comentario en una tarea."
+        }
+      },
+      "stripe": {
+        "retrieveBalance": {
+          "name": "Ver el saldo",
+          "description": "Consulta el saldo de tu cuenta de Stripe."
+        },
+        "listCustomers": {
+          "name": "Ver clientes",
+          "description": "Lista y busca los clientes de tu cuenta."
+        },
+        "listProducts": {
+          "name": "Ver productos",
+          "description": "Lista los productos de tu catálogo."
+        },
+        "listPrices": {
+          "name": "Ver precios",
+          "description": "Lista los precios de tus productos."
+        },
+        "listInvoices": {
+          "name": "Ver facturas",
+          "description": "Lista las facturas emitidas."
+        },
+        "listPaymentIntents": {
+          "name": "Ver pagos",
+          "description": "Lista los intentos de pago."
+        },
+        "listSubscriptions": {
+          "name": "Ver suscripciones",
+          "description": "Lista las suscripciones de tus clientes."
+        },
+        "searchDocumentation": {
+          "name": "Buscar en la documentación",
+          "description": "Consulta la documentación oficial de Stripe."
+        },
+        "createCustomer": {
+          "name": "Crear un cliente",
+          "description": "Da de alta un cliente nuevo."
+        },
+        "createProduct": {
+          "name": "Crear un producto",
+          "description": "Agrega un producto al catálogo."
+        },
+        "createPrice": {
+          "name": "Crear un precio",
+          "description": "Define un precio para un producto."
+        },
+        "createPaymentLink": {
+          "name": "Crear un link de pago",
+          "description": "Genera un enlace para que alguien pague."
+        },
+        "createInvoice": {
+          "name": "Crear una factura",
+          "description": "Prepara una factura para un cliente."
+        },
+        "createRefund": {
+          "name": "Reembolsar un pago",
+          "description": "Devuelve total o parcialmente un pago."
+        },
+        "cancelSubscription": {
+          "name": "Cancelar una suscripción",
+          "description": "Da de baja la suscripción de un cliente."
+        }
+      },
+      "atlassian": {
+        "search": {
+          "name": "Buscar en Atlassian",
+          "description": "Busca tareas y páginas de Jira y Confluence."
+        },
+        "searchJiraIssues": {
+          "name": "Buscar tareas de Jira",
+          "description": "Filtra tareas de Jira con una consulta JQL."
+        },
+        "getJiraIssue": {
+          "name": "Ver una tarea de Jira",
+          "description": "Lee el detalle de una tarea."
+        },
+        "getConfluencePage": {
+          "name": "Leer una página de Confluence",
+          "description": "Abre una página y lee su contenido."
+        },
+        "createJiraIssue": {
+          "name": "Crear una tarea de Jira",
+          "description": "Crea una tarea nueva en un proyecto."
+        },
+        "editJiraIssue": {
+          "name": "Editar una tarea de Jira",
+          "description": "Cambia los datos de una tarea existente."
+        },
+        "addJiraComment": {
+          "name": "Comentar una tarea de Jira",
+          "description": "Agrega un comentario a una tarea."
+        },
+        "transitionJiraIssue": {
+          "name": "Cambiar el estado de una tarea",
+          "description": "Mueve una tarea a otro estado del flujo."
+        },
+        "createConfluencePage": {
+          "name": "Crear una página de Confluence",
+          "description": "Crea una página nueva en un espacio."
+        },
+        "updateConfluencePage": {
+          "name": "Editar una página de Confluence",
+          "description": "Cambia el contenido de una página existente."
+        }
+      },
+      "todoist": {
+        "findTasks": {
+          "name": "Buscar tareas",
+          "description": "Encuentra tareas por texto, proyecto o filtro."
+        },
+        "findTasksByDate": {
+          "name": "Ver tareas por fecha",
+          "description": "Lista las tareas de un día o un rango de fechas."
+        },
+        "findProjects": {
+          "name": "Ver proyectos",
+          "description": "Lista tus proyectos."
+        },
+        "addTasks": {
+          "name": "Crear tareas",
+          "description": "Agrega tareas nuevas."
+        },
+        "updateTasks": {
+          "name": "Editar tareas",
+          "description": "Cambia el texto, la fecha o el proyecto de una tarea."
+        },
+        "completeTasks": {
+          "name": "Completar tareas",
+          "description": "Marca tareas como hechas."
+        },
+        "addProjects": {
+          "name": "Crear proyectos",
+          "description": "Agrega proyectos nuevos."
+        },
+        "addComments": {
+          "name": "Comentar tareas",
+          "description": "Agrega comentarios a una tarea o proyecto."
+        }
+      }
     }
   }
 }

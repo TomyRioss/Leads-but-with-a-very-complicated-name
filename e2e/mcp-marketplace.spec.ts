@@ -211,6 +211,102 @@ test.describe("desktop", () => {
     await expect(page.getByTestId("mcp-oauth-result")).toContainText("No pudimos completar la autorización");
   });
 
+  test("MARKETPLACE MCP: botón + conecta rápido eligiendo alcance sin navegar la tarjeta", async ({ page }) => {
+    const state = await setup(page);
+    await openGrid(page);
+    const plus = page.getByRole("button", { name: "Conectar Notion" });
+    await expect(plus).toBeEnabled();
+    const box = await plus.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(36);
+    expect(box?.height).toBeGreaterThanOrEqual(36);
+    await plus.click();
+    await expect(page).toHaveURL(/\/conectores\/marketplace$/);
+    const menu = page.getByTestId("mcp-quick-menu-notion");
+    await expect(menu.getByText("Conectar en:")).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Tu cuenta" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Negocio: Demo" })).toBeVisible();
+    await shot(page, "quick-menu", "desktop");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(plus).toBeFocused();
+    await plus.click();
+    await page.mouse.click(5, 5);
+    await expect(menu).toHaveCount(0);
+    await plus.click();
+    await menu.getByRole("menuitem", { name: "Negocio: Demo" }).click();
+    await expect(page).toHaveURL(/auth\.example\.test\/authorize/);
+    expect(state.posts).toEqual([{ id: "notion", scope: "business", businessId: business.id }]);
+  });
+
+  test("MARKETPLACE MCP: + en cuenta envía scope account; la tarjeta sigue llevando al detalle", async ({ page }) => {
+    const state = await setup(page);
+    await openGrid(page);
+    await page.getByRole("button", { name: "Conectar Miro" }).click();
+    await page.getByTestId("mcp-quick-menu-miro").getByRole("menuitem", { name: "Tu cuenta" }).click();
+    await expect(page).toHaveURL(/auth\.example\.test\/authorize/);
+    expect(state.posts).toEqual([{ id: "miro", scope: "account" }]);
+    await page.goto("/conectores/marketplace");
+    await page.getByTestId("mcp-card-miro").getByRole("link", { name: "Ver Miro" }).click();
+    await expect(page).toHaveURL(/\/conectores\/marketplace\/miro$/);
+  });
+
+  test("MARKETPLACE MCP: + muestra el error del servidor dentro del menú", async ({ page }) => {
+    await setup(page);
+    await openGrid(page);
+    await page.getByRole("button", { name: "Conectar Stripe" }).click();
+    await page.getByTestId("mcp-quick-menu-stripe").getByRole("menuitem", { name: "Tu cuenta" }).click();
+    await expect(page.getByTestId("mcp-quick-menu-stripe").getByRole("alert")).toHaveText("La herramienta rechazó el registro automático.");
+    await expect(page).toHaveURL(/\/conectores\/marketplace$/);
+  });
+
+  test("MARKETPLACE MCP: conectada muestra check lime que lleva al detalle y sin menú +", async ({ page }) => {
+    await setup(page, { connections: [conn({ id: "notionconn00001" })] });
+    await openGrid(page);
+    const check = page.getByTestId("mcp-quick-notion");
+    await expect(check).toHaveAttribute("data-kind", "connected");
+    await expect(check).toHaveAccessibleName("Conectado: Notion");
+    await expect(page.getByRole("button", { name: "Conectar Notion" })).toHaveCount(0);
+    await check.hover();
+    await expect(check.getByText("Conectado", { exact: true })).toBeVisible();
+    await shot(page, "quick-connected", "desktop");
+    await check.click();
+    await expect(page).toHaveURL(/\/conectores\/marketplace\/notion$/);
+  });
+
+  test("MARKETPLACE MCP: cargando el + queda deshabilitado sin spinner; si el estado falla sigue usable", async ({ page }) => {
+    const state = await setup(page);
+    await page.route("**/api/integrations/custom-mcp", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1500)); await route.fulfill({ status: 500, json: { error: "boom" } }); });
+    await page.goto("/conectores/marketplace");
+    const plus = page.getByRole("button", { name: "Conectar Notion" });
+    await expect(plus).toBeDisabled();
+    await expect(page.getByTestId("mcp-card-notion").locator(".animate-spin")).toHaveCount(0);
+    await expect(page.getByText("No pudimos cargar tus conexiones.")).toBeVisible();
+    await expect(plus).toBeEnabled();
+    await plus.click();
+    const menu = page.getByTestId("mcp-quick-menu-notion");
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await menu.getByRole("menuitem", { name: "Tu cuenta" }).click();
+    await expect(page).toHaveURL(/auth\.example\.test\/authorize/);
+    expect(state.posts).toEqual([{ id: "notion", scope: "account" }]);
+  });
+
+  test("MARKETPLACE MCP: + ofrece solo los alcances permitidos al rol", async ({ page }) => {
+    await setup(page, { owner: false });
+    await openGrid(page);
+    await page.getByRole("button", { name: "Conectar Notion" }).click();
+    const menu = page.getByTestId("mcp-quick-menu-notion");
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await expect(menu.getByRole("menuitem", { name: "Tu cuenta" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await setup(page, { plan: false, businessPlan: false });
+    await page.reload();
+    await page.getByRole("button", { name: "Conectar Notion" }).click();
+    await expect(page.getByTestId("mcp-quick-menu-notion").getByRole("menuitem")).toHaveCount(0);
+    await expect(page.getByTestId("mcp-quick-menu-notion").getByText("Necesitás un plan activo para conectar herramientas.")).toBeVisible();
+    await expect(page.getByTestId("mcp-quick-menu-notion").getByRole("link", { name: "Ver planes" })).toBeVisible();
+  });
+
   test("MARKETPLACE MCP: slug fuera del catálogo es 404", async ({ page }) => {
     await setup(page);
     await page.goto("/conectores/marketplace/herramienta-inexistente");
