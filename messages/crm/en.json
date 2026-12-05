@@ -29,7 +29,7 @@
     "listCancel": "Cancel",
     "listRename": "Rename list",
     "listDelete": "Delete list",
-    "listDeleteConfirm": "Delete the list \"{name}\"? Its contacts go back to General.",
+    "listDeleteConfirm": "Delete list",
     "listErrorName": "Choose a different name, up to 40 characters.",
     "listErrorLimit": "You reached the maximum number of lists.",
     "listErrorGeneric": "We could not save the list. Try again.",
@@ -54,7 +54,7 @@
     "emptyText": "Contacts come from your Lead Suite batches. Find customers with Leadtita and they show up in the CRM.",
     "emptyCta": "Find customers with Leadtita",
     "emptyFiltered": "No contact matches the search or the filter.",
-    "emptyList": "This list has no contacts. Move them from their profile.",
+    "emptyList": "This list has no contacts. Select contacts in General and use \"Move to list…\", or move them from their card.",
     "noBusinessTitle": "Pick or create a business",
     "noBusinessText": "The CRM works per business. Create one to start.",
     "noBusinessCta": "Go to My businesses",
@@ -124,6 +124,17 @@
       "noteDelete": "Delete the note",
       "noteDeleteConfirm": "Delete this note?",
       "noteError": "We could not save the note."
-    }
+    },
+    "listMenu": "Options for list {name}",
+    "listRenameField": "New name for list {name}",
+    "listRenameSave": "Save name",
+    "listDeleteTitle": "Delete the list \"{name}\"?",
+    "listDeleteText": "The contacts in this list are not deleted: they go back to General.",
+    "listErrorEmpty": "Enter a name for the list.",
+    "listErrorDuplicate": "You already have a list with that name.",
+    "moveToList": "Move to list…",
+    "moveMenu": "Choose the destination list",
+    "moveDone": "{count, plural, one {Moved # contact to {list}.} other {Moved # contacts to {list}.}}",
+    "moveError": "We could not move the contacts. Try again."
   }
 }

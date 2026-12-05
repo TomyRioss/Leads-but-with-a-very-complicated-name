@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
-import { Columns3, Contact, LayoutList, ListFilter, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { CRM_GENERAL_LIST, CRM_LISTS_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmPage, type CrmStage } from "@/lib/crm";
+import { Columns3, Contact, LayoutList, ListFilter, Search, X } from "lucide-react";
+import { CRM_GENERAL_LIST, CRM_MOVE_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmPage, type CrmStage } from "@/lib/crm";
 import { Link } from "@/i18n/navigation";
 import { readBusinessCache, subscribeBusinesses, useActiveBusinessId } from "@/app/active-business";
 import { useTeamAccess, withMemberBusinesses } from "@/app/team-access";
 import { EmptyState, ErrorBanner, LoadingState, PageHeader, PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { CrmKanban, crmUrl } from "./crm-kanban";
+import { CrmDrawer } from "./crm-drawer";
+import { CrmListTabs, MoveToListMenu } from "./crm-lists";
 import { CrmPanel } from "./crm-panel";
 import { CrmTable } from "./crm-table";
-import { FIELD_CLASS, GHOST_BUTTON, ICON_BUTTON, STAGE_DOT, TAB_FOCUS } from "./crm-parts";
+import { FIELD_CLASS, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS } from "./crm-parts";
 
 type View = "list" | "kanban";
 type Meta = { businessId: string; mode: CrmMode; canUnify: boolean; lists: CrmList[] };
@@ -21,7 +23,6 @@ const LIST_CACHE_MAX = 30;
 type ListResult = { key: string; scope: string; data: CrmPage | null; error: boolean };
 
 const SEGMENT = (on: boolean) => `inline-flex min-h-10 items-center gap-2 px-3.5 text-sm font-semibold ${on ? "bg-(--lime) text-(color:--ink)" : "bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`;
-const LIST_TAB = (on: boolean) => `min-h-10 shrink-0 rounded-lg border px-3.5 text-sm font-semibold ${on ? "border-(color:--lime-dark) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`;
 
 /** Un tablero por negocio activo: al cambiarlo todo el estado (lista, búsqueda, selección, ficha) vuelve a empezar. */
 export function CrmView() {
@@ -61,10 +62,8 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [metaKey, setMetaKey] = useState(0);
   const [notice, setNotice] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [listName, setListName] = useState("");
-  const [listError, setListError] = useState("");
+  const [moving, setMoving] = useState(false);
+  const [info, setInfo] = useState("");
   const [cache] = useState(() => new Map<string, CrmPage>());
 
   useEffect(() => {
@@ -120,7 +119,6 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const lists = meta?.lists ?? [];
   const canUnify = meta?.canUnify ?? canUnifyCrm(access.role);
   const noBusiness = meta !== null && !meta.businessId;
-  const activeList = lists.find((item) => item.id === list);
   const businessName = withMemberBusinesses(businessList?.businesses ?? [], access.memberships).find((item) => item.id === activeBusinessId)?.name ?? "";
   const total = view === "list" ? data?.totalItems : kanbanTotal?.key === kanbanKey ? kanbanTotal.total : undefined;
   const items = data?.items ?? [];
@@ -130,21 +128,31 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
     setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   }
 
-  async function submitList() {
-    setListError("");
-    const result = renaming && activeList
-      ? await requestJson<{ list: CrmList }>(`/api/crm/lists/${encodeURIComponent(activeList.id)}`, { method: "PATCH", body: JSON.stringify({ name: listName }) })
-      : await requestJson<{ list: CrmList }>("/api/crm/lists", { method: "POST", body: JSON.stringify({ name: listName }) });
-    if (!result.ok) { setListError(result.status === 409 ? t("listErrorLimit") : result.status === 400 ? t("listErrorName") : t("listErrorGeneric")); return; }
-    setCreating(false); setRenaming(false); setListName("");
-    if (!renaming) { setList(result.data.list.id); setPage(1); }
-    setMetaKey((value) => value + 1);
+  /** Cierra la ficha y devuelve el foco a la fila o tarjeta de la que se abrió. */
+  function closePanel() {
+    const id = activeId;
+    setActiveId("");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-contact-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
   }
-  async function deleteList() {
-    if (!activeList || !window.confirm(t("listDeleteConfirm", { name: activeList.name }))) return;
-    const result = await requestJson<{ ok: boolean }>(`/api/crm/lists/${encodeURIComponent(activeList.id)}`, { method: "DELETE" });
-    if (!result.ok) { setNotice(t("errSave")); return; }
-    setList(CRM_GENERAL_LIST); setPage(1); setMetaKey((value) => value + 1); reload();
+  function selectList(id: string) { setList(id); setPage(1); setSelected(new Set()); setInfo(""); }
+  function listsChanged() { cache.clear(); setMetaKey((value) => value + 1); reload(); }
+
+  // Mover la selección (acotada por pedido) a una lista: un POST por tanda de hasta CRM_MOVE_MAX contactos.
+  async function moveSelected(target: string) {
+    const ids = [...selected];
+    setMoving(true); setInfo(""); setNotice("");
+    let moved = 0;
+    for (let index = 0; index < ids.length; index += CRM_MOVE_MAX) {
+      const result = await requestJson<{ moved: number }>("/api/crm/move", { method: "POST", body: JSON.stringify({ ids: ids.slice(index, index + CRM_MOVE_MAX), list: target }) });
+      if (!result.ok) { setNotice(t("moveError")); break; }
+      moved += result.data.moved;
+    }
+    setMoving(false);
+    if (moved === 0) return;
+    cache.clear();
+    setSelected(new Set());
+    setInfo(t("moveDone", { count: moved, list: target === CRM_GENERAL_LIST ? t("listGeneral") : lists.find((item) => item.id === target)?.name ?? "" }));
+    reload();
   }
 
   const count = total !== undefined && total !== null ? t("count", { count: total }) : undefined;
@@ -163,7 +171,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
           {canUnify ? (
             <div role="group" aria-label={t("modeLabel")} className="inline-flex overflow-hidden rounded-lg border border-(color:--line)">
               {(["mine", "unified"] as const).map((value) => (
-                <button key={value} type="button" aria-pressed={mode === value} className={SEGMENT(mode === value)} onClick={() => { setMode(value); setList(CRM_GENERAL_LIST); setPage(1); setSelected(new Set()); setActiveId(""); }}>
+                <button key={value} type="button" aria-pressed={mode === value} className={SEGMENT(mode === value)} onClick={() => { setMode(value); setList(CRM_GENERAL_LIST); setPage(1); setSelected(new Set()); setActiveId(""); setInfo(""); }}>
                   {value === "mine" ? t("modeMine") : t("modeUnified")}
                 </button>
               ))}
@@ -197,43 +205,23 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
       ) : null}
 
       {showToolbar ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label={t("listsLabel")} className="flex min-w-0 flex-wrap items-center gap-2">
-            <button type="button" role="tab" aria-selected={list === CRM_GENERAL_LIST} className={LIST_TAB(list === CRM_GENERAL_LIST)} onClick={() => { setList(CRM_GENERAL_LIST); setPage(1); setRenaming(false); }}>{t("listGeneral")}</button>
-            {lists.map((item) => (
-              <button key={item.id} type="button" role="tab" aria-selected={list === item.id} className={`${LIST_TAB(list === item.id)} max-w-48 truncate`} onClick={() => { setList(item.id); setPage(1); setRenaming(false); }}>{item.name}</button>
-            ))}
-            <button type="button" aria-label={t("listAdd")} title={t("listAdd")} disabled={lists.filter((item) => item.mine).length >= CRM_LISTS_MAX} className={`${GHOST_BUTTON} size-10 px-0!`} onClick={() => { setCreating((open) => !open); setRenaming(false); setListName(""); setListError(""); }}><Plus size={16} aria-hidden="true" /></button>
-          </div>
-          {activeList ? (
-            <>
-              <button type="button" className={ICON_BUTTON} aria-label={t("listRename")} title={t("listRename")} onClick={() => { setRenaming(true); setCreating(false); setListName(activeList.name); setListError(""); }}><Pencil size={15} aria-hidden="true" /></button>
-              <button type="button" className={ICON_BUTTON} aria-label={t("listDelete")} title={t("listDelete")} onClick={() => void deleteList()}><Trash2 size={15} aria-hidden="true" /></button>
-            </>
-          ) : null}
-          {creating || renaming ? (
-            <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void submitList(); }}>
-              <input className={`${FIELD_CLASS} w-52`} value={listName} onChange={(event) => setListName(event.target.value)} placeholder={t("listNamePlaceholder")} aria-label={t("listNamePlaceholder")} maxLength={40} autoFocus required />
-              <button type="submit" className={`${PRIMARY_BUTTON} min-h-10!`}>{renaming ? t("listRename") : t("listCreate")}</button>
-              <button type="button" className={GHOST_BUTTON} onClick={() => { setCreating(false); setRenaming(false); setListError(""); }}>{t("listCancel")}</button>
-              {listError ? <span role="alert" className="text-xs text-[#8a1c12]">{listError}</span> : null}
-            </form>
-          ) : null}
-        </div>
+        <CrmListTabs lists={lists} active={list} onSelect={selectList} onListsChanged={listsChanged} onDeleted={(id) => { if (list === id) selectList(CRM_GENERAL_LIST); }} />
       ) : null}
 
       {notice ? <div className="mt-4"><ErrorBanner message={notice} onRetry={() => { setNotice(""); reload(); }} /></div> : null}
       {(metaFailed || (view === "list" && current?.error)) && !notice && !noBusiness ? <div className="mt-4"><ErrorBanner message={t("errLoad")} onRetry={() => { setMetaFailed(false); setResult(null); reload(); setMetaKey((value) => value + 1); }} /></div> : null}
 
       {showToolbar ? (
-        <div className="mt-4 flex items-start gap-4">
-          <div className="min-w-0 flex-1">
+        <div className="mt-4">
+          <div className="min-w-0">
             {selected.size > 0 && view === "list" ? (
               <p className="mb-3 flex items-center gap-3 text-sm font-semibold text-(color:--ink)" role="status">
                 {t("selected", { count: selected.size })}
+                <MoveToListMenu lists={lists} current={list} disabled={moving} onMove={(target) => void moveSelected(target)} />
                 <button type="button" className={`${GHOST_BUTTON} min-h-8! px-2! text-xs!`} onClick={() => setSelected(new Set())}><X size={14} aria-hidden="true" />{t("clearSelection")}</button>
               </p>
             ) : null}
+            {info ? <p role="status" data-move-info="" className="mb-3 text-sm font-semibold text-(color:--ink)">{info}</p> : null}
             {view === "kanban" ? (
               <CrmKanban queryKey={kanbanKey} query={kanbanQuery} reloadKey={reloadKey} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onLoaded={onKanbanLoaded} onMoved={reload} />
             ) : loading && !data ? (
@@ -255,7 +243,11 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
               </>
             ) : null}
           </div>
-          {activeId ? <CrmPanel key={activeId} leadId={activeId} lists={lists} showSeller={mode === "unified"} onChanged={reload} onClose={() => setActiveId("")} /> : null}
+          {activeId ? (
+            <CrmDrawer key={activeId} label={t("panel.label")} onClose={closePanel}>
+              <CrmPanel leadId={activeId} lists={lists} showSeller={mode === "unified"} onChanged={() => { cache.clear(); reload(); }} onClose={closePanel} />
+            </CrmDrawer>
+          ) : null}
         </div>
       ) : null}
     </div>

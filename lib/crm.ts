@@ -24,6 +24,8 @@ export const CRM_PAGE_SIZE = 25;
 export const CRM_LISTS_MAX = 20;
 export const CRM_LIST_NAME_MAX = 40;
 export const CRM_NOTE_MAX = 2000;
+/** Contactos por pedido de "Mover a lista" (selección masiva). */
+export const CRM_MOVE_MAX = 100;
 export const CRM_FIELDS_MAX = 12;
 export const CRM_FIELD_LABEL_MAX = 40;
 export const CRM_FIELD_VALUE_MAX = 200;
@@ -75,6 +77,13 @@ export function parseCrmListName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const name = clean(value, CRM_LIST_NAME_MAX + 1);
   return name && name.length <= CRM_LIST_NAME_MAX && name.toLowerCase() !== CRM_GENERAL_LIST ? name : null;
+}
+
+/** Ids de contactos a mover (únicos, 1 a CRM_MOVE_MAX) o null si es inválido. */
+export function parseCrmMoveIds(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > CRM_MOVE_MAX) return null;
+  if (!value.every((id) => typeof id === "string" && /^[a-z0-9]{1,32}$/i.test(id))) return null;
+  return [...new Set(value as string[])];
 }
 
 /** Cuerpo de nota o null si es inválido (vacío o demasiado largo). */

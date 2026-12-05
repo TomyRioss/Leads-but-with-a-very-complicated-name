@@ -29,7 +29,7 @@
     "listCancel": "Cancelar",
     "listRename": "Renombrar lista",
     "listDelete": "Eliminar lista",
-    "listDeleteConfirm": "¿Eliminar la lista \"{name}\"? Sus contactos vuelven a General.",
+    "listDeleteConfirm": "Eliminar lista",
     "listErrorName": "Elegí un nombre distinto, de hasta 40 caracteres.",
     "listErrorLimit": "Llegaste al máximo de listas.",
     "listErrorGeneric": "No pudimos guardar la lista. Probá de nuevo.",
@@ -54,7 +54,7 @@
     "emptyText": "Los contactos salen de tus lotes de Lead Suite. Buscá clientes con Leadtita y aparecen en el CRM.",
     "emptyCta": "Buscar clientes con Leadtita",
     "emptyFiltered": "Ningún contacto coincide con la búsqueda o el filtro.",
-    "emptyList": "Esta lista no tiene contactos. Movelos desde su ficha.",
+    "emptyList": "Esta lista no tiene contactos. Seleccioná contactos en General y usá \"Mover a lista…\", o movelos desde su ficha.",
     "noBusinessTitle": "Elegí o creá un negocio",
     "noBusinessText": "El CRM funciona por negocio. Creá uno para empezar.",
     "noBusinessCta": "Ir a Mis negocios",
@@ -124,6 +124,17 @@
       "noteDelete": "Eliminar la nota",
       "noteDeleteConfirm": "¿Eliminar esta nota?",
       "noteError": "No pudimos guardar la nota."
-    }
+    },
+    "listMenu": "Opciones de la lista {name}",
+    "listRenameField": "Nuevo nombre de la lista {name}",
+    "listRenameSave": "Guardar nombre",
+    "listDeleteTitle": "¿Eliminar la lista \"{name}\"?",
+    "listDeleteText": "Los contactos de esta lista no se borran: vuelven a General.",
+    "listErrorEmpty": "Escribí un nombre para la lista.",
+    "listErrorDuplicate": "Ya tenés una lista con ese nombre.",
+    "moveToList": "Mover a lista…",
+    "moveMenu": "Elegí la lista de destino",
+    "moveDone": "{count, plural, one {Moviste # contacto a {list}.} other {Moviste # contactos a {list}.}}",
+    "moveError": "No pudimos mover los contactos. Probá de nuevo."
   }
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { canUnifyCrm, CRM_GENERAL_LIST, CRM_LISTS_MAX, CRM_PAGE_SIZE, crmMineClause, readCrmFields, stageToStatus, type CrmContact, type CrmCustomField, type CrmDetail, type CrmList, type CrmMode, type CrmNote, type CrmPage, type CrmStage } from "@/lib/crm";
+import { canUnifyCrm, CRM_GENERAL_LIST, CRM_LISTS_MAX, CRM_MOVE_MAX, CRM_PAGE_SIZE, crmMineClause, readCrmFields, stageToStatus, type CrmContact, type CrmCustomField, type CrmDetail, type CrmList, type CrmMode, type CrmNote, type CrmPage, type CrmStage } from "@/lib/crm";
 import { fromPbDate, isContactStatus, normalizeChannel, normalizeLeadStatus, type LeadContactStatus } from "@/lib/lead-suite";
 import { getUserLead, listLeadContacts, withArchiveFilter } from "@/lib/server/lead-suite";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -29,6 +29,7 @@ const ACTIVITY_SAMPLE = 200;
 const LEAD_FIELDS = "id,name,phone,category,contact_status,last_contacted_at,crm_list,expand.batch.created_by";
 const DETAIL_FIELDS = `${LEAD_FIELDS},email,website,address,crm_fields,created_at,created,updated`;
 const NOTES_MAX = 100;
+const MOVE_BATCH = 10;
 
 export type CrmAccess = { mode: CrmMode; canUnify: boolean };
 export class CrmError extends Error {
@@ -246,6 +247,26 @@ export async function setCrmList(scope: BusinessScope, leadId: string, listId: s
   return target;
 }
 
+/** Mueve varios contactos a una lista en un pedido: una consulta con el alcance del actor y los PATCH en tandas acotadas. Devuelve cuántos movió. */
+export async function moveCrmContacts(scope: BusinessScope, leadIds: string[], listId: string): Promise<number> {
+  if (!scope.businessId) throw new CrmError("not_found", 404);
+  const ids = [...new Set(leadIds)].slice(0, CRM_MOVE_MAX);
+  const target = listId === CRM_GENERAL_LIST ? "" : listId;
+  if (target) await requireUsableList(scope, target);
+  const found = await withScope(scope, (f) => pocketBaseFetch<List<{ id: string }>>(listPath("leads", {
+    filter: `(${ids.map((id) => `id = ${quote(id)}`).join(" || ")}) && ${f.lead}`,
+    perPage: String(ids.length),
+    skipTotal: "1",
+    fields: "id",
+  })));
+  if (!found.items.length) throw new CrmError("not_found", 404);
+  const body = JSON.stringify({ crm_list: target });
+  for (let index = 0; index < found.items.length; index += MOVE_BATCH) {
+    await Promise.all(found.items.slice(index, index + MOVE_BATCH).map((row) => pocketBaseFetch(recordPath("leads", row.id), { method: "PATCH", body })));
+  }
+  return found.items.length;
+}
+
 /** Reemplaza los campos extra del contacto (ya validados con parseCrmFields). */
 export async function setCrmFields(scope: BusinessScope, leadId: string, fields: CrmCustomField[]): Promise<CrmCustomField[]> {
   const lead = await requireLead(scope, leadId);
@@ -265,6 +286,8 @@ export async function createCrmList(scope: BusinessScope, name: string): Promise
 
 export async function renameCrmList(scope: BusinessScope, listId: string, name: string): Promise<CrmList> {
   const row = await requireUsableList(scope, listId);
+  const mine = await listCrmLists(scope, "mine");
+  if (mine.some((item) => item.id !== row.id && item.name.toLowerCase() === name.toLowerCase())) throw new CrmError("invalid", 400);
   await pocketBaseFetch(recordPath("crm_lists", row.id), { method: "PATCH", body: JSON.stringify({ name }) });
   return { id: row.id, name, mine: row.created_by === scopeActorId(scope) };
 }

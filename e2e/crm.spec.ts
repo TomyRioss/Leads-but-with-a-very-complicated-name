@@ -19,8 +19,10 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
   const contacts = seed();
   // Demora de la respuesta por lista (id de lista o "general"), modificable durante el test.
   const delays: Record<string, number> = {};
-  const lists = [{ id: "list0000000001a", name: "VIP", mine: true }];
+  const lists = [{ id: "list0000000001a", name: "VIP", mine: true }, { id: "list0000000002b", name: "Fríos", mine: true }];
   const patches: { id: string; body: Record<string, unknown> }[] = [];
+  const listCalls: { method: string; id: string; body: Record<string, unknown> | null }[] = [];
+  const moves: { ids: string[]; list: string }[] = [];
   const modes: string[] = [];
   await page.addInitScript((email) => { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); localStorage.removeItem("leadta.crmView"); }, user.email);
   await page.route(/\/api\//, (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
@@ -61,7 +63,29 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
       patches.push({ id: detail[1], body });
       const contact = contacts.find((item) => item.id === detail[1]);
       if (contact && typeof body.stage === "string") contact.stage = body.stage;
+      if (contact && typeof body.list === "string") contact.listId = body.list === "general" ? "" : body.list;
       return route.fulfill({ json: { ok: true } });
+    }
+    const listItem = path.match(/^\/api\/crm\/lists\/([a-z0-9]+)$/i);
+    if (listItem && (request.method() === "PATCH" || request.method() === "DELETE")) {
+      const body = request.method() === "PATCH" ? request.postDataJSON() as { name: string } : null;
+      listCalls.push({ method: request.method(), id: listItem[1], body });
+      const index = lists.findIndex((item) => item.id === listItem[1]);
+      if (index < 0) return route.fulfill({ status: 404, json: { error: "not_found" } });
+      if (body) {
+        if (lists.some((item) => item.id !== listItem[1] && item.name.toLowerCase() === body.name.toLowerCase())) return route.fulfill({ status: 400, json: { error: "generic" } });
+        lists[index].name = body.name;
+        return route.fulfill({ json: { list: lists[index] } });
+      }
+      for (const contact of contacts) if (contact.listId === listItem[1]) contact.listId = "";
+      lists.splice(index, 1);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === "/api/crm/move" && request.method() === "POST") {
+      const body = request.postDataJSON() as { ids: string[]; list: string };
+      moves.push(body);
+      for (const contact of contacts) if (body.ids.includes(contact.id)) contact.listId = body.list === "general" ? "" : body.list;
+      return route.fulfill({ json: { moved: body.ids.length } });
     }
     if (path === "/api/crm/lists" && request.method() === "POST") {
       const { name } = request.postDataJSON() as { name: string };
@@ -72,7 +96,7 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
     }
     return route.fulfill({ status: 404, json: { error: "not_found" } });
   });
-  return { patches, modes, delays };
+  return { patches, modes, delays, listCalls, moves };
 }
 
 const VIP = "list0000000001a";
@@ -97,6 +121,7 @@ test.describe("CRM sin sesión", () => {
     expect((await request.post("/api/crm/lists", { data: { name: "VIP" } })).status()).toBe(401);
     expect((await request.patch("/api/crm/lists/abcdefghijklmno", { data: { name: "VIP" } })).status()).toBe(401);
     expect((await request.delete("/api/crm/lists/abcdefghijklmno")).status()).toBe(401);
+    expect((await request.post("/api/crm/move", { data: { ids: ["abcdefghijklmno"], list: "general" } })).status()).toBe(401);
   });
 
   test("/crm sin sesión vuelve a la landing", async ({ page }) => {
@@ -175,6 +200,142 @@ test.describe("CRM con sesión simulada", () => {
     await panel.getByLabel("Etapa").selectOption("won");
     await expect.poll(() => patches.length).toBe(1);
     expect(patches[0]).toEqual({ id: "lead00000000002", body: { stage: "won" } });
+  });
+
+  test("listas: renombrar desde el menú ⋯ de la pestaña (edición inline), con validación", async ({ page }) => {
+    const { listCalls } = await mockCrm(page);
+    await page.goto("/crm");
+    const tab = page.locator('[data-list-tab="list0000000001a"]');
+    await tab.hover();
+    await tab.getByRole("button", { name: "Opciones de la lista VIP" }).click();
+    await page.getByRole("menuitem", { name: "Renombrar lista" }).click();
+    const input = page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" });
+    await expect(input).toBeFocused();
+    // Vacío y repetido ("Fríos" ya existe, sin importar mayúsculas) no llegan al servidor.
+    await input.fill("   ");
+    await page.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Escribí un nombre" })).toBeVisible();
+    await input.fill("fríos");
+    await page.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Ya tenés una lista con ese nombre" })).toBeVisible();
+    await input.fill("General");
+    await page.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Elegí un nombre distinto" })).toBeVisible();
+    expect(listCalls).toHaveLength(0);
+    // Escape cancela sin cambios; Enter guarda.
+    await input.press("Escape");
+    await expect(page.getByRole("tab", { name: "VIP" })).toBeVisible();
+    await page.getByRole("tab", { name: "VIP" }).dblclick();
+    await page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" }).fill("Super Leads");
+    await page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" }).press("Enter");
+    await expect(page.getByRole("tab", { name: "Super Leads" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "VIP", exact: true })).toHaveCount(0);
+    expect(listCalls).toEqual([{ method: "PATCH", id: "list0000000001a", body: { name: "Super Leads" } }]);
+  });
+
+  test("listas: eliminar pide confirmación (diálogo) y los contactos vuelven a General", async ({ page }) => {
+    const { listCalls } = await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("tab", { name: "VIP" }).click();
+    await expect(page.locator("tbody tr", { hasText: "Boutique VIP" })).toHaveCount(1);
+    await page.getByRole("button", { name: "Opciones de la lista VIP" }).click();
+    await page.getByRole("menuitem", { name: "Eliminar lista" }).click();
+    const dialog = page.getByRole("dialog", { name: /Eliminar la lista "VIP"/ });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("vuelven a General")).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancelar" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(listCalls).toHaveLength(0);
+    await page.getByRole("button", { name: "Opciones de la lista VIP" }).click();
+    await page.getByRole("menuitem", { name: "Eliminar lista" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Eliminar lista" }).click();
+    await expect(page.getByRole("tab", { name: "VIP" })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("tbody tr", { hasText: "Boutique VIP" })).toHaveCount(1);
+    expect(listCalls).toEqual([{ method: "DELETE", id: "list0000000001a", body: null }]);
+  });
+
+  test("mover contactos: selección masiva > Mover a lista… y selector de lista en la ficha", async ({ page }) => {
+    const { moves, patches } = await mockCrm(page);
+    await page.goto("/crm");
+    await expect(page.locator("tbody tr")).toHaveCount(3);
+    await page.getByRole("checkbox", { name: "Seleccionar Café Uno" }).check();
+    await page.getByRole("checkbox", { name: "Seleccionar Café Dos" }).check();
+    await expect(page.getByRole("status").filter({ hasText: "2 seleccionados" })).toBeVisible();
+    await page.getByRole("button", { name: "Mover a lista…" }).click();
+    await expect(page.getByRole("menuitem", { name: "General" })).toBeDisabled();
+    await page.getByRole("menuitem", { name: "Fríos" }).click();
+    await expect(page.locator("[data-move-info]")).toHaveText("Moviste 2 contactos a Fríos.");
+    expect(moves).toEqual([{ ids: ["lead00000000001", "lead00000000002"], list: "list0000000002b" }]);
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+    await page.getByRole("tab", { name: "Fríos" }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    // Desde la ficha: el selector de lista mueve el contacto a General.
+    await page.locator("tbody tr", { hasText: "Café Uno" }).click();
+    const panel = page.locator("[data-crm-panel]");
+    await panel.getByLabel("Lista").selectOption("general");
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toEqual({ id: "lead00000000001", body: { list: "general" } });
+    await panel.getByRole("button", { name: "Cerrar ficha" }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(1);
+  });
+
+  test("ficha como cajón lateral: clic en la fila (no en el checkbox), Enter, Esc, clic afuera y X", async ({ page }) => {
+    await mockCrm(page);
+    await page.goto("/crm");
+    const row = page.locator("tbody tr", { hasText: "Café Dos" });
+    const drawer = page.locator("[data-crm-drawer]");
+    await expect(row).toHaveCSS("cursor", "pointer");
+    // El checkbox no abre la ficha.
+    await row.getByRole("checkbox").check();
+    await expect(drawer).toHaveCount(0);
+    await row.getByRole("checkbox").uncheck();
+    // Clic en cualquier celda (acá "Última actividad") abre el cajón a la derecha.
+    await row.locator("td").last().click();
+    await expect(drawer).toBeVisible();
+    const box = await drawer.boundingBox();
+    const viewport = page.viewportSize()!;
+    expect(box!.x + box!.width).toBeCloseTo(viewport.width, 0);
+    expect(box!.width).toBeGreaterThanOrEqual(420);
+    expect(box!.width).toBeLessThanOrEqual(480);
+    await expect(drawer.getByRole("heading", { name: "Café Dos" })).toBeVisible();
+    await page.screenshot({ path: "test-results/crm-drawer-open.png" });
+    // Foco atrapado: Tab nunca sale del cajón.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest("[data-crm-drawer]")))).toBe(true);
+    }
+    // Esc cierra y el foco vuelve a la fila.
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(row).toBeFocused();
+    // Enter sobre la fila enfocada abre; clic en el fondo cierra.
+    await page.keyboard.press("Enter");
+    await expect(drawer).toBeVisible();
+    await page.mouse.click(40, 300);
+    await expect(drawer).toHaveCount(0);
+    await expect(row).toBeFocused();
+    // La X cierra.
+    await row.click();
+    await drawer.getByRole("button", { name: "Cerrar ficha" }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(row).toBeFocused();
+  });
+
+  test("ficha como cajón: la tarjeta del kanban lo abre y en móvil ocupa toda la pantalla", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Kanban" }).click();
+    const card = page.locator('[data-contact-id="lead00000000001"]');
+    await card.click();
+    const drawer = page.locator("[data-crm-drawer]");
+    await expect(drawer).toBeVisible();
+    expect((await drawer.boundingBox())!.width).toBeCloseTo(390, 0);
+    await page.screenshot({ path: "test-results/crm-drawer-mobile.png" });
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(card).toBeFocused();
   });
 
   test("kanban: columnas por etapa y arrastrar cambia la etapa", async ({ page }) => {

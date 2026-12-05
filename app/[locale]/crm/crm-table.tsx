@@ -15,7 +15,8 @@ type Props = {
   onOpen: (contact: CrmContact) => void;
 };
 
-const CELL = "px-3 py-2.5 align-middle";
+// Los selectores globales de table/td (globals.css) fijan min-width 1160px y nowrap: acá se anulan para que la tabla entre en su contenedor.
+const CELL = "px-3 py-2.5 align-middle min-w-0! max-w-none! whitespace-normal!";
 
 export function CrmTable({ items, selected, activeId, showSeller, onToggle, onToggleAll, onOpen }: Props) {
   const t = useTranslations("Crm");
@@ -29,10 +30,10 @@ export function CrmTable({ items, selected, activeId, showSeller, onToggle, onTo
 
   return (
     <div className="overflow-x-auto rounded-xl border border-(color:--line) bg-(--paper)">
-      <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+      <table className="w-full min-w-[640px]! border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-(color:--line) bg-(--ash-50) text-xs font-semibold text-(color:--muted)">
-            <th scope="col" className="w-12 px-3 py-2.5">
+            <th scope="col" className="w-12 min-w-0! px-3 py-2.5">
               <input ref={allRef} type="checkbox" className="size-4 accent-(--lime-dark)" checked={allChecked} aria-label={t("colSelectAll")} onChange={(event) => onToggleAll(event.target.checked)} />
             </th>
             <th scope="col" className="px-3 py-2.5 font-semibold">{t("colContact")}</th>
@@ -46,12 +47,14 @@ export function CrmTable({ items, selected, activeId, showSeller, onToggle, onTo
             const label = item.name || item.phone || t("noName");
             const isActive = item.id === activeId;
             return (
-              <tr key={item.id} data-contact-id={item.id} aria-selected={isActive} onClick={() => onOpen(item)} className={`cursor-pointer border-b border-(color:--line) last:border-b-0 hover:bg-(--ash-50) ${isActive ? "bg-(--lime)/20" : ""}`}>
+              <tr key={item.id} data-contact-id={item.id} tabIndex={0} aria-selected={isActive} onClick={() => onOpen(item)}
+                onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(item); } }}
+                className={`cursor-pointer border-b border-(color:--line) last:border-b-0 hover:bg-(--ash-50) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(color:--ink) ${isActive ? "bg-(--lime)/20" : ""}`}>
                 <td className={`${CELL} w-12`} onClick={(event) => event.stopPropagation()}>
                   <input type="checkbox" className="size-4 accent-(--lime-dark)" checked={selected.has(item.id)} aria-label={t("colSelect", { name: label })} onChange={() => onToggle(item.id)} />
                 </td>
                 <td className={CELL}>
-                  <button type="button" onClick={(event) => { event.stopPropagation(); onOpen(item); }} className={`flex w-full min-w-0 items-center gap-3 rounded-md text-left ${TAB_FOCUS}`}>
+                  <button type="button" tabIndex={-1} onClick={(event) => { event.stopPropagation(); onOpen(item); }} className={`flex w-full min-w-0 items-center gap-3 rounded-md text-left ${TAB_FOCUS}`}>
                     <Avatar name={label} />
                     <span className="min-w-0">
                       <span className="block truncate font-semibold text-(color:--ink)">{item.phone || t("noPhone")}</span>

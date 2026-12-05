@@ -23,7 +23,7 @@ type Props = {
   onClose: () => void;
 };
 
-/** Ficha lateral del contacto: acciones, etapa y pestañas Información / Actividad / Notas (GET/PATCH /api/crm/[id]). */
+/** Ficha del contacto (dentro del cajón lateral CrmDrawer): acciones, etapa y pestañas Información / Actividad / Notas (GET/PATCH /api/crm/[id]). */
 export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Props) {
   const t = useTranslations("Crm.panel");
   const root = useTranslations("Crm");
@@ -73,7 +73,7 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
   const tabIds = (tabName: Tab) => ({ tab: `${baseId}-tab-${tabName}`, panel: `${baseId}-panel-${tabName}` });
 
   return (
-    <aside aria-label={t("label")} data-crm-panel="" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-(--paper) lg:static lg:inset-auto lg:z-auto lg:max-h-[calc(100dvh-8rem)] lg:w-96 lg:shrink-0 lg:rounded-xl lg:border lg:border-(color:--line)">
+    <aside aria-label={t("label")} data-crm-panel="" className="flex h-full flex-col overflow-hidden bg-(--paper)">
       <div className="flex items-start gap-3 border-b border-(color:--line) p-4">
         {contact ? <Avatar name={title} size="lg" /> : <span className="size-14 shrink-0 rounded-full bg-(--ash-100)" aria-hidden="true" />}
         <div className="min-w-0 flex-1">
