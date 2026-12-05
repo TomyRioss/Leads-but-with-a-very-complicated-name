@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { AtSign, ChevronRight, Copy, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
+import { AtSign, Check, ChevronRight, Copy, LayoutDashboard, Lightbulb, LoaderCircle, Maximize2, Search, Sparkles, Star, X, Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { useActiveBusinessId } from "@/app/active-business";
 import { getMessageModelPresets } from "@/lib/message-model-presets";
 import { getOwner, subscribe } from "@/lib/client/swr-cache";
 import { prefetch, useSwr } from "@/lib/client/use-swr";
+import { ModelLegend, ModelText } from "./message-model-text";
 import { LEAD_DRAG_TYPE, requestLeadMention, type MentionLeadOption } from "@/app/[locale]/lead-suite/lead-mention-popover";
 import { invalidateSidebarLeads, messageModelsQuery, SIDEBAR_VIEWS, sidebarSearchQuery, sidebarViewQuery, type MessageModel, type SidebarView } from "./leads-sidebar-queries";
 
@@ -42,6 +43,7 @@ function subscribeOpen(listener: () => void) {
 export function LeadsSidebar() {
   const t = useTranslations("leadSuiteChat.leadsSidebar");
   const ts = useTranslations("leadSuiteChat");
+  const tm = useTranslations("leadtitaModels");
   const locale = useLocale();
   const presetModels = useMemo<MessageModel[]>(() => getMessageModelPresets(locale).map((preset) => ({ ...preset, isDefault: false })), [locale]);
   const open = useSyncExternalStore(subscribeOpen, readOpen, () => false);
@@ -53,6 +55,8 @@ export function LeadsSidebar() {
   const [lastSearch, setLastSearch] = useState<Lead[]>([]);
   const [modelsAction, setModelsAction] = useState(false);
   const [expandedModel, setExpandedModel] = useState<MessageModel | null>(null);
+  const [openContexts, setOpenContexts] = useState<ReadonlySet<string>>(new Set());
+  const [usingPreset, setUsingPreset] = useState<string | null>(null);
   const [modelError, setModelError] = useState("");
   const [addingModel, setAddingModel] = useState(false);
   const [editingModel, setEditingModel] = useState<string | null>(null);
@@ -135,11 +139,18 @@ export function LeadsSidebar() {
       if (method === "DELETE") modelsSwr.mutate((data) => ({ items: data.items.filter((item) => item.id !== payload.id) }));
       else {
         const saved = await response.json() as { item: MessageModel };
-        modelsSwr.mutate((data) => ({ items: method === "POST" ? [saved.item, ...data.items] : data.items.map((item) => item.id === saved.item.id ? saved.item : { ...item, isDefault: saved.item.isDefault ? false : item.isDefault }) }));
+        modelsSwr.mutate((data) => ({ items: method === "POST" ? [saved.item, ...data.items.filter((item) => item.id !== saved.item.id).map((item) => saved.item.isDefault ? { ...item, isDefault: false } : item)] : data.items.map((item) => item.id === saved.item.id ? saved.item : { ...item, isDefault: saved.item.isDefault ? false : item.isDefault }) }));
       }
       return true;
     } catch { setModelError(t(errorKey)); return false; }
     finally { setModelsAction(false); }
+  }
+
+  /** "Usar este modelo": guarda una copia propia ya marcada por defecto (POST existente con isDefault); Leadtita redacta con el modelo por defecto. */
+  async function applyPreset(model: MessageModel) {
+    setUsingPreset(model.id);
+    await updateModel("POST", { name: model.name, text: model.text, isDefault: true }, "modelError");
+    setUsingPreset(null);
   }
 
   async function saveModel(event: FormEvent<HTMLFormElement>) {
@@ -228,6 +239,7 @@ export function LeadsSidebar() {
           <p>{t("nameGenerated")}</p>
           <div><button type="submit" disabled={modelsAction || !modelText.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModel")}</button><button type="button" onClick={() => { setAddingModel(false); setModelText(""); }}>{t("cancel")}</button></div>
         </form> : <button type="button" className="leads-sidebar__add-model" onClick={() => setAddingModel(true)}><Plus aria-hidden="true" size={16} />{t("addModel")}</button>}
+        <ModelLegend auto={tm("legendAuto")} manual={tm("legendManual")} use={tm("legendUse")} />
         <ul className="leads-sidebar__model-list">
           {(modelsStatus === "ready" ? models : []).map((model) => <li key={model.id} className="leads-sidebar__model">
                 <div className="leads-sidebar__model-heading"><strong>{model.name}</strong>{model.isDefault ? <span className="leads-sidebar__default">{t("defaultBadge")}</span> : null}</div>
@@ -242,16 +254,34 @@ export function LeadsSidebar() {
                   <div><button type="submit" disabled={modelsAction || !editModelName.trim()}>{modelsAction ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={14} /> : null}{t("saveModelName")}</button><button type="button" onClick={() => setEditingModel(null)}>{t("cancel")}</button></div>
                 </form> : null}
               </li>)}
-          {presetModels.map((model) => <li key={model.id} className="leads-sidebar__model" data-preset="">
-            <div className="leads-sidebar__model-heading"><strong>{model.name}</strong><span className="shrink-0 rounded-full bg-(--ash-150) px-[7px] py-[3px] text-[10px] font-bold text-(color:--ash-700)">{t("presetBadge")}</span></div>
-            {model.scope ? <p className="m-0 mt-0.5 text-[11px] leading-snug text-(color:--ash-600)">{model.scope}</p> : null}
-            <button type="button" className="leads-sidebar__model-preview" onClick={() => setExpandedModel(model)} aria-label={t("readFullMessage", { name: model.name })}>{model.text}</button>
-            <button type="button" disabled={modelsAction || modelsStatus !== "ready"} onClick={() => void updateModel("POST", { name: model.name, text: model.text }, "modelError")} className="flex min-h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-(--ash-300) bg-(--paper) px-3 py-1.5 text-xs font-semibold text-(color:--ink) transition-colors hover:bg-(--ash-100) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--lime-dark) disabled:cursor-wait disabled:opacity-55"><Copy aria-hidden="true" size={14} />{t("duplicateModel")}</button>
-            {model.context ? <details className="group mt-2.5 text-[11px] leading-normal text-(color:--ash-600)">
-              <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded font-semibold text-(color:--ash-600) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-(color:--lime-dark) [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" size={13} className="transition-transform group-open:rotate-90" />{t("presetContext")}</summary>
-              <p className="m-0 mt-1.5 whitespace-pre-wrap border-l-2 border-(--lime) pl-2.5">{model.context}</p>
-            </details> : null}
-          </li>)}
+          {presetModels.map((model) => {
+            const saved = models.find((item) => item.text === model.text);
+            const inUse = saved?.isDefault === true;
+            const replacesDefault = !inUse && models.some((item) => item.isDefault);
+            const contextOpen = openContexts.has(model.id);
+            return <li key={model.id} data-preset="" className={`flex flex-col gap-2.5 rounded-xl border bg-(--paper) p-3 transition-[border-color,box-shadow] duration-150 hover:border-(--ash-400) hover:shadow-[0_2px_10px_rgb(23_25_24/8%)] focus-within:border-(--lime-dark) ${inUse ? "border-(--lime-dark) shadow-[0_0_0_1px_var(--lime-dark)]" : "border-(--line)"}`}>
+              <div>
+                <div className="leads-sidebar__model-heading"><strong>{model.name}</strong><span className="shrink-0 rounded-full bg-(--ash-150) px-[7px] py-[3px] text-[10px] font-bold text-(color:--ash-700)">{t("presetBadge")}</span></div>
+                {model.scope ? <p className="m-0 mt-0.5 text-[11px] leading-snug text-(color:--ash-600)">{model.scope}</p> : null}
+              </div>
+              <button type="button" onClick={() => setExpandedModel(model)} aria-label={t("readFullMessage", { name: model.name })} className="group/preview block w-full cursor-zoom-in rounded-lg bg-(--ash-50) p-2.5 text-left text-[12.5px] leading-[1.75] text-(color:--ash-700) transition-colors hover:bg-(--ash-100) hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--lime-dark)">
+                <span className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere]"><ModelText text={model.text} /></span>
+                <span className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-(color:--ash-600) group-hover/preview:text-(color:--ink)"><Maximize2 aria-hidden="true" size={12} />{tm("viewFull")}</span>
+              </button>
+              {model.context ? <button type="button" aria-expanded={contextOpen} onClick={() => setOpenContexts((current) => { const next = new Set(current); if (!next.delete(model.id)) next.add(model.id); return next; })} className="block w-full cursor-pointer rounded-sm border-0 border-l-2 border-solid border-(--lime) bg-transparent py-0.5 pr-1 pl-2.5 text-left text-[11.5px] leading-normal text-(color:--ash-600) transition-colors hover:text-(color:--ash-800) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--lime-dark)">
+                <span className="flex items-center gap-1 font-bold text-(color:--ink)"><Lightbulb aria-hidden="true" size={13} />{t("presetContext")}<ChevronRight aria-hidden="true" size={13} className={`ml-auto transition-transform ${contextOpen ? "rotate-90" : ""}`} /></span>
+                <span className={`mt-0.5 whitespace-pre-wrap ${contextOpen ? "block" : "line-clamp-2"}`}>{model.context}</span>
+              </button> : null}
+              <div className="grid gap-1.5">
+                <button type="button" disabled={modelsAction || modelsStatus !== "ready" || inUse} onClick={() => void applyPreset(model)} title={tm("useHint")} className={`flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 px-3 py-2 text-[13px] font-bold text-(color:--ash-950) transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ash-950) disabled:cursor-default ${inUse ? "bg-[color-mix(in_srgb,var(--lime)_35%,var(--paper))]" : "bg-(--lime) hover:bg-(--lime-dark) disabled:cursor-wait disabled:opacity-55"}`}>
+                  {usingPreset === model.id ? <LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} /> : inUse ? <Check aria-hidden="true" size={15} /> : <Sparkles aria-hidden="true" size={15} />}{inUse ? tm("inUse") : tm("useModel")}
+                </button>
+                {replacesDefault ? <p className="m-0 text-center text-[11px] leading-snug text-(color:--ash-600)">{tm("replacesDefault")}</p> : null}
+                <button type="button" disabled={modelsAction || modelsStatus !== "ready"} onClick={() => void updateModel("POST", { name: model.name, text: model.text }, "modelError")} className="mx-auto inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent px-1 text-[11.5px] font-semibold text-(color:--ash-700) underline underline-offset-2 transition-colors hover:text-(color:--ink) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--lime-dark) disabled:cursor-wait disabled:opacity-55"><Copy aria-hidden="true" size={13} />{t("duplicateModel")}</button>
+              </div>
+              {inUse ? <p className="sr-only" role="status">{tm("inUseStatus", { name: model.name })}</p> : null}
+            </li>;
+          })}
         </ul>
       </div>}
       </div>
@@ -259,7 +289,7 @@ export function LeadsSidebar() {
     <dialog ref={expandedModelDialogRef} className="leads-sidebar__model-dialog" aria-labelledby="expanded-message-model-title" onClose={() => setExpandedModel(null)}>
       {expandedModel ? <>
         <header><h2 id="expanded-message-model-title">{expandedModel.name}</h2><button type="button" onClick={() => expandedModelDialogRef.current?.close()} aria-label={t("closeFullMessage")}><X aria-hidden="true" size={18} /></button></header>
-        <p>{expandedModel.text}</p>
+        <p><ModelText text={expandedModel.text} /></p>
         {expandedModel.context ? <section className="mt-4 rounded-lg bg-(--ash-50) px-3 py-2.5"><h3 className="m-0 text-xs font-bold text-(color:--ink)">{t("presetContext")}</h3><p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-(color:--ash-700)">{expandedModel.context}</p></section> : null}
       </> : null}
     </dialog>

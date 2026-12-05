@@ -20,9 +20,9 @@ async function mockApi(page: Page, models: unknown[]) {
     const request = route.request();
     const { pathname } = new URL(request.url());
     if (pathname === "/api/lead-suite/chat/message-models" && request.method() === "POST") {
-      const body = request.postDataJSON() as { name: string; text: string };
+      const body = request.postDataJSON() as { name: string; text: string; isDefault?: boolean };
       posts.push(body);
-      return json(route, { item: { id: "dupModelAAAAAAA", name: body.name, text: body.text, isDefault: false } });
+      return json(route, { item: { id: `dupModel${posts.length}AAAAAA`.slice(0, 15), name: body.name, text: body.text, isDefault: body.isDefault === true } });
     }
     if (request.method() !== "GET") return json(route, { error: "blocked_in_e2e" }, 403);
     if (pathname === "/api/auth/me") return json(route, { user });
@@ -118,3 +118,79 @@ test("MODELOS PREDEFINIDOS: conviven con los del usuario (que siguen editables) 
   await expect(copy.getByRole("button", { name: "Eliminar" })).toBeVisible();
   await expect(preset).toBeVisible();
 });
+
+const presetCard = (page: Page, name: string) => page.locator("li[data-preset]").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
+
+test("TARJETA DE MODELO: {variables} como chips que se completan solas, [huecos] como chips a mano, con leyenda", async ({ page }) => {
+  await mockApi(page, []);
+  await openMessages(page);
+  const card = presetCard(page, "Desarrollo Web");
+  await expect(card.locator("mark", { hasText: "{mi_negocio}" })).toBeVisible();
+  await expect(card.locator("mark", { hasText: "{nombre_lead}" }).first()).toBeAttached();
+  await expect(card.locator("span.border-dashed", { hasText: "[nombre]" })).toBeVisible();
+  await expect(card.locator("span.border-dashed", { hasText: "[ciudad]" })).toBeVisible();
+  const legend = page.locator("#leads-sidebar-panel-messages");
+  await expect(legend.getByText("se completa sola")).toBeVisible();
+  await expect(legend.getByText("complétalo tú")).toBeVisible();
+  // El diálogo del mensaje completo también resalta los chips.
+  await card.getByRole("button", { name: /Leer el mensaje completo/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Desarrollo Web" });
+  await expect(dialog.locator("mark", { hasText: "{nombre_lead}" }).first()).toBeVisible();
+  await expect(dialog.locator("span.border-dashed", { hasText: "[nombre]" })).toBeVisible();
+});
+
+test("TARJETA DE MODELO: 'Usar este modelo' es la acción principal (copia propia por defecto) y pasa a 'En uso'; 'Duplicar y editar' queda secundaria", async ({ page }) => {
+  const posts = await mockApi(page, []);
+  await openMessages(page);
+  const card = presetCard(page, "Desarrollo Web");
+  const use = card.getByRole("button", { name: "Usar este modelo" });
+  await expect(use).toBeVisible();
+  await expect(use).toBeEnabled();
+  // Jerarquía: la principal es más ancha y alta que la secundaria.
+  const [useBox, dupBox] = [await use.boundingBox(), await card.getByRole("button", { name: "Duplicar y editar" }).boundingBox()];
+  expect(useBox!.width).toBeGreaterThan(dupBox!.width * 1.5);
+  expect(useBox!.height).toBeGreaterThanOrEqual(40);
+  await expect(card.getByText("Reemplaza tu modelo por defecto actual.")).toHaveCount(0);
+
+  await use.click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ name: "Desarrollo Web", isDefault: true, text: expect.stringContaining("{nombre_lead}") });
+  const inUse = card.getByRole("button", { name: "En uso" });
+  await expect(inUse).toBeDisabled();
+  await expect(card.getByRole("status")).toContainText("es ahora tu modelo en uso");
+  // La copia propia aparece como modelo del usuario y otro predefinido avisa que reemplaza el actual.
+  await expect(page.locator("li:not([data-preset])", { hasText: "Desarrollo Web" })).toBeVisible();
+  await expect(presetCard(page, "SaaS").getByText("Reemplaza tu modelo por defecto actual.")).toBeVisible();
+  await page.screenshot({ path: "test-results/preset-card-in-use.png" });
+});
+
+test("TARJETA DE MODELO: 'Cómo usarlo' siempre visible con el texto recortado y se expande/colapsa; foco de teclado llega a la acción principal", async ({ page }) => {
+  await mockApi(page, []);
+  await openMessages(page);
+  const card = presetCard(page, "Desarrollo Web");
+  const toggle = card.getByRole("button", { name: /Cómo usarlo/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toContainText("Lo que lo hace funcionar");
+  const collapsed = (await toggle.boundingBox())!.height;
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect((await toggle.boundingBox())!.height).toBeGreaterThan(collapsed);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await card.getByRole("button", { name: "Usar este modelo" }).focus();
+  await expect(card.getByRole("button", { name: "Usar este modelo" })).toBeFocused();
+});
+
+for (const [label, width, height] of [["mobile-390", 390, 844], ["desktop-1280", 1280, 900]] as const) {
+  test(`TARJETA DE MODELO: ${label} sin desbordes horizontales y con captura`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockApi(page, [OWN]);
+    await openMessages(page);
+    const card = presetCard(page, "Agencias");
+    await card.scrollIntoViewIfNeeded();
+    const overflow = await page.locator("#leads-sidebar-panel-messages").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await expect(card.getByRole("button", { name: "Usar este modelo" })).toBeVisible();
+    await page.screenshot({ path: `test-results/preset-card-${label}.png` });
+  });
+}

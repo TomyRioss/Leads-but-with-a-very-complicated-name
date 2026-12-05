@@ -1,0 +1,13 @@
+{
+  "leadtitaModels": {
+    "useModel": "Usar este modelo",
+    "inUse": "En uso",
+    "inUseStatus": "{name} es ahora tu modelo en uso.",
+    "useHint": "Leadtita redactará tus mensajes con este modelo.",
+    "replacesDefault": "Reemplaza tu modelo por defecto actual.",
+    "viewFull": "Ver completo",
+    "legendAuto": "se completa sola",
+    "legendManual": "complétalo tú",
+    "legendUse": "Usa un modelo y Leadtita escribe con él. Duplícalo si quieres editarlo."
+  }
+}
