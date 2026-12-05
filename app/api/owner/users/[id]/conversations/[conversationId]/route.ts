@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse, filterString, findUserSummary, isValidRecordId, listRecords } from "../../../../_shared";
+import { driveRedactionFlags } from "@/lib/server/owner-drive-redaction";
 import { asObject, auditRead, clip, generatedGroups, ownedBy, ownerReadContext } from "../../activity/shared";
 
 // Full Leadtita transcript of one user conversation, for the owner. Every successful read is written to the audit log
@@ -36,7 +37,7 @@ function attachmentMeta(value: unknown): Attachment | null {
   return { name, kind, rows: rowCount(asObject(item.csv).totalRows), source: item.size === 0 ? "drive" : "upload" };
 }
 
-function toMessage(raw: unknown, afterDriveAttachment: boolean): TranscriptMessage {
+function toMessage(raw: unknown, redact: boolean): TranscriptMessage {
   const message = asObject(raw);
   const actions = (Array.isArray(message.actions) ? message.actions : []).slice(0, 20).map(asObject);
   const driveFiles = actions.filter((action) => action.type === "drive_file").map((action) => {
@@ -44,7 +45,6 @@ function toMessage(raw: unknown, afterDriveAttachment: boolean): TranscriptMessa
     return name ? { name, kind: action.kind === "csv" ? "csv" : "text", rows: rowCount(action.rows), source: "drive" as const } : null;
   });
   const role = message.role === "user" ? "user" : "assistant";
-  const redact = role === "assistant" && (afterDriveAttachment || driveFiles.length > 0);
   return {
     role,
     content: redact ? "" : clip(message.content, maxContent),
@@ -53,17 +53,14 @@ function toMessage(raw: unknown, afterDriveAttachment: boolean): TranscriptMessa
     attachments: [...(Array.isArray(message.attachments) ? message.attachments.slice(0, 20).map(attachmentMeta) : []), ...driveFiles]
       .filter((item): item is Attachment => item !== null),
     tools: [...new Set(actions.map((action) => clip(action.type === "pending_change" ? asObject(action.change).kind : action.type, 40)).filter(Boolean))],
-    generated: generatedGroups({ actions }, 5000),
+    // Generated suggestions are assistant output too: withheld together with the content.
+    generated: redact ? [] : generatedGroups({ actions }, 5000),
   };
 }
 
 function toTranscript(raw: unknown[]) {
-  let afterDrive = false;
-  return raw.map((item) => {
-    const message = toMessage(item, afterDrive);
-    afterDrive = message.role === "user" && message.attachments.some((attachment) => attachment.source === "drive");
-    return message;
-  });
+  const flags = driveRedactionFlags(raw);
+  return raw.map((item, index) => toMessage(item, flags[index]));
 }
 
 type Context = { params: Promise<{ id: string; conversationId: string }> };

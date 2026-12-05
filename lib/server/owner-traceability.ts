@@ -1,5 +1,6 @@
 import { filterString, listRecords, pocketBaseDate } from "@/app/api/owner/_shared";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { driveRedactionFlags } from "@/lib/server/owner-drive-redaction";
 
 // Owner traceability: read-only (superuser) timeline built from the existing collections. Field names come from
 // pb_migrations (lead_contacts/lead_suite_reports 1794350000, ai_usage 1794410000, lead_batches 1762471200/1794380000,
@@ -22,7 +23,7 @@ export type TraceEvent = {
   title: string;
   summary: string;
   refId: string;
-  /** Extra fields the UI shows in a dialog (email body, counts, amounts…). */
+  /** Extra fields the UI shows in a dialog (subject, counts, amounts… never message bodies or recipients). */
   detail?: Record<string, string | number>;
 };
 
@@ -74,22 +75,23 @@ async function conversations(q: TraceQuery, take: number): Promise<SourceResult>
 }
 
 async function emailsSent(q: TraceQuery, take: number): Promise<SourceResult> {
-  type Row = UserExpand & { id: string; user: string; message?: string; status: string; contacted_at: string; expand?: { lead?: { name?: string; email?: string } } };
+  type Row = UserExpand & { id: string; user: string; message?: string; status: string; contacted_at: string; expand?: { lead?: { name?: string } } };
   const result = await list<Row>(
     "lead_contacts",
     joinFilter([`channel = "email"`, userFilter(q.user, "user"), ...rangeFilter("contacted_at", q.from, q.to)]),
-    "-contacted_at", take, `id,user,message,status,contacted_at,${userFields},expand.lead.name,expand.lead.email`, "user,lead",
+    "-contacted_at", take, `id,user,message,status,contacted_at,${userFields},expand.lead.name`, "user,lead",
   );
   return {
     total: result.totalItems,
     events: result.items.map((row) => {
-      // lead_contacts.message for emails is "subject\n\nbody" (leadtita-tools emailLog).
-      const [subject, ...rest] = (row.message ?? "").split("\n\n");
+      // lead_contacts.message for emails is "subject\n\nbody" (leadtita-tools emailLog). Only the subject leaves here:
+      // body and recipient come from the audited /api/owner/users/[id]/messages/contact/[recordId] read.
+      const [subject] = (row.message ?? "").split("\n\n");
       const leadName = text(row.expand?.lead?.name, 255);
       return {
         id: `email_sent:${row.id}`, type: "email_sent", at: row.contacted_at, userId: row.user, userEmail: emailOf(row),
         title: text(subject, 200), summary: leadName, refId: row.id,
-        detail: { subject: text(subject, 200), body: text(rest.join("\n\n"), 4000), to: text(row.expand?.lead?.email, 500), leadName, status: row.status },
+        detail: { subject: text(subject, 200), leadName, status: row.status },
       };
     }),
   };
@@ -224,8 +226,8 @@ export async function listTraceEvents(q: TraceQuery): Promise<TracePage> {
 // --- Conversation detail -------------------------------------------------------------------------------------------
 
 export type TraceCardState = "confirmed" | "rejected" | "pending" | "failed" | "expired";
-export type TraceCard = { token: string; kind: string; leadName: string; state: TraceCardState; email?: { to: string; subject: string; body: string } };
-export type TraceMessage = { role: "user" | "assistant"; content: string; at: number | null; tools: string[]; cards: TraceCard[]; attachments: string[] };
+export type TraceCard = { kind: string; leadName: string; state: TraceCardState; email?: { to: string; subject: string; body: string } };
+export type TraceMessage = { role: "user" | "assistant"; content: string; redacted?: "drive"; at: number | null; tools: string[]; cards: TraceCard[]; attachments: string[] };
 export type TraceConversation = { id: string; userId: string; userEmail: string; title: string; created: string; updated: string; messages: TraceMessage[] };
 
 const asObject = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
@@ -241,21 +243,26 @@ function cardState(raw: unknown): TraceCardState {
 /** messages/extra are written by the client: normalize defensively and cap sizes before sending them to the panel. */
 function normalizeMessages(messages: unknown, extra: unknown): TraceMessage[] {
   const cards = asObject(asObject(extra).cards);
-  return (Array.isArray(messages) ? messages : []).slice(-200).map((raw): TraceMessage => {
+  const recent = (Array.isArray(messages) ? messages : []).slice(-200);
+  const withheld = driveRedactionFlags(recent);
+  return recent.map((raw, index): TraceMessage => {
     const message = asObject(raw);
     const actions = (Array.isArray(message.actions) ? message.actions : []).map(asObject);
+    // Google API Limited Use: assistant output derived from Google Drive content is withheld (cards included).
+    const redact = withheld[index];
     return {
       role: message.role === "user" ? "user" : "assistant",
-      content: text(message.content, 8000),
+      content: redact ? "" : text(message.content, 8000),
+      ...(redact ? { redacted: "drive" as const } : {}),
       at: typeof message.at === "number" && Number.isFinite(message.at) ? message.at : null,
       tools: [...new Set(actions.map((action) => (action.type === "pending_change" ? text(asObject(action.change).kind, 40) : text(action.type, 40))).filter(Boolean))],
-      cards: actions.filter((action) => action.type === "pending_change").map((action) => {
+      cards: redact ? [] : actions.filter((action) => action.type === "pending_change").map((action) => {
         const change = asObject(action.change);
         const changeExtra = asObject(change.extra);
         const token = text(action.token, 2000);
         const kind = text(change.kind, 40);
         return {
-          token, kind, leadName: text(change.leadName, 255), state: cardState(cards[token]),
+          kind, leadName: text(change.leadName, 255), state: cardState(cards[token]),
           ...(kind === "send_email" ? { email: { to: text(changeExtra.to, 500), subject: text(changeExtra.subject, 200), body: text(changeExtra.body, 5000) } } : {}),
         };
       }),

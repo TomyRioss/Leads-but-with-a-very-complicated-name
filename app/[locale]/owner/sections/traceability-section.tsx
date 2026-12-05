@@ -16,8 +16,8 @@ type TraceType = typeof TYPES[number];
 type TraceEvent = { id: string; type: TraceType; at: string; userId: string; userEmail: string; title: string; summary: string; refId: string; detail?: Record<string, string | number> };
 type TracePage = { items: TraceEvent[]; page: number; totalPages: number; totalItems: number; unavailable: TraceType[] };
 type CardState = "confirmed" | "rejected" | "pending" | "failed" | "expired";
-type TraceCard = { token: string; kind: string; leadName: string; state: CardState; email?: { to: string; subject: string; body: string } };
-type TraceMessage = { role: "user" | "assistant"; content: string; at: number | null; tools: string[]; cards: TraceCard[]; attachments: string[] };
+type TraceCard = { kind: string; leadName: string; state: CardState; email?: { to: string; subject: string; body: string } };
+type TraceMessage = { role: "user" | "assistant"; content: string; redacted?: "drive"; at: number | null; tools: string[]; cards: TraceCard[]; attachments: string[] };
 type TraceConversation = { id: string; userEmail: string; title: string; created: string; updated: string; messages: TraceMessage[] };
 
 type Icon = ComponentType<{ size?: number; className?: string; "aria-hidden"?: boolean }>;
@@ -49,6 +49,8 @@ export default function TraceabilitySection({ onUnauthorized }: { onUnauthorized
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [email, setEmail] = useState<TraceEvent | null>(null);
+  // Body and recipient are not part of the timeline: they come from the audited per-message read when the dialog opens.
+  const [emailFull, setEmailFull] = useState<{ body: string; to: string } | "loading" | "error">("loading");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const unauthorizedRef = useRef(onUnauthorized);
   useEffect(() => { unauthorizedRef.current = onUnauthorized; });
@@ -77,6 +79,21 @@ export default function TraceabilitySection({ onUnauthorized }: { onUnauthorized
 
   // Every filter change starts a new request: show the loading state from the event, not from the effect.
   const refetch = useCallback((apply: () => void) => { setLoading(true); setPage(1); apply(); }, []);
+  useEffect(() => {
+    if (!email) return;
+    let current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset while the audited read for the opened email is in flight
+    setEmailFull("loading");
+    ownerFetch<{ message?: string; leadEmail?: string }>(`/api/owner/users/${encodeURIComponent(email.userId)}/messages/contact/${encodeURIComponent(email.refId)}`).then((result) => {
+      if (!current) return;
+      if (isUnauthorized(result.status)) return unauthorizedRef.current();
+      // lead_contacts.message for emails is "subject\n\nbody".
+      if (result.ok) setEmailFull({ body: (result.data.message ?? "").split("\n\n").slice(1).join("\n\n"), to: result.data.leadEmail ?? "" });
+      else setEmailFull("error");
+    });
+    return () => { current = false; };
+  }, [email]);
+
   const toggleType = (type: TraceType) => refetch(() => setTypes((current) => (current.includes(type) ? current.filter((item) => item !== type) : [...current, type])));
   const filtered = Boolean(user || types.length || from || to);
 
@@ -180,11 +197,11 @@ export default function TraceabilitySection({ onUnauthorized }: { onUnauthorized
           onClose={() => setEmail(null)}
           rows={[
             [t("email.client"), email.userEmail || t("noUser")],
-            [t("email.to"), String(email.detail?.to || "—")],
+            [t("email.to"), typeof emailFull === "object" ? emailFull.to || "—" : "…"],
             [t("email.lead"), String(email.detail?.leadName || "—")],
             [t("email.status"), statusLabel(String(email.detail?.status ?? ""))],
             [t("email.subject"), String(email.detail?.subject || "—")],
-            [t("email.body"), String(email.detail?.body || "—")],
+            [t("email.body"), typeof emailFull === "object" ? emailFull.body || "—" : emailFull === "loading" ? "…" : t("email.bodyError")],
           ]}
         />
       )}
@@ -239,6 +256,7 @@ function ConversationDialog({ id, onClose, onUnauthorized }: { id: string; onClo
                   {!mine && <Bot size={13} aria-hidden="true" />}{mine ? t("user") : t("assistant")}
                   {message.at && <time className="font-normal tabular-nums" dateTime={new Date(message.at).toISOString()}>{formatDateTime(new Date(message.at).toISOString())}</time>}
                 </p>
+                {message.redacted === "drive" && <p className="m-0 text-xs italic text-(color:--ash-700)">{t("redactedDrive")}</p>}
                 {message.content && <div className={`whitespace-pre-wrap break-words rounded-[14px] px-3.5 py-2.5 text-[13px] leading-relaxed ${mine ? "rounded-br-[4px] bg-(--ash-950) text-(color:--paper)" : "rounded-bl-[4px] border border-(color:--line) bg-(--paper) text-(color:--ink)"}`}>{message.content}</div>}
                 {message.attachments.length > 0 && <p className={`m-0 flex flex-wrap items-center gap-1.5 text-[11px] text-(color:--ash-700) ${mine ? "justify-end" : ""}`}><Paperclip size={12} aria-hidden="true" /><span className="sr-only">{t("attachments")}:</span>{message.attachments.join(", ")}</p>}
                 {message.tools.length > 0 && (
@@ -247,8 +265,8 @@ function ConversationDialog({ id, onClose, onUnauthorized }: { id: string; onClo
                     {message.tools.map((tool) => <span key={tool} className="rounded bg-(--ash-150) px-1.5 py-0.5 font-mono text-[10px]">{tool}</span>)}
                   </p>
                 )}
-                {message.cards.map((card) => (
-                  <div key={card.token} className="grid gap-2 rounded-[10px] border border-(color:--ash-300) bg-(--paper) p-3 text-xs">
+                {message.cards.map((card, cardIndex) => (
+                  <div key={cardIndex} className="grid gap-2 rounded-[10px] border border-(color:--ash-300) bg-(--paper) p-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">{kindLabel(card.kind)}{card.leadName && <span className="font-normal text-(color:--ash-700)"> · {card.leadName}</span>}</span>
                       <span className={`rounded-full px-[7px] py-0.5 text-[10px] font-bold ${cardStatePill[card.state]}`}>{t(`states.${card.state}`)}</span>

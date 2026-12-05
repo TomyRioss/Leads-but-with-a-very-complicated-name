@@ -967,7 +967,8 @@
         "status": "Status",
         "sentAt": "Sent",
         "body": "Body",
-        "client": "Client"
+        "client": "Client",
+        "bodyError": "The email body could not be loaded."
       },
       "chat": {
         "title": "Leadtita conversation",
@@ -980,6 +981,7 @@
         "tools": "Tools",
         "attachments": "Attachments",
         "emailDraft": "Email draft",
+        "redactedDrive": "Reply generated from a Google Drive file: its content isn't shown.",
         "card": "Action card",
         "states": {
           "confirmed": "Confirmed",

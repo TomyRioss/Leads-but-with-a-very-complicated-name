@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorResponse, filterString, findUserSummary, isValidRecordId, listRecords } from "../../../../../_shared";
+import { usesDriveContent } from "@/lib/server/owner-drive-redaction";
 import { auditRead, clip, generatedGroups, ownedBy, ownerReadContext } from "../../../activity/shared";
 
 // Full body of one message of a user (recorded contact, scheduled send or Leadtita-generated suggestion), for the owner.
@@ -8,7 +9,7 @@ import { auditRead, clip, generatedGroups, ownedBy, ownerReadContext } from "../
 const kinds = ["contact", "scheduled", "generated"] as const;
 type Kind = (typeof kinds)[number];
 
-type ContactRow = { id: string; channel?: string; status?: string; message?: string; notes?: string; contacted_at?: string; created: string; expand?: { lead?: { name?: string } } };
+type ContactRow = { id: string; channel?: string; status?: string; message?: string; notes?: string; contacted_at?: string; created: string; expand?: { lead?: { name?: string; email?: string } } };
 type ScheduledRow = { id: string; channel?: string; recipient?: string; lead_name?: string; subject?: string; body?: string; send_at?: string; status?: string; error?: string; sent_at?: string; created: string };
 type TurnRow = { id: string; conversation_id?: string; result?: unknown; created: string };
 
@@ -22,9 +23,9 @@ const one = <T,>(collection: string, recordId: string, userId: string, fields: s
 /** Loads the record of `kind` owned by `userId` and maps it to the response body; null when it isn't theirs. */
 async function load(kind: Kind, recordId: string, userId: string) {
   if (kind === "contact") {
-    const row = await one<ContactRow>("lead_contacts", recordId, userId, "id,channel,status,message,notes,contacted_at,created,expand.lead.name", "lead");
+    const row = await one<ContactRow>("lead_contacts", recordId, userId, "id,channel,status,message,notes,contacted_at,created,expand.lead.name,expand.lead.email", "lead");
     return row && {
-      kind, id: row.id, leadName: clip(row.expand?.lead?.name, 255), channel: clip(row.channel, 40), status: clip(row.status, 40),
+      kind, id: row.id, leadName: clip(row.expand?.lead?.name, 255), leadEmail: clip(row.expand?.lead?.email, 500), channel: clip(row.channel, 40), status: clip(row.status, 40),
       message: clip(row.message, 4000), notes: clip(row.notes, 4000), date: row.contacted_at || row.created,
     };
   }
@@ -39,7 +40,9 @@ async function load(kind: Kind, recordId: string, userId: string) {
   const row = await one<TurnRow>("leadtita_chat_turns", recordId, userId, "id,conversation_id,result,created");
   if (!row) return null;
   const groups = generatedGroups(row.result, 10_000);
-  return groups.length ? { kind, id: row.id, date: row.created, groups } : null;
+  if (!groups.length) return null;
+  // Google API Limited Use: suggestions produced in a turn that read a Drive file are withheld.
+  return usesDriveContent(row.result) ? { kind, id: row.id, date: row.created, groups: [], redacted: "drive" as const } : { kind, id: row.id, date: row.created, groups };
 }
 
 type Context = { params: Promise<{ id: string; kind: string; recordId: string }> };

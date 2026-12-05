@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/server/owner";
 import { errorTranslator } from "@/lib/server/locale";
 import { errorResponse, filterString, findUserSummary, isValidRecordId, listRecords, pocketBaseDate, pocketBaseNotReady } from "../../../_shared";
+import { usesDriveContent } from "@/lib/server/owner-drive-redaction";
 import { clip, excerpt, generatedGroups, ownedBy } from "./shared";
 
 // Owner "Actividad" of one user: counts + newest-first lists with excerpts only. Full content lives behind the audited
@@ -52,10 +53,15 @@ const loaders: Record<Section, (userId: string, page: number) => Promise<Page<un
       page, perPage, sort: "-created", fields: "id,result,created",
       filter: `${ownedBy(userId)} && status = "completed" && result ~ "message_suggestions"`,
     }),
-    (row) => generatedGroups(row.result, 2000).flatMap((group, groupIndex) => group.messages.map((message, messageIndex) => ({
-      id: row.id, key: `${row.id}:${groupIndex}:${messageIndex}`, leadName: group.leadName, channel: message.channel,
-      subject: excerpt(message.subject, 120), excerpt: excerpt(message.text), date: row.created,
-    }))),
+    (row) => {
+      // Google API Limited Use: suggestions from a turn that read a Drive file keep their metadata but not their text.
+      const redacted = usesDriveContent(row.result);
+      return generatedGroups(row.result, 2000).flatMap((group, groupIndex) => group.messages.map((message, messageIndex) => ({
+        id: row.id, key: `${row.id}:${groupIndex}:${messageIndex}`, leadName: group.leadName, channel: message.channel,
+        subject: redacted ? "" : excerpt(message.subject, 120), excerpt: redacted ? "" : excerpt(message.text), date: row.created,
+        ...(redacted ? { redacted: "drive" as const } : {}),
+      })));
+    },
   ),
   contacts: async (userId, page) => pageOf(
     await listRecords<ContactRow>("lead_contacts", {

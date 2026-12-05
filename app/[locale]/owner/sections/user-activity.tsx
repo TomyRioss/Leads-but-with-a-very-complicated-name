@@ -15,7 +15,7 @@ import {
 
 type Page<T> = { items: T[]; page: number; totalPages: number; totalItems: number };
 type ConversationItem = { id: string; title: string; messageCount: number; lastMessageAt: string; archived: boolean };
-type GeneratedItem = { id: string; key: string; leadName: string; channel: string; subject: string; excerpt: string; date: string };
+type GeneratedItem = { id: string; key: string; leadName: string; channel: string; subject: string; excerpt: string; date: string; redacted?: "drive" };
 type ContactItem = { id: string; leadName: string; channel: string; status: string; excerpt: string; date: string };
 type ScheduledItem = { id: string; channel: string; recipient: string; leadName: string; subject: string; excerpt: string; sendAt: string; status: string; error: string };
 type SearchItem = { id: string; kind: "business" | "person"; query: string; area: string; requested: number; results: number; status: string; date: string };
@@ -39,7 +39,7 @@ type Transcript = {
 type FullMessage =
   | { kind: "contact"; leadName: string; channel: string; status: string; message: string; notes: string; date: string }
   | { kind: "scheduled"; channel: string; recipient: string; leadName: string; subject: string; body: string; sendAt: string; status: string; error: string; sentAt: string }
-  | { kind: "generated"; date: string; groups: GeneratedGroup[] };
+  | { kind: "generated"; date: string; groups: GeneratedGroup[]; redacted?: "drive" };
 type Target = { type: "conversation"; id: string } | { type: "message"; kind: "contact" | "scheduled" | "generated"; id: string };
 
 const sectionOrder: Section[] = ["conversations", "generated", "contacts", "scheduled", "searches"];
@@ -252,7 +252,7 @@ export default function UserActivity({ userId, onUnauthorized, onDialogChange }:
       const lead = row.leadName || t("noLead");
       return (
         <ActivityRow icon={Sparkles} iconLabel={labels.channel(row.channel)} primary={lead}
-          secondary={[labels.channel(row.channel), row.subject].filter(Boolean).join(" · ")} excerpt={row.excerpt} time={timeOf(row.date)}
+          secondary={[labels.channel(row.channel), row.subject].filter(Boolean).join(" · ")} excerpt={row.redacted === "drive" ? t("redactedDrive") : row.excerpt} time={timeOf(row.date)}
           ariaLabel={t("openAria", { label: lead })} onOpen={(opener) => open(opener, { type: "message", kind: "generated", id: row.id })} />
       );
     }
@@ -567,7 +567,9 @@ function ContentDialog({ userId, target, onClose, onUnauthorized }: { userId: st
           {message?.kind === "generated" && (
             <div className="grid gap-3">
               <p className={`m-0 ${mutedText}`}>{formatDateTime(message.date)}</p>
-              {groups(message.groups)}
+              {message.redacted === "drive"
+                ? <p className="m-0 text-xs italic text-(color:--ash-700)">{t("redactedDrive")}</p>
+                : groups(message.groups)}
             </div>
           )}
         </div>

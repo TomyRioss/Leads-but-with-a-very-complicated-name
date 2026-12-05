@@ -3,6 +3,7 @@ import { requireOwner } from "@/lib/server/owner";
 import { errorResponse, pocketBaseNotReady } from "../_shared";
 import { errorTranslator } from "@/lib/server/locale";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { usesDriveContent } from "@/lib/server/owner-drive-redaction";
 
 const limit = 20;
 /** Newest rows read per source; also bounds the deepest page (maxFetch / limit). */
@@ -134,6 +135,8 @@ function turnEvents(turn: TurnRow, wanted: (type: EventType) => boolean): OwnerE
     if (type === "pending_change") { const kind = str(asObject(action.change).kind, 40); if (kind) changeKinds.add(kind); }
   }
   const summary = [...counts].map(([type, count]) => (type === "pending_change" && changeKinds.size ? `${type} (${[...changeKinds].join(", ")})` : `${type} ×${count}`)).join(" · ");
+  // Google API Limited Use: assistant output of a turn that read a Drive file is never shown here.
+  const fromDrive = usesDriveContent(result);
   const email = emailOf(turn);
   const base = { userId: turn.user, email, conversationId: turn.conversation_id };
   const events: OwnerEvent[] = [];
@@ -146,7 +149,7 @@ function turnEvents(turn: TurnRow, wanted: (type: EventType) => boolean): OwnerE
       count: actions.length,
       date: turn.created,
       status: turn.status,
-      excerpt: excerpt(result.reply),
+      excerpt: fromDrive ? "" : excerpt(result.reply),
       details: { ...base, turnId: turn.turn_id, ...(summary ? { actions: summary } : {}), ...(turn.error_code ? { errorCode: turn.error_code } : {}) },
     });
   }
@@ -160,7 +163,7 @@ function turnEvents(turn: TurnRow, wanted: (type: EventType) => boolean): OwnerE
       email,
       count: messages.length,
       date: turn.created,
-      excerpt: excerpt(messages[0]?.text),
+      excerpt: fromDrive ? "" : excerpt(messages[0]?.text),
       details: { ...base, leadName: leadNames.join(", "), channels: channels.join(", "), messageCount: messages.length },
     });
   }

@@ -967,7 +967,8 @@
         "status": "Estado",
         "sentAt": "Enviado",
         "body": "Cuerpo",
-        "client": "Cliente"
+        "client": "Cliente",
+        "bodyError": "No se pudo cargar el cuerpo del mail."
       },
       "chat": {
         "title": "Conversación con Leadtita",
@@ -980,6 +981,7 @@
         "tools": "Herramientas",
         "attachments": "Adjuntos",
         "emailDraft": "Borrador de mail",
+        "redactedDrive": "Respuesta generada a partir de un archivo de Google Drive: su contenido no se muestra.",
         "card": "Tarjeta de acción",
         "states": {
           "confirmed": "Confirmada",
