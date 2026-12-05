@@ -239,7 +239,13 @@ test("PLANTILLAS PROPUESTAS > Duplicar predefinida: abre el diálogo con el text
   await page.getByRole("button", { name: "Duplicar SaaS" }).click();
   const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
   await expect(dialog.getByLabel("Nombre de la plantilla")).toHaveValue("SaaS (copia)");
-  await expect(dialog.getByLabel("Mensaje")).toHaveValue(/^Hola, ¿qué tal\? Soy \[nombre\], de \[producto\]\./);
+  await expect(dialog.getByLabel("Mensaje")).toHaveValue(/^Hola, ¿qué tal\? Soy \[nombre\], de \{mi_negocio\}\./);
+  // Las variables {…} de la predefinida se reemplazan en la vista previa (negocio activo + datos de ejemplo del lead); lo que va entre [corchetes] queda para completar a mano.
+  const preview = dialog.getByTestId("template-preview").getByTestId("preview-body");
+  await expect(dialog.getByLabel("Mensaje")).toHaveValue(/\{nombre_lead\}/);
+  await expect(preview).toContainText("Soy [nombre], de Loruppa.");
+  await expect(preview).toContainText("Vi que Café Armenia atiende [horario] en [dirección]");
+  await expect(preview).not.toContainText(/\{(nombre_lead|mi_negocio)\}/);
   await dialog.getByRole("button", { name: "WhatsApp" }).click();
   await dialog.getByLabel("Mensaje").fill("Hola [nombre], mi versión editada");
   await dialog.getByRole("button", { name: "Guardar" }).click();

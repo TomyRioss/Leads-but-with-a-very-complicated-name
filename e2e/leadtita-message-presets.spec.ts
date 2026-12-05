@@ -55,8 +55,8 @@ test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Agencias) ap
     await expect(card.getByRole("button", { name: "Duplicar y editar" })).toBeVisible();
   }
   await expect(presets.nth(2).getByText("Marketing, desarrollo web y más")).toBeVisible();
-  await expect(presets.nth(1).getByRole("button", { name: /Leer el mensaje completo: SaaS/ })).toContainText("[producto]");
-  await expect(presets.nth(2).getByRole("button", { name: /Leer el mensaje completo: Agencias/ })).toContainText("[agencia]");
+  await expect(presets.nth(1).getByRole("button", { name: /Leer el mensaje completo: SaaS/ })).toContainText("{mi_negocio}");
+  await expect(presets.nth(2).getByRole("button", { name: /Leer el mensaje completo: Agencias/ })).toContainText("{mi_negocio}");
   // Sin reseñas ni Maps en lo nuevo.
   await expect(presets.nth(1)).not.toContainText(/reseñas|Maps/i);
   await expect(presets.nth(2)).not.toContainText(/reseñas|Maps/i);
@@ -82,7 +82,7 @@ test("MODELOS PREDEFINIDOS: sin modelos propios igual aparece 'Desarrollo Web' c
   const preset = page.locator("li[data-preset]").filter({ has: page.locator("strong", { hasText: /^Desarrollo Web$/ }) });
   await expect(preset).toBeVisible();
   await expect(preset.getByText("Predefinido")).toBeVisible();
-  await expect(preset.getByRole("button", { name: /Leer el mensaje completo: Desarrollo Web/ })).toContainText("Hola, ¿qué tal? Soy [nombre], de [estudio] ([ciudad])");
+  await expect(preset.getByRole("button", { name: /Leer el mensaje completo: Desarrollo Web/ })).toContainText("Hola, ¿qué tal? Soy [nombre], de {mi_negocio} ([ciudad])");
   await expect(page.getByText("Aún no guardaste modelos de mensaje.")).toHaveCount(0);
   await expect(preset.getByRole("button", { name: "Eliminar" })).toHaveCount(0);
   await expect(preset.getByRole("button", { name: "Cambiar nombre" })).toHaveCount(0);
@@ -96,7 +96,7 @@ test("MODELOS PREDEFINIDOS: sin modelos propios igual aparece 'Desarrollo Web' c
   // Diálogo con el mensaje completo y el contexto.
   await preset.getByRole("button", { name: /Leer el mensaje completo/ }).click();
   const dialog = page.getByRole("dialog", { name: "Desarrollo Web" });
-  await expect(dialog).toContainText("¿Quién se encarga de la comunicación de [local]?");
+  await expect(dialog).toContainText("¿Quién se encarga de la comunicación de {nombre_lead}?");
   await expect(dialog).toContainText("Cómo usarlo");
   await expect(dialog).toContainText("lo verifiqué en Google Maps");
 });
@@ -112,7 +112,7 @@ test("MODELOS PREDEFINIDOS: conviven con los del usuario (que siguen editables) 
 
   await preset.getByRole("button", { name: "Duplicar y editar" }).click();
   await expect.poll(() => posts.length).toBe(1);
-  expect(posts[0]).toMatchObject({ name: "Desarrollo Web", text: expect.stringContaining("[local]") });
+  expect(posts[0]).toMatchObject({ name: "Desarrollo Web", text: expect.stringContaining("{nombre_lead}") });
   // La copia es propia: editable y borrable; el predefinido sigue ahí.
   const copy = page.locator("li:not([data-preset])", { hasText: "Desarrollo Web" });
   await expect(copy.getByRole("button", { name: "Eliminar" })).toBeVisible();
