@@ -116,6 +116,7 @@
     "ownerInvalidData": "The data isn't valid.",
     "ownerSubscriptionStatus": "The status must be authorized, paused, or cancelled.",
     "ownerSubscriptionLoadFailed": "Couldn't load the subscription.",
+    "ownerDemoInvalid": "The demo value must be true or false.",
     "ownerSubscriptionSaveFailed": "Couldn't save the subscription.",
     "ownerUsersLoadFailed": "Couldn't load the users.",
     "ownerUserNotFound": "We couldn't find that user.",

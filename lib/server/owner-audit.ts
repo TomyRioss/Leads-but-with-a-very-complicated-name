@@ -9,6 +9,7 @@ export const ownerAuditActions = [
   "subscription.assign",
   "subscription.status",
   "subscription.plan",
+  "subscription.demo",
   "batch.delete",
   "campaign.create",
   "campaign.update",

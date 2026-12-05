@@ -116,6 +116,7 @@
     "ownerInvalidData": "Los datos no son válidos.",
     "ownerSubscriptionStatus": "El estado debe ser authorized, paused o cancelled.",
     "ownerSubscriptionLoadFailed": "No se pudo cargar la suscripción.",
+    "ownerDemoInvalid": "El valor de demo debe ser verdadero o falso.",
     "ownerSubscriptionSaveFailed": "No se pudo guardar la suscripción.",
     "ownerUsersLoadFailed": "No se pudieron cargar los usuarios.",
     "ownerUserNotFound": "No encontramos ese usuario.",

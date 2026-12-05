@@ -235,6 +235,35 @@ export async function setOwnerSubscriptionStatus(
   return { ok: true, value: { status } };
 }
 
+/** Marks or unmarks a subscription as demo. Demo subscriptions are excluded from MRR and revenue metrics. */
+export async function setOwnerSubscriptionDemo(request: Request, owner: OwnerIdentity, id: string, isDemo: boolean): Promise<OwnerActionResult<{ isDemo: boolean }>> {
+  let subscription: SubscriptionRecord & { is_demo?: boolean };
+  try {
+    subscription = await pocketBaseFetch<SubscriptionRecord & { is_demo?: boolean }>(`/api/collections/subscriptions/records/${id}`);
+  } catch (error) {
+    if (isNotFound(error)) return fail(404, "ownerSubscriptionNotFound");
+    return fail(502, "ownerSubscriptionLoadFailed");
+  }
+  const before = subscription.is_demo === true;
+  if (before !== isDemo) {
+    try {
+      await pocketBaseFetch(`/api/collections/subscriptions/records/${subscription.id}`, { method: "PATCH", body: JSON.stringify({ is_demo: isDemo }) });
+    } catch (error) {
+      console.error("Owner subscription demo save failed:", error instanceof Error ? error.name : "unknown");
+      return fail(502, "ownerSubscriptionSaveFailed");
+    }
+    const account = await findUserSummary(subscription.user).catch(() => null);
+    await recordOwnerAction(request, owner, {
+      action: "subscription.demo",
+      targetType: "subscription",
+      targetId: subscription.id,
+      targetLabel: `${account?.email ?? subscription.user} · ${subscription.plan_id}`,
+      details: { isDemo: { before, after: isDemo } },
+    });
+  }
+  return { ok: true, value: { isDemo } };
+}
+
 // ---------- Feedback ----------
 
 /**
