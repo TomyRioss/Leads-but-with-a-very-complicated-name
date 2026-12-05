@@ -91,7 +91,10 @@ test("PLANTILLAS PROPUESTAS: es una pestaña de Mis campañas (sin ítem en el s
   await mockApi(page);
   await page.goto("/campanas?tab=plantillas");
   const nav = page.getByRole("navigation", { name: "Navegación principal" });
-  await expect(nav.getByRole("link", { name: "Mis propuestas" })).toBeVisible();
+  // "Mis propuestas" es un desplegable (botón): en /campanas no es la página activa, así que queda cerrado y sin resaltar.
+  const proposals = nav.getByRole("button", { name: "Mis propuestas" });
+  await expect(proposals).toBeVisible();
+  await expect(proposals).toHaveAttribute("aria-expanded", "false");
   await expect(nav.getByRole("link", { name: "Plantillas Propuestas" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Mis campañas" })).toHaveAttribute("aria-current", "page");
   const tabs = page.getByRole("tablist", { name: "Pestañas de Mis campañas" });
