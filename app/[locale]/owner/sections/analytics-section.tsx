@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   cardClass, errorBox, ghostButton, isUnauthorized, mutedText, ownerFetch, rightCell, sectionHead, sectionTitle, stateBox, tableClass, tableWrap,
   sortTheadClass, tdClass, titleDot, trClass, useOwnerFormat,
 } from "../ui";
 import { SortableTh } from "./sortable-th";
 import { UtmBuilder } from "./utm-builder";
+import { FeatureUsageChart, isLegacyPeopleFeature } from "./feature-usage-chart";
 
 type Days = 7 | 30 | 90;
 type Traffic =
@@ -53,7 +54,6 @@ const AXIS_TICK = { fill: SERIES.axis, fontSize: 11 };
 const TOOLTIP_STYLE = { background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 8, color: "var(--ink)", fontSize: 12 };
 const cardTitle = "m-0 mb-2.5 text-[13px] font-semibold";
 const segment = "min-h-9 cursor-pointer rounded-md border-0 px-3 text-xs! font-semibold! focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(color:--ash-950)";
-const rankPill = "rounded-full px-2 py-0.5 text-[11px] font-bold";
 
 function Card({ title, hint, className = "", children }: { title: string; hint?: string; className?: string; children: ReactNode }) {
   return (
@@ -111,13 +111,10 @@ export default function AnalyticsSection({ onUnauthorized }: { onUnauthorized: (
   const ai = data?.ai.available ? data.ai : null;
   const hasAiData = Boolean(ai && ai.calls > 0);
   const features = useMemo(() => data?.features ?? [], [data]);
-  const usedFeatures = features.filter((feature) => feature.count > 0);
-  const mostUsed = usedFeatures[0];
-  const leastUsed = usedFeatures.length > 1 ? usedFeatures[usedFeatures.length - 1] : undefined;
+  const hasUsedFeatures = features.some((feature) => feature.count > 0 && !isLegacyPeopleFeature(feature.id));
 
   const trafficSeries = useMemo(() => trafficReady?.daily.map((point) => ({ ...point, label: format.day(point.date) })) ?? [], [trafficReady, format]);
   const aiSeries = useMemo(() => ai?.daily.map((point) => ({ ...point, label: format.day(point.date) })) ?? [], [ai, format]);
-  const featureSeries = useMemo(() => features.map((feature) => ({ ...feature, label: featureLabel(feature.id) })), [features, featureLabel]);
 
   const kpis: [string, string][] = data ? [
     [t("kpiVisitors"), trafficReady ? formatNumber(trafficReady.totals.visitors) : "—"],
@@ -224,27 +221,27 @@ export default function AnalyticsSection({ onUnauthorized }: { onUnauthorized: (
           )}
 
           <Card title={t("featuresTitle")} hint={t("featuresHint")}>
-            {usedFeatures.length === 0 ? <p className={mutedText}>{t("featuresEmpty")}</p> : <>
-              <div className="mb-3 flex flex-wrap gap-2 text-xs">
-                {mostUsed && <span className="inline-flex items-center gap-1.5"><span className={`${rankPill} bg-(--lime) text-(color:--ink)`}>{t("mostUsed")}</span>{featureLabel(mostUsed.id)} · {formatNumber(mostUsed.count)}</span>}
-                {leastUsed && <span className="inline-flex items-center gap-1.5"><span className={`${rankPill} bg-(--ash-200) text-(color:--ash-800)`}>{t("leastUsed")}</span>{featureLabel(leastUsed.id)} · {formatNumber(leastUsed.count)}</span>}
-              </div>
-              <ol className="sr-only">
-                {featureSeries.map((feature) => <li key={feature.id}>{t("featureSr", { feature: feature.label, count: feature.count })}</li>)}
-              </ol>
-              <div aria-hidden="true">
-                <ResponsiveContainer width="100%" height={featureSeries.length * 30 + 16}>
-                  <BarChart data={featureSeries} layout="vertical" margin={{ top: 0, right: 48, bottom: 0, left: 0 }}>
-                    <XAxis type="number" hide allowDecimals={false} />
-                    <YAxis type="category" dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} width={150} interval={0} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "var(--ash-100)" }} />
-                    <Bar dataKey="count" name={t("seriesUses")} radius={[0, 6, 6, 0]} barSize={18} label={{ position: "right", fill: SERIES.axis, fontSize: 11 }}>
-                      {featureSeries.map((feature, index) => <Cell key={feature.id} fill={index === 0 ? SERIES.main : feature.id.startsWith("ai.") ? SERIES.third : SERIES.second} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </>}
+            {!hasUsedFeatures ? <p className={mutedText}>{t("featuresEmpty")}</p> : (
+              <FeatureUsageChart
+                features={features}
+                featureLabel={featureLabel}
+                formatNumber={formatNumber}
+                labels={{
+                  title: t("featuresTitle"),
+                  kindLabel: t("chartKindLabel"),
+                  kinds: { pie: t("chartPie"), donut: t("chartDonut"), bars: t("chartBars"), list: t("chartList") },
+                  mostUsed: t("mostUsed"),
+                  leastUsed: t("leastUsed"),
+                  other: t("chartOther"),
+                  otherMembers: (count) => t("chartOtherMore", { count }),
+                  uses: t("seriesUses"),
+                  share: (percent) => t("chartShare", { percent }),
+                  legendLabel: t("chartLegend"),
+                  total: t("chartTotal"),
+                  featureSr: (feature, count) => t("featureSr", { feature, count }),
+                }}
+              />
+            )}
           </Card>
 
           <Card title={t("creditsTitle")} hint={t("creditsHint")}>

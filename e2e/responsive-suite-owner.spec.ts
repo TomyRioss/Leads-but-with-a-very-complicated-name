@@ -164,7 +164,7 @@ const owEvents = { items: owRange(16, (i) => ({ id: `e${i}`, type: owEventTypes[
 const owAnalytics = (days: number) => ({
   days,
   traffic: { configured: true, totals: { pageviews: 1234567, visitors: 345678 }, daily: owRange(days, (i) => ({ date: owDate(days - i).slice(0, 10), pageviews: 1000 + i * 37, visitors: 300 + i * 11 })), topPages: owRange(8, (i) => ({ path: `/blog/como-conseguir-clientes-para-tu-agencia-de-marketing-digital-${i}`, pageviews: 9000 - i * 500, visitors: 4000 - i * 200 })), referrers: owRange(6, (i) => ({ domain: `subdominio-largo.buscador-de-referencias${i}.com.ar`, visitors: 900 - i * 50 })) },
-  features: ["lead_search", "pain_analysis"].map((id, i) => ({ id, count: 12345 - i * 1000, units: 99999, credits: 54321, usd: 123.45 })),
+  features: ["lead_search", "pain_analysis", "business_search", "signups", "lead_contacts", "weekly_reports", "google_connections", "ai.leadtita_chat", "ai.lead_suite_insights", "ai.explore", "ai.people_planner", "ai.people_router", "ai.people_classify", "ai.other", "ai.contact_ai_fill"].map((id, i) => ({ id, count: Math.round(12345 / (i + 1) ** 1.3), units: 99999, credits: 54321, usd: 123.45 })),
   credits: { total: 9876543, byFeature: ["lead_search"].map((id) => ({ id, credits: 3333333, units: 222222 })) },
   ai: { available: true, totalUsd: 1234.5678, calls: 98765, promptTokens: 123456789, completionTokens: 23456789, daily: owRange(days, (i) => ({ date: owDate(days - i).slice(0, 10), usd: 10 + i, calls: 100 + i })), byFeature: ["leadtita_chat", "pain_analysis", "enrichment"].map((feature, i) => ({ feature, usd: 400 - i * 50, calls: 9000 - i * 1000 })), byModel: ["deepseek/deepseek-v4.1-flash", "openai/gpt-5.2-mini-2026-08-07"].map((model, i) => ({ model, usd: 500 - i * 100, calls: 40000 - i * 5000 })), topUsers: owRange(6, (i) => ({ userId: `u${i}`, email: owEmail(i), usd: 90 - i * 5, calls: 3000 - i * 100 })) },
 });
@@ -221,6 +221,35 @@ const OW_SECTIONS = [
   { key: "trazabilidad", ready: "main :text('Conversación sobre prospección')" },
   { key: "auditoria", ready: OW_TABLE },
 ] as const;
+
+test("owner analíticas: uso de funciones en torta por defecto, otros tipos, recuerda la elección y oculta people_*", async ({ page }) => {
+  if (process.env.CHART_W) await page.setViewportSize({ width: Number(process.env.CHART_W), height: 900 });
+  await mockOwner(page);
+  await page.goto("/owner?s=analiticas");
+  const card = page.getByRole("region", { name: "Uso de funciones" });
+  const kinds = card.getByRole("group", { name: "Tipo de gráfico" });
+  await expect(kinds.getByRole("button", { name: "Torta" })).toHaveAttribute("aria-pressed", "true");
+  const legend = card.getByRole("list", { name: "Leyenda de funciones" });
+  await expect(legend.getByText("Otros")).toBeVisible();
+  await expect(card.locator(".recharts-pie-sector").first()).toBeVisible();
+  await expect(card).not.toContainText("people_");
+  const shots = process.env.CHART_SHOTS_DIR;
+  const shoot = async (name: string) => { if (shots) await card.screenshot({ path: `${shots}/${name}-${page.viewportSize()!.width}.png` }); };
+  await shoot("torta");
+  await card.locator(".recharts-pie-sector").last().hover();
+  await expect(card.locator(".recharts-tooltip-wrapper")).toContainText("Otros");
+  await expect(card.locator(".recharts-tooltip-wrapper")).toContainText("IA · Completar contacto con IA");
+  if (shots) await page.screenshot({ path: `${shots}/torta-hover-${page.viewportSize()!.width}.png` });
+  for (const [label, key] of [["Dona", "dona"], ["Barras", "barras"], ["Lista", "lista"]] as const) {
+    await kinds.getByRole("button", { name: label }).click();
+    await expect(kinds.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(300);
+    await shoot(key);
+  }
+  await expect(card.getByText("%").first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Uso de funciones" }).getByRole("button", { name: "Lista" })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("owner usuarios: bandera del país a la derecha del WhatsApp según el prefijo", async ({ page }) => {
   await mockOwner(page);
