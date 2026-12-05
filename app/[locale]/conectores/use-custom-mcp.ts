@@ -34,6 +34,8 @@ export function useCustomMcp({ mcp, businessId, fixedScope }: { mcp: McpConnecti
   const [notice, setNotice] = useState("");
   const [confirmId, setConfirmId] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  /** Conexión con un formulario inline abierto (renombrar o cambiar logo). */
+  const [editing, setEditing] = useState<{ id: string; kind: "rename" | "logo" } | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const epoch = useRef(0);
   const canAdd = scope === "account" ? hasActivePlan : Boolean(business?.canManage && business.hasActivePlan);
@@ -101,14 +103,14 @@ export function useCustomMcp({ mcp, businessId, fixedScope }: { mcp: McpConnecti
     } finally { setBusy(false); }
   }
 
-  async function disconnect(id: string) {
+  async function disconnect(id: string, doneNotice = "removed") {
     setBusyId(id); setError(""); setNotice("");
     try {
       const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(id)}`, { method: "DELETE", signal: mcpSignal() });
       if (!response.ok) throw new Error(String(response.status));
       setConnections((current) => current.filter((item) => item.id !== id));
       notifyMcpConnectionsChanged();
-      setConfirmId(""); setNotice(t("removed"));
+      setConfirmId(""); setNotice(t(doneNotice));
     } catch { setError(t("removeError")); }
     finally { setBusyId(""); }
   }
@@ -138,10 +140,71 @@ export function useCustomMcp({ mcp, businessId, fixedScope }: { mcp: McpConnecti
     } finally { setBusyId(""); }
   }
 
+  /** PATCH de una conexión (nombre, habilitada o logo). Devuelve el código de error o "" si salió bien. */
+  async function updateConnection(id: string, body: { name?: string; enabled?: boolean; icon?: string | null }): Promise<string> {
+    setBusyId(id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: mcpSignal() });
+      const data = await response.json().catch(() => ({})) as { name?: string; enabled?: boolean; updated?: string; error?: string };
+      if (!response.ok) return data.error ?? String(response.status);
+      setConnections((current) => current.map((item) => item.id === id ? { ...item, ...(data.name ? { name: data.name } : {}), ...(typeof data.enabled === "boolean" ? { enabled: data.enabled } : {}), ...(data.updated ? { updated: data.updated } : {}) } : item));
+      notifyMcpConnectionsChanged();
+      return "";
+    } catch { return "network"; }
+    finally { setBusyId(""); }
+  }
+
+  async function rename(connection: McpConnection, nextName: string) {
+    const code = await updateConnection(connection.id, { name: nextName.trim() });
+    if (code) { setError(t("manage.renameError")); return false; }
+    setEditing(null); setNotice(t("manage.renamed"));
+    return true;
+  }
+
+  async function setLogo(connection: McpConnection, icon: string | null) {
+    const code = await updateConnection(connection.id, { icon });
+    if (code) { setError(code === "icon_unavailable" ? t("manage.logoUnavailable") : t("manage.logoError")); return false; }
+    setEditing(null); setNotice(icon ? t("manage.logoSaved") : t("manage.logoReset"));
+    return true;
+  }
+
+  async function toggleEnabled(connection: McpConnection) {
+    const next = connection.enabled === false;
+    const code = await updateConnection(connection.id, { enabled: next });
+    if (code) { setError(t("manage.toggleError")); return; }
+    setNotice(t(next ? "manage.enabled" : "manage.disabled", { name: connection.name }));
+  }
+
+  /** Cierra la sesión OAuth: el servidor borra los tokens y la conexión queda en la lista como desconectada. */
+  async function signOut(connection: McpConnection) {
+    setBusyId(connection.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(connection.id)}/disconnect`, { method: "POST", signal: mcpSignal() });
+      if (!response.ok) throw new Error(String(response.status));
+      setConnections((current) => current.map((item) => item.id === connection.id ? { ...item, status: "disconnected", account: undefined } : item));
+      notifyMcpConnectionsChanged();
+      setNotice(t("manage.signedOut", { name: connection.name }));
+    } catch { setError(t("manage.signOutError")); }
+    finally { setBusyId(""); }
+  }
+
+  /** Vuelve a iniciar el OAuth sobre la misma conexión; con `switchAccount` pide al proveedor elegir otra cuenta. */
+  async function signIn(connection: McpConnection, switchAccount = false) {
+    setBusyId(connection.id); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${MCP_LIST_URL}/${encodeURIComponent(connection.id)}/reconnect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ switchAccount, returnTo: "conectores" }), signal: mcpSignal() });
+      const data = await response.json().catch(() => ({})) as { authorizationUrl?: string };
+      if (!response.ok || !data.authorizationUrl) throw new Error(String(response.status));
+      const target = new URL(data.authorizationUrl, window.location.origin);
+      if (target.protocol !== "https:") throw new Error("unsafe_url");
+      window.location.assign(target.href);
+    } catch { setError(t("manage.reauthError")); setBusyId(""); }
+  }
+
   return {
     t, business, status, scope, changeScope, connections, canAdd, shownError, notice, setError, refresh,
     name, setName, url, setUrl, authMode, setAuthMode, token, setToken, clientId, setClientId, clientSecret, setClientSecret,
-    busy, busyId, confirmId, setConfirmId, confirmRef, formOpen, setFormOpen,
-    addConnection, disconnect, reconnect,
+    busy, busyId, confirmId, setConfirmId, confirmRef, formOpen, setFormOpen, editing, setEditing,
+    addConnection, disconnect, reconnect, rename, setLogo, toggleEnabled, signOut, signIn,
   };
 }

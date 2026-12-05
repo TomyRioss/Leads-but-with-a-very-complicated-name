@@ -92,20 +92,26 @@ test.describe("conectores", () => {
     await shot(page, "negocio");
   });
 
-  test("CONECTORES RECONECTAR: reemplaza la conexión y va al proveedor (catálogo y personalizado)", async ({ page }) => {
+  test("CONECTORES RECONECTAR: reinicia el OAuth de la misma conexión y va al proveedor (catálogo y personalizado)", async ({ page }) => {
     const state = await setup(page);
+    const reconnects: { url: string; body: Record<string, unknown> }[] = [];
+    await page.route(/\/api\/integrations\/custom-mcp\/[a-z-]+\/reconnect$/, (route) => {
+      reconnects.push({ url: route.request().url(), body: route.request().postDataJSON() as Record<string, unknown> });
+      return route.fulfill({ json: { authorizationUrl: "https://auth.example.test/authorize?client=custom" } });
+    });
     await page.goto("/conectores");
     await page.getByTestId("custom-mcp-acc-exp").getByRole("button", { name: "Reconectar Notion" }).click();
     await expect(page.getByRole("heading", { name: "Consentimiento del proveedor" })).toBeVisible();
-    expect(state.deletes).toEqual(["acc-exp"]);
-    expect(state.posts[0]).toMatchObject({ url: expect.stringContaining("/api/integrations/mcp-marketplace"), body: { id: "notion", scope: "account" } });
+    expect(reconnects[0]).toMatchObject({ url: expect.stringContaining("/custom-mcp/acc-exp/reconnect"), body: { switchAccount: false, returnTo: "conectores" } });
 
     await page.goto("/conectores");
     await page.getByRole("tab", { name: "Negocio" }).click();
     await page.getByTestId("custom-mcp-biz-pen").getByRole("button", { name: "Reconectar CRM negocio" }).click();
     await expect(page.getByRole("heading", { name: "Consentimiento del proveedor" })).toBeVisible();
-    expect(state.deletes).toEqual(["acc-exp", "biz-pen"]);
-    expect(state.posts[1]).toMatchObject({ url: expect.stringContaining("/api/integrations/custom-mcp"), body: { name: "CRM negocio", url: "https://crm.example.com/mcp", authMode: "oauth", scope: "business", businessId: "biz-cs" } });
+    expect(reconnects[1]).toMatchObject({ url: expect.stringContaining("/custom-mcp/biz-pen/reconnect") });
+    // La conexión se conserva: ya no se borra y se vuelve a crear.
+    expect(state.deletes).toEqual([]);
+    expect(state.posts).toEqual([]);
   });
 
   test("CONECTORES ERROR: si la lista falla no queda el spinner; Reintentar recupera", async ({ page }) => {

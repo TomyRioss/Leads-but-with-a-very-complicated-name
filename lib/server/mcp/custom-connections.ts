@@ -6,6 +6,8 @@ import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { MCP_CONNECTION_LIMIT } from "@/lib/mcp-marketplace";
 import { invalidateCustomMcpToolCache } from "@/lib/server/mcp/custom-tool-cache";
 import type { BusinessScope } from "@/lib/business-scope";
+import { can } from "@/lib/teams";
+import { accountFromTokens } from "@/lib/mcp-icon";
 
 /** Consecutive refresh failures after which the connection is reported as expired (the user has to reconnect). */
 const REFRESH_FAILURES_EXPIRED = 3;
@@ -13,18 +15,26 @@ const COLLECTION = "/api/collections/custom_mcp_connections/records";
 const OAUTH_STATES = "/api/collections/custom_mcp_oauth_states/records";
 /** Single id check for every custom MCP module (PocketBase ids are 15 alphanumeric characters). */
 export const RECORD_ID = /^[a-zA-Z0-9]{15}$/;
-const ID_FIELDS = "id,user,business,scope,name,url,auth_mode,auth_data_enc,enabled,created";
+const ID_FIELDS = "id,user,business,scope,name,url,auth_mode,auth_data_enc,enabled,created,updated";
+/** Only the icon endpoint reads the stored logo (it can be large): lists never select it. */
+const ICON_FIELDS = `${ID_FIELDS},icon`;
+/** Business connections are managed by roles with the integrations_manage permission (owner and admin). */
+export const canManageBusinessMcp = (role: Parameters<typeof can>[0]) => can(role, "integrations_manage");
 export const MAX_CUSTOM_MCP_CONNECTIONS = MCP_CONNECTION_LIMIT;
 
 export class CustomMcpLimitError extends Error {
   constructor(message: string) { super(message); this.name = "CustomMcpLimitError"; }
 }
 
+export class CustomMcpIconUnsupportedError extends Error {
+  constructor(message: string) { super(message); this.name = "CustomMcpIconUnsupportedError"; }
+}
+
 export type CustomMcpAuthMode = "none" | "token" | "oauth";
 export type CustomMcpScope = "account" | "business";
-/** active: lista para usar. pending: OAuth sin completar. expired: token vencido sin refresh (hay que reconectar). */
-export type CustomMcpHealth = "active" | "pending" | "expired";
-export type CustomMcpConnection = { id: string; name: string; url: string; authMode: CustomMcpAuthMode; scope: CustomMcpScope; canManage: boolean; enabled: boolean; status?: CustomMcpHealth };
+/** active: lista para usar. pending: OAuth sin completar. expired: token vencido sin refresh (hay que reconectar). disconnected: sesión cerrada a propósito (se conserva la conexión). */
+export type CustomMcpHealth = "active" | "pending" | "expired" | "disconnected";
+export type CustomMcpConnection = { id: string; name: string; url: string; authMode: CustomMcpAuthMode; scope: CustomMcpScope; canManage: boolean; enabled: boolean; status?: CustomMcpHealth; account?: string; /** Changes when the connection is edited: cache buster for its logo. */ updated?: string };
 export type CustomMcpCredentials = {
   id: string; name: string; url: string; token?: string;
   /** Business connection used by a non-owner member: only tools annotated readOnlyHint may be offered or run. */
@@ -36,12 +46,16 @@ export type CustomMcpAuthData = {
   oauthActor?: string; oauthScope?: CustomMcpScope; oauthBusinessId?: string; oauthActiveBusinessId?: string;
   oauthLocale?: "es" | "en";
   oauthReturn?: string;
+  /** The user closed the session on purpose: tokens are gone, the connection and the client registration stay. */
+  disconnected?: boolean;
   /** Failed refreshes: no network attempt until retryAtMs (exponential backoff). Cleared by a successful refresh or a new authorization. */
   refreshFailure?: { count: number; retryAtMs: number };
 };
 export type CustomMcpRow = {
   id: string; user: string; business?: string; scope: CustomMcpScope; name: string; url: string; auth_mode: CustomMcpAuthMode;
-  auth_data_enc?: string; enabled?: boolean | null; created?: string;
+  auth_data_enc?: string; enabled?: boolean | null; created?: string; updated?: string;
+  /** Custom logo: https URL or small image data URL. Absent until the icon migration is applied. */
+  icon?: string;
 };
 
 /** AAD = id of the row that stores the data: a ciphertext copied to another connection does not decrypt (v2; v1 legacy has no AAD). */
@@ -58,32 +72,34 @@ function publicConnection(row: CustomMcpRow, canManage: boolean): CustomMcpConne
   const url = new URL(row.url);
   url.search = "";
   url.hash = "";
-  return { id: row.id, name: row.name, url: url.toString(), authMode: row.auth_mode, scope: row.scope, canManage, enabled: row.enabled !== false };
+  return { id: row.id, name: row.name, url: url.toString(), authMode: row.auth_mode, scope: row.scope, canManage, enabled: row.enabled !== false, ...(row.updated ? { updated: row.updated } : {}) };
 }
 
-/** Estado de la credencial sin red: solo mira lo guardado (cifrado) de las conexiones OAuth. */
-function connectionHealth(row: CustomMcpRow): CustomMcpHealth {
-  if (row.auth_mode !== "oauth") return "active";
+/** Estado de la credencial y cuenta conectada, sin red: solo mira lo guardado (cifrado) de las conexiones OAuth. */
+function connectionInfo(row: CustomMcpRow): { status: CustomMcpHealth; account?: string } {
+  if (row.auth_mode !== "oauth") return { status: "active" };
   try {
     const data = decryptCustomMcpData(row.auth_data_enc, row.id);
-    if (data.oauthState || typeof data.tokens?.access_token !== "string") return "pending";
+    if (data.disconnected && !data.oauthState) return { status: "disconnected" };
+    if (data.oauthState || typeof data.tokens?.access_token !== "string") return { status: "pending" };
     const expires = data.tokens.expires_at_ms;
-    if (typeof expires === "number" && expires <= Date.now() && (!data.tokens.refresh_token || (data.refreshFailure?.count ?? 0) >= REFRESH_FAILURES_EXPIRED)) return "expired";
-    return "active";
-  } catch { return "expired"; }
+    if (typeof expires === "number" && expires <= Date.now() && (!data.tokens.refresh_token || (data.refreshFailure?.count ?? 0) >= REFRESH_FAILURES_EXPIRED)) return { status: "expired" };
+    const account = accountFromTokens(data.tokens);
+    return { status: "active", ...(account ? { account } : {}) };
+  } catch { return { status: "expired" }; }
 }
 
-const queryRows = async (filter: string) => {
-  const params = new URLSearchParams({ filter, perPage: "100", skipTotal: "1", sort: "created", fields: ID_FIELDS });
+const queryRows = async (filter: string, fields = ID_FIELDS) => {
+  const params = new URLSearchParams({ filter, perPage: "100", skipTotal: "1", sort: "created", fields });
   return (await pocketBaseFetch<{ items: CustomMcpRow[] }>(`${COLLECTION}?${params}`)).items;
 };
 
-export async function findCustomMcpConnection(ownerId: string, id: string, scope: CustomMcpScope, businessId?: string): Promise<CustomMcpRow | null> {
+export async function findCustomMcpConnection(ownerId: string, id: string, scope: CustomMcpScope, businessId?: string, withIcon = false): Promise<CustomMcpRow | null> {
   if (!RECORD_ID.test(id)) return null;
   const filter = scope === "business" && businessId
     ? `user = ${JSON.stringify(ownerId)} && business = ${JSON.stringify(businessId)} && scope = "business" && id = ${JSON.stringify(id)}`
     : `user = ${JSON.stringify(ownerId)} && scope = "account" && id = ${JSON.stringify(id)}`;
-  return (await queryRows(filter))[0] ?? null;
+  return (await queryRows(filter, withIcon ? ICON_FIELDS : ID_FIELDS))[0] ?? null;
 }
 
 export async function updateCustomMcpAuthData(row: CustomMcpRow, value: CustomMcpAuthData) {
@@ -176,7 +192,7 @@ export async function loadCustomMcpDiscovery(userId: string, businessId: string)
   type Entry = { row: CustomMcpRow; data: CustomMcpAuthData; connection: CustomMcpConnection; credentials: CustomMcpCredentials; changed: boolean };
   const entries = rows.flatMap((row): Entry[] => {
     const data = decryptCustomMcpData(row.auth_data_enc, row.id);
-    const connection = publicConnection(row, row.scope === "account" ? accountPlan : active.role === "owner" && businessPlan);
+    const connection = publicConnection(row, row.scope === "account" ? accountPlan : canManageBusinessMcp(active.role) && businessPlan);
     const base = { id: row.id, name: row.name, url: row.url, ...(isReadOnlyOnlyRole(active.role, row.scope) ? { readOnlyOnly: true } : {}) };
     if (row.auth_mode === "oauth") {
       if (data.oauthState || !data.tokens?.access_token) return [];
@@ -243,10 +259,13 @@ export async function listCustomMcpConnectionsForManagement(actorId: string, bus
   ]);
   const rows = [
     ...accountRows.filter((row) => row.scope === "account" && row.user === actorId),
-    ...(businessScope && (businessPlan || businessScope.role === "owner") ? businessRows.filter((row) => row.scope === "business" && row.business === currentBusinessId && row.user === businessOwnerId) : []),
+    ...(businessScope && (businessPlan || canManageBusinessMcp(businessScope.role)) ? businessRows.filter((row) => row.scope === "business" && row.business === currentBusinessId && row.user === businessOwnerId) : []),
   ];
   return {
-    connections: rows.map((row) => ({ ...publicConnection(row, row.scope === "account" ? true : Boolean(businessScope && businessScope.role === "owner")), status: connectionHealth(row) })),
+    connections: rows.map((row) => {
+      const info = connectionInfo(row);
+      return { ...publicConnection(row, row.scope === "account" ? true : Boolean(businessScope && canManageBusinessMcp(businessScope.role))), ...info };
+    }),
     accountHasActivePlan: accountPlan,
     businessHasActivePlan: businessPlan,
     businessScope,
@@ -303,7 +322,7 @@ export async function setCustomMcpConnectionEnabled(actorId: string, id: string,
   if (scope === "business") {
     if (!businessId) return false;
     const access = await resolveBusinessScope(actorId);
-    if (access.businessId !== businessId || (access.ownerUserId ?? actorId) !== row.user || access.role !== "owner") return false;
+    if (access.businessId !== businessId || (access.ownerUserId ?? actorId) !== row.user || !canManageBusinessMcp(access.role)) return false;
   }
   // PocketBase silently drops unknown fields: only report success when the stored value is the requested one.
   const saved = await pocketBaseFetch<{ enabled?: unknown }>(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
@@ -321,9 +340,49 @@ export async function deleteCustomMcpConnection(ownerId: string, id: string, sco
   } else {
     if (!businessId) return false;
     const access = await resolveBusinessScope(ownerId);
-    if (access.businessId !== businessId || (access.ownerUserId ?? ownerId) !== row.user || access.role !== "owner") return false;
+    if (access.businessId !== businessId || (access.ownerUserId ?? ownerId) !== row.user || !canManageBusinessMcp(access.role)) return false;
   }
   await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "DELETE" });
   invalidateCustomMcpToolCache(row.id);
   return true;
+}
+
+/** Connection the actor may edit: their own account connection, or one of the active business when their role has integrations_manage. */
+export async function findManageableCustomMcp(actorId: string, id: string, withIcon = false): Promise<CustomMcpRow | null> {
+  if (!RECORD_ID.test(id)) return null;
+  const own = await findCustomMcpConnection(actorId, id, "account", undefined, withIcon);
+  if (own) return own;
+  const active = await resolveBusinessScope(actorId);
+  if (!active.businessId || !canManageBusinessMcp(active.role)) return null;
+  return findCustomMcpConnection(active.ownerUserId ?? actorId, id, "business", active.businessId, withIcon);
+}
+
+/** Connection the actor may see (own account connection or any of the active business, sellers included), with its stored logo. */
+export async function findViewableCustomMcp(actorId: string, id: string): Promise<CustomMcpRow | null> {
+  if (!RECORD_ID.test(id)) return null;
+  const own = await findCustomMcpConnection(actorId, id, "account", undefined, true);
+  if (own) return own;
+  const active = await resolveBusinessScope(actorId);
+  if (!active.businessId) return null;
+  return findCustomMcpConnection(active.ownerUserId ?? actorId, id, "business", active.businessId, true);
+}
+
+export type CustomMcpPatch = { name?: string; enabled?: boolean; /** null removes the custom logo. */ icon?: string | null };
+
+/** Renames, toggles or changes the logo of one connection. Returns null when it does not exist or the actor cannot manage it. */
+export async function updateCustomMcpConnection(actorId: string, id: string, patch: CustomMcpPatch) {
+  const row = await findManageableCustomMcp(actorId, id);
+  if (!row) return null;
+  const body: Record<string, unknown> = {};
+  if (patch.name !== undefined) body.name = patch.name;
+  if (patch.enabled !== undefined) body.enabled = patch.enabled;
+  if (patch.icon !== undefined) body.icon = patch.icon ?? "";
+  if (Object.keys(body).length === 0) return { name: row.name, enabled: row.enabled !== false, updated: row.updated };
+  const saved = await pocketBaseFetch<Partial<CustomMcpRow>>(`${COLLECTION}/${row.id}`, { method: "PATCH", body: JSON.stringify(body) });
+  // PocketBase silently drops unknown fields (the icon field exists only after its migration): only report what was really stored.
+  if (patch.name !== undefined && saved?.name !== patch.name) throw new Error("Custom MCP name was not persisted.");
+  if (patch.enabled !== undefined && saved?.enabled !== patch.enabled) throw new Error("Custom MCP enabled flag was not persisted.");
+  if (patch.icon !== undefined && (saved?.icon ?? "") !== (patch.icon ?? "")) throw new CustomMcpIconUnsupportedError("Custom MCP icon was not persisted.");
+  invalidateCustomMcpToolCache(row.id);
+  return { name: saved.name ?? row.name, enabled: saved.enabled !== false, updated: saved.updated ?? row.updated };
 }

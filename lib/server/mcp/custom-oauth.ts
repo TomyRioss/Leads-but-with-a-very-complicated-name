@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/client";
-import { consumeCustomMcpOAuthState, findCustomMcpConnection, saveCustomMcpOAuthState, updateCustomMcpAuthData, type CustomMcpAuthData, type CustomMcpRow, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
+import { canManageBusinessMcp, consumeCustomMcpOAuthState, decryptCustomMcpData, findCustomMcpConnection, findManageableCustomMcp, saveCustomMcpOAuthState, updateCustomMcpAuthData, type CustomMcpAuthData, type CustomMcpRow, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { normalizeCustomMcpUrl, safeMcpFetch, validatePublicMcpUrl, openCustomMcp } from "@/lib/server/mcp/custom-transport";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
@@ -129,13 +129,21 @@ function clientProvider(input: {
   };
 }
 
-export async function startCustomMcpOAuth(row: CustomMcpRow, initial: CustomMcpAuthData) {
+/** Standard OIDC prompt values the authorization server accepts to ask for the account again (Google: select_account). */
+function accountPrompt(data: CustomMcpAuthData, authorizationUrl: URL): string | undefined {
+  const metadata = (data.discoveryState as { authorizationServerMetadata?: { prompt_values_supported?: unknown } } | undefined)?.authorizationServerMetadata;
+  const supported = Array.isArray(metadata?.prompt_values_supported) ? metadata.prompt_values_supported.filter((value): value is string => typeof value === "string") : null;
+  if (supported) return ["select_account", "login"].find((value) => supported.includes(value));
+  return authorizationUrl.hostname === "accounts.google.com" ? "select_account" : "login";
+}
+
+export async function startCustomMcpOAuth(row: CustomMcpRow, initial: CustomMcpAuthData, options: { switchAccount?: boolean } = {}) {
   const actorId = initial.oauthActor ?? row.user;
   const active = await resolveBusinessScope(actorId);
   const activeBusinessId = initial.oauthActiveBusinessId ?? "";
   if (active.businessId !== activeBusinessId || !(await hasActivePlan(row.user))) throw new Error("Custom MCP plan or active business changed.");
   if (row.scope === "account" && actorId !== row.user) throw new Error("Account MCP connections are private to their user.");
-  if (row.scope === "business" && (active.role !== "owner" || (active.ownerUserId ?? actorId) !== row.user || row.business !== active.businessId || initial.oauthBusinessId !== active.businessId)) throw new Error("Only the business owner can connect a business MCP server.");
+  if (row.scope === "business" && (!canManageBusinessMcp(active.role) || (active.ownerUserId ?? actorId) !== row.user || row.business !== active.businessId || initial.oauthBusinessId !== active.businessId)) throw new Error("Only roles that manage integrations can connect a business MCP server.");
   const expiresAt = Date.now() + OAUTH_TTL_MS;
   const stateData: OAuthStatePayload = {
     actorId: initial.oauthActor ?? row.user,
@@ -159,8 +167,11 @@ export async function startCustomMcpOAuth(row: CustomMcpRow, initial: CustomMcpA
   if (!authorizationUrl) throw new Error("MCP OAuth did not produce an authorization URL.");
   const authUrl = new URL(await validatePublicMcpUrl(authorizationUrl));
   if (authUrl.protocol !== "https:" || authUrl.username || authUrl.password || authUrl.hash) throw new Error("MCP OAuth authorization URL must use public HTTPS.");
+  // Switching account: ask the provider to show the account chooser / login instead of reusing its current session.
+  const prompt = options.switchAccount ? accountPrompt(next, authUrl) : undefined;
+  if (prompt) authUrl.searchParams.set("prompt", prompt);
   const latest = await resolveBusinessScope(actorId);
-  if (latest.businessId !== activeBusinessId || !(await hasActivePlan(row.user)) || (row.scope === "business" && (latest.role !== "owner" || (latest.ownerUserId ?? actorId) !== row.user))) throw new Error("Custom MCP plan or active business changed.");
+  if (latest.businessId !== activeBusinessId || !(await hasActivePlan(row.user)) || (row.scope === "business" && (!canManageBusinessMcp(latest.role) || (latest.ownerUserId ?? actorId) !== row.user))) throw new Error("Custom MCP plan or active business changed.");
   if (!(await findCustomMcpConnection(row.user, row.id, row.scope, row.scope === "business" ? row.business : undefined))) throw new Error("Custom MCP connection was removed.");
   await saveCustomMcpOAuthState(stateData.actorId, row.id, createHash("sha256").update(state).digest("hex"), expiresAt);
   await updateCustomMcpAuthData(row, next);
@@ -184,14 +195,13 @@ export async function completeCustomMcpOAuth(input: { actorId: string; state: st
   let ownerId = state.actorId;
   if (state.scope === "business") {
     if (!state.businessId || current.businessId !== state.businessId) return false;
-    if (current.role !== "owner") return false;
+    if (!canManageBusinessMcp(current.role)) return false;
     ownerId = current.ownerUserId ?? state.actorId;
   }
   if (!(await hasActivePlan(ownerId))) return false;
   if (!await consumeCustomMcpOAuthState(state.actorId, state.connectionId, createHash("sha256").update(input.state).digest("hex"))) return false;
   const row = await findCustomMcpConnection(ownerId, state.connectionId, state.scope, state.scope === "business" ? state.businessId : undefined);
   if (!row || row.auth_mode !== "oauth") return false;
-  const { decryptCustomMcpData } = await import("@/lib/server/mcp/custom-connections");
   const data = decryptCustomMcpData(row.auth_data_enc, row.id);
   if (data.oauthState !== input.state || !data.oauthStateExpiresAt || data.oauthStateExpiresAt <= Date.now() || data.oauthActor !== state.actorId || data.oauthScope !== state.scope || data.oauthBusinessId !== state.businessId || data.oauthActiveBusinessId !== state.activeBusinessId) return false;
   // State was claimed atomically before contacting the authorization server. A replay cannot redeem the code again.
@@ -208,16 +218,16 @@ export async function completeCustomMcpOAuth(input: { actorId: string; state: st
   });
   if (result !== "AUTHORIZED") return false;
   const latestScope = await resolveBusinessScope(state.actorId);
-  if (latestScope.businessId !== state.activeBusinessId || !(await hasActivePlan(ownerId)) || (state.scope === "business" && (latestScope.ownerUserId !== ownerId || latestScope.role !== "owner"))) return false;
+  if (latestScope.businessId !== state.activeBusinessId || !(await hasActivePlan(ownerId)) || (state.scope === "business" && (latestScope.ownerUserId !== ownerId || !canManageBusinessMcp(latestScope.role)))) return false;
   if (!(await findCustomMcpConnection(ownerId, row.id, state.scope, state.scope === "business" ? state.businessId : undefined))) return false;
   const accessToken = next.tokens?.access_token;
   if (typeof accessToken !== "string") return false;
   const mcp = await openCustomMcp({ url: row.url, token: accessToken });
   await mcp.close();
   const finalScope = await resolveBusinessScope(state.actorId);
-  const finalBusinessAllowed = state.scope !== "business" || finalScope.businessId === state.businessId && finalScope.role === "owner" && (finalScope.ownerUserId ?? state.actorId) === ownerId;
+  const finalBusinessAllowed = state.scope !== "business" || finalScope.businessId === state.businessId && canManageBusinessMcp(finalScope.role) && (finalScope.ownerUserId ?? state.actorId) === ownerId;
   if (finalScope.businessId !== state.activeBusinessId || !finalBusinessAllowed || !(await hasActivePlan(ownerId)) || !(await findCustomMcpConnection(ownerId, row.id, state.scope, state.scope === "business" ? state.businessId : undefined))) return false;
-  await updateCustomMcpAuthData(row, { ...next, refreshFailure: undefined });
+  await updateCustomMcpAuthData(row, { ...next, refreshFailure: undefined, disconnected: undefined });
   return true;
 }
 
@@ -263,4 +273,85 @@ export async function refreshCustomMcpCredentials(row: CustomMcpRow, data: Custo
   })().finally(() => refreshFlights.delete(row.id));
   refreshFlights.set(row.id, flight);
   return flight;
+}
+
+/** Best effort RFC 7009 revocation at the provider: a failure never blocks closing the session locally. */
+async function revokeTokens(data: CustomMcpAuthData) {
+  try {
+    const endpoint = (data.discoveryState as { authorizationServerMetadata?: { revocation_endpoint?: unknown } } | undefined)?.authorizationServerMetadata?.revocation_endpoint;
+    const info = data.clientInformation as { client_id?: unknown; client_secret?: unknown } | undefined;
+    const clientId = typeof info?.client_id === "string" ? info.client_id : data.clientId;
+    const clientSecret = typeof info?.client_secret === "string" ? info.client_secret : data.clientSecret;
+    if (typeof endpoint !== "string" || !clientId) return;
+    const url = await validatePublicMcpUrl(endpoint);
+    const tokens = [
+      ["refresh_token", data.tokens?.refresh_token],
+      ["access_token", data.tokens?.access_token],
+    ] as const;
+    for (const [hint, token] of tokens) {
+      if (typeof token !== "string" || !token) continue;
+      const body = new URLSearchParams({ token, token_type_hint: hint, client_id: clientId, ...(clientSecret ? { client_secret: clientSecret } : {}) });
+      const response = await safeMcpFetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(4_000) });
+      await response.body?.cancel().catch(() => undefined);
+    }
+  } catch { /* best effort */ }
+}
+
+/**
+ * Closes the OAuth session of a connection: revokes and forgets the tokens but keeps the connection (name, URL, logo) and its client registration,
+ * so it can sign in again later. Returns false when it does not exist, cannot be managed by the actor, or is not OAuth.
+ */
+export async function disconnectCustomMcpSession(actorId: string, id: string) {
+  const row = await findManageableCustomMcp(actorId, id);
+  if (!row || row.auth_mode !== "oauth") return false;
+  const data = decryptCustomMcpData(row.auth_data_enc, row.id);
+  await revokeTokens(data);
+  const kept: CustomMcpAuthData = {
+    ...(data.clientId ? { clientId: data.clientId } : {}),
+    ...(data.clientSecret ? { clientSecret: data.clientSecret } : {}),
+    ...(data.clientInformation ? { clientInformation: data.clientInformation } : {}),
+    disconnected: true,
+  };
+  await updateCustomMcpAuthData(row, kept);
+  return true;
+}
+
+export type ReconnectCustomMcpResult = { status: number; body: Record<string, unknown> };
+
+/**
+ * Starts the OAuth flow again on an existing connection (same row, same client registration), optionally asking the provider to choose another account.
+ * The previous session ends when the new authorization starts; if the user never completes it the connection stays "pending" and can be retried.
+ */
+export async function reconnectCustomMcp(input: { actorId: string; id: string; locale: "es" | "en"; returnTo?: string; switchAccount?: boolean }): Promise<ReconnectCustomMcpResult> {
+  const active = await resolveBusinessScope(input.actorId).catch(() => null);
+  if (!active) return { status: 503, body: { error: "service_unavailable" } };
+  const row = await findManageableCustomMcp(input.actorId, input.id);
+  if (!row) return { status: 404, body: { error: "not_found" } };
+  if (row.auth_mode !== "oauth") return { status: 400, body: { error: "not_oauth" } };
+  if (!(await hasActivePlan(row.user).catch(() => false))) return { status: 403, body: { error: "plan_required" } };
+  const previous = decryptCustomMcpData(row.auth_data_enc, row.id);
+  const base: CustomMcpAuthData = {
+    ...(previous.clientId ? { clientId: previous.clientId } : {}),
+    ...(previous.clientSecret ? { clientSecret: previous.clientSecret } : {}),
+    oauthActor: input.actorId,
+    oauthScope: row.scope,
+    oauthBusinessId: row.scope === "business" ? row.business ?? "" : "",
+    oauthActiveBusinessId: active.businessId,
+    oauthLocale: input.locale,
+    ...(input.returnTo ? { oauthReturn: input.returnTo } : {}),
+  };
+  // First try with the stored client registration; if the provider no longer accepts it, register again.
+  const attempts: CustomMcpAuthData[] = previous.clientInformation ? [{ ...base, clientInformation: previous.clientInformation }, base] : [base];
+  for (const [index, initial] of attempts.entries()) {
+    try {
+      const authorizationUrl = await startCustomMcpOAuth(row, initial, { switchAccount: input.switchAccount === true });
+      return { status: 200, body: { authorizationUrl } };
+    } catch (error) {
+      const last = index === attempts.length - 1;
+      if (!last) continue;
+      console.error("Custom MCP OAuth restart failed", error instanceof Error ? error.name : "unknown");
+      return { status: 502, body: { error: error instanceof Error && error.name === "RegistrationRejectedError" ? "registration_rejected" : "oauth_unavailable" } };
+    }
+  }
+  return { status: 502, body: { error: "oauth_unavailable" } };
 }

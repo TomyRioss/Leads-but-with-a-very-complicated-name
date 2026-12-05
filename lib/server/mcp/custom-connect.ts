@@ -1,7 +1,7 @@
 import "server-only";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
-import { createCustomMcpConnection, CustomMcpLimitError, deleteCustomMcpConnection, getCustomMcpCredentials, getOwnedCustomMcpRows, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
+import { createCustomMcpConnection, CustomMcpLimitError, deleteCustomMcpConnection, getCustomMcpCredentials, canManageBusinessMcp, getOwnedCustomMcpRows, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { startCustomMcpOAuth } from "@/lib/server/mcp/custom-oauth";
 import { CustomMcpUrlError, openCustomMcp } from "@/lib/server/mcp/custom-transport";
 import { findMcpMarketplaceItemByUrl } from "@/lib/mcp-marketplace";
@@ -48,7 +48,7 @@ export async function connectCustomMcp({ user, locale, body, marketplaceId, retu
   let businessId: string | undefined;
   if (scope === "business") {
     if (typeof body.businessId !== "string" || !body.businessId || body.businessId !== active.businessId) return { status: 409, body: { error: "business_changed" } };
-    if (active.role !== "owner") return { status: 403, body: { error: "forbidden" } };
+    if (!canManageBusinessMcp(active.role)) return { status: 403, body: { error: "forbidden" } };
     ownerId = active.ownerUserId ?? user.id;
     businessId = active.businessId;
   }

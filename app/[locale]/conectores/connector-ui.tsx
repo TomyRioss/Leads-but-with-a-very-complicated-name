@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, Plug } from "lucide-react";
 import { FOCUS } from "@/app/workspace/workspace-ui";
 
 /** Campo de texto y select de los diálogos de conectores. */
@@ -21,10 +21,32 @@ export function LogoBox({ Icon, size = 40 }: { Icon: ComponentType<{ size?: numb
   );
 }
 
-/** Fila de una lista de conectores: logo, nombre, descripción de una línea y acciones a la derecha. `below` va debajo (avisos, confirmación). */
-export function ConnectorRow({ logo, name, subtitle, status, actions, below, testId, health }: { logo: ReactNode; name: string; subtitle?: ReactNode; status?: ReactNode; actions?: ReactNode; below?: ReactNode; testId?: string; health?: string }) {
+/**
+ * Logo de una conexión que viene del servidor (logo propio o favicon del sitio). Mientras carga, o si el servidor no tiene logo (404),
+ * muestra el enchufe. Cambiar `src` reinicia el estado (usar `key={src}` en quien lo llama).
+ */
+export function ConnectorIcon({ src, size = 40 }: { src: string; size?: number }) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Una imagen ya en caché puede estar completa antes de que React enganche onLoad.
+  const ref = (node: HTMLImageElement | null) => { if (node?.complete && node.naturalWidth > 0) setLoaded(true); };
+  const inner = Math.round(size * 0.55);
   return (
-    <li data-testid={testId} data-health={health} className="px-4 py-3.5 sm:px-5">
+    <span className="relative grid shrink-0 place-items-center overflow-hidden rounded-xl border border-(color:--line) bg-(--ash-50) text-(color:--ash-700)" style={{ width: size, height: size }} aria-hidden="true" data-testid="connector-icon" data-icon={failed ? "fallback" : loaded ? "image" : "loading"}>
+      {!loaded && <Plug size={Math.round(size * 0.46)} strokeWidth={1.7} />}
+      {!failed && (
+        // eslint-disable-next-line @next/next/no-img-element -- Imagen autenticada y cacheada del propio endpoint; next/image no aplica.
+        <img ref={ref} src={src} alt="" width={inner} height={inner} decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)}
+          className={`absolute object-contain ${loaded ? "" : "opacity-0"}`} style={{ width: inner, height: inner }} />
+      )}
+    </span>
+  );
+}
+
+/** Fila de una lista de conectores: logo, nombre, descripción de una línea y acciones a la derecha. `below` va debajo (avisos, confirmación). */
+export function ConnectorRow({ logo, name, subtitle, status, actions, below, testId, health, enabled }: { logo: ReactNode; name: string; subtitle?: ReactNode; status?: ReactNode; actions?: ReactNode; below?: ReactNode; testId?: string; health?: string; enabled?: boolean }) {
+  return (
+    <li data-testid={testId} data-health={health} data-enabled={enabled === undefined ? undefined : String(enabled)} className="px-4 py-3.5 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
         {logo}
         <div className="min-w-0 flex-1 basis-44">
@@ -76,11 +98,11 @@ export function RowMenu({ label, children }: { label: string; children: (close: 
         className={`grid size-9 place-items-center rounded-lg text-(color:--ash-700) hover:bg-(--ash-100) hover:text-(color:--ink) ${open ? "bg-(--ash-100)" : ""} ${FOCUS}`}>
         <Ellipsis size={18} aria-hidden="true" />
       </button>
-      {open ? <div id={id} role="menu" aria-label={label} className="absolute top-full right-0 z-20 mt-1 grid min-w-44 gap-0.5 rounded-xl border border-(color:--line) bg-(--paper) p-1 shadow-[0_12px_28px_-12px_rgb(23_25_24/0.3)]">{children(close)}</div> : null}
+      {open ? <div id={id} role="menu" aria-label={label} className="absolute top-full right-0 z-20 mt-1 grid min-w-52 gap-0.5 rounded-xl border border-(color:--line) bg-(--paper) p-1 shadow-[0_12px_28px_-12px_rgb(23_25_24/0.3)]">{children(close)}</div> : null}
     </div>
   );
 }
 
-export function MenuItem({ children, onSelect, label, disabled }: { children: ReactNode; onSelect: () => void; label?: string; disabled?: boolean }) {
-  return <button type="button" role="menuitem" aria-label={label} disabled={disabled} onClick={onSelect} className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-(color:--ink) hover:bg-(--ash-50) disabled:opacity-60 ${FOCUS}`}>{children}</button>;
+export function MenuItem({ children, onSelect, label, disabled, danger }: { children: ReactNode; onSelect: () => void; label?: string; disabled?: boolean; danger?: boolean }) {
+  return <button type="button" role="menuitem" aria-label={label} disabled={disabled} onClick={onSelect} className={`flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium disabled:opacity-60 ${danger ? "text-[#8a1c12] hover:bg-[#fff6f5]" : "text-(color:--ink) hover:bg-(--ash-50)"} ${FOCUS}`}>{children}</button>;
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/auth";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { getBusiness } from "@/lib/server/workspace/repository";
-import { listCustomMcpConnectionsForManagement } from "@/lib/server/mcp/custom-connections";
+import { canManageBusinessMcp, listCustomMcpConnectionsForManagement } from "@/lib/server/mcp/custom-connections";
 import { connectCustomMcp } from "@/lib/server/mcp/custom-connect";
 import { sameOrigin } from "@/app/api/integrations/google/_shared";
 import { resolveLocale } from "@/lib/server/locale";
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     const business = active.businessId ? {
       id: active.businessId,
       ...(businessRecord?.name ? { name: businessRecord.name } : {}),
-      canManage: active.role === "owner",
+      canManage: canManageBusinessMcp(active.role),
       hasActivePlan: listed.businessHasActivePlan,
     } : null;
     return json({

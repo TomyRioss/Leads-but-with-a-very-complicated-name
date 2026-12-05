@@ -6,7 +6,7 @@ import { MCP_CONNECTIONS_EVENT } from "@/lib/client/mcp-events";
 import { findMcpMarketplaceItemByUrl } from "@/lib/mcp-marketplace";
 
 export type McpScope = "account" | "business";
-export type McpConnection = { id: string; name: string; url: string; authMode: "none" | "token" | "oauth"; scope: McpScope; canManage: boolean; status?: "active" | "pending" | "expired" };
+export type McpConnection = { id: string; name: string; url: string; authMode: "none" | "token" | "oauth"; scope: McpScope; canManage: boolean; enabled?: boolean; status?: "active" | "pending" | "expired" | "disconnected"; account?: string; updated?: string };
 export type McpBusiness = { id: string; name?: string; canManage: boolean; hasActivePlan: boolean } | null;
 export type McpLoad = "loading" | "ready" | "error";
 
