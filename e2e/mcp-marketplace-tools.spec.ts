@@ -146,26 +146,26 @@ test.describe("desktop", () => {
     expect(calls.map((url) => `${url.searchParams.get("scope")}|${url.searchParams.get("businessId") ?? ""}`)).toEqual(["account|", `business|${business.id}`]);
   });
 
-  test("HERRAMIENTAS MCP: conector sin lista curada solo muestra la nota; con conexión pendiente usa la lista curada", async ({ page }) => {
-    await setup(page);
-    await page.goto("/conectores/marketplace/miro");
-    await expect(page.getByTestId("mcp-tools")).toContainText("Al conectar, se muestran acá las herramientas reales de Miro.");
-    await expect(page.getByTestId("mcp-tool-row")).toHaveCount(0);
-    const pending = await page.context().newPage();
-    const { calls } = await setup(pending, { connections: [conn({ status: "pending" })] });
-    await pending.goto("/conectores/marketplace/notion");
-    await expect(pending.getByTestId("mcp-tools")).toHaveAttribute("data-mode", "reference");
-    await expect(pending.getByTestId("mcp-tools-reference-note")).toBeVisible();
+  test("HERRAMIENTAS MCP: con conexión pendiente usa la lista curada y no consulta al servidor", async ({ page }) => {
+    const { calls } = await setup(page, { connections: [conn({ status: "pending" })] });
+    await page.goto("/conectores/marketplace/notion");
+    await expect(page.getByTestId("mcp-tools")).toHaveAttribute("data-mode", "reference");
+    await expect(page.getByTestId("mcp-tools-reference-note")).toBeVisible();
     expect(calls).toHaveLength(0);
   });
 
-  test("HERRAMIENTAS MCP: el catálogo curado cubre Notion, Linear, Stripe, Atlassian y Todoist", async ({ page }) => {
-    await setup(page);
-    for (const [id, first] of [["linear", "Buscar tareas"], ["stripe", "Ver el saldo"], ["atlassian", "Buscar en Atlassian"], ["todoist", "Buscar tareas"]] as const) {
+  test("HERRAMIENTAS MCP: los 10 conectores muestran su lista de herramientas sin conectar", async ({ page }) => {
+    const { calls } = await setup(page);
+    for (const [id, first] of [["notion", "Buscar en Notion"], ["atlassian", "Buscar en Atlassian"], ["miro", "Buscar tableros"], ["linear", "Buscar tareas"], ["clickup", "Buscar tareas"], ["todoist", "Buscar tareas"], ["calendly", "Ver tipos de evento"], ["stripe", "Ver el saldo"], ["wix", "Ver tus sitios"], ["posthog", "Ver tendencias"]] as const) {
       await page.goto(`/conectores/marketplace/${id}`);
-      await expect(page.getByTestId("mcp-tools-read").getByTestId("mcp-tool-row").first()).toContainText(first);
-      await expect(page.getByTestId("mcp-tools-write")).toBeVisible();
+      const section = page.getByTestId("mcp-tools");
+      await expect(section).toHaveAttribute("data-mode", "reference");
+      await expect(section.getByTestId("mcp-tools-read").getByTestId("mcp-tool-row").first()).toContainText(first);
+      await expect(section.getByTestId("mcp-tools-read").getByTestId("mcp-tool-row").first().locator("p")).not.toBeEmpty();
+      await expect(section.getByTestId("mcp-tools-write")).toBeVisible();
+      await expect(section).not.toContainText("Al conectar, se muestran acá");
     }
+    expect(calls).toHaveLength(0);
   });
 });
 

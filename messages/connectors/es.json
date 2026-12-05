@@ -157,7 +157,7 @@
     "businessReadOnly": "Solo el dueño puede administrar conexiones del negocio activo.",
     "viewPlans": "Ver planes",
     "connectedNotice": "Autorización completada. La herramienta quedó conectada.",
-    "authErrorNotice": "No pudimos completar la autorización. Podés intentarlo de nuevo.",
+    "authErrorNotice": "No se completó la autorización. Probá de nuevo.",
     "disconnected": "Herramienta desconectada.",
     "errors": {
       "generic": "No pudimos conectar la herramienta. Intentá de nuevo.",
@@ -412,6 +412,284 @@
         "addComments": {
           "name": "Comentar tareas",
           "description": "Agrega comentarios a una tarea o proyecto."
+        }
+      },
+      "calendly": {
+        "listEventTypes": {
+          "name": "Ver tipos de evento",
+          "description": "Lista tus tipos de evento y sus enlaces de reserva."
+        },
+        "listAvailableTimes": {
+          "name": "Ver horarios libres",
+          "description": "Consulta los horarios disponibles de un tipo de evento."
+        },
+        "listEvents": {
+          "name": "Ver reuniones agendadas",
+          "description": "Lista las reuniones programadas, con filtros por fecha o estado."
+        },
+        "getEvent": {
+          "name": "Ver una reunión",
+          "description": "Lee el detalle de una reunión agendada."
+        },
+        "listInvitees": {
+          "name": "Ver invitados",
+          "description": "Lista quiénes reservaron una reunión."
+        },
+        "listBusyTimes": {
+          "name": "Ver horarios ocupados",
+          "description": "Consulta los períodos ocupados de tu agenda en un rango de fechas."
+        },
+        "listAvailabilitySchedules": {
+          "name": "Ver disponibilidad",
+          "description": "Lista tus horarios de disponibilidad."
+        },
+        "getCurrentUser": {
+          "name": "Ver tu perfil",
+          "description": "Lee los datos de tu cuenta de Calendly."
+        },
+        "createInvitee": {
+          "name": "Reservar una reunión",
+          "description": "Agenda a una persona en un horario libre de un tipo de evento."
+        },
+        "cancelEvent": {
+          "name": "Cancelar una reunión",
+          "description": "Cancela una reunión agendada."
+        },
+        "createSchedulingLink": {
+          "name": "Crear un enlace de un solo uso",
+          "description": "Genera un enlace de reserva que sirve una única vez."
+        },
+        "createEventType": {
+          "name": "Crear un tipo de evento",
+          "description": "Crea un tipo de evento nuevo."
+        },
+        "updateEventType": {
+          "name": "Editar un tipo de evento",
+          "description": "Cambia los datos de un tipo de evento existente."
+        },
+        "markNoShow": {
+          "name": "Marcar inasistencia",
+          "description": "Marca a un invitado como ausente en una reunión."
+        }
+      },
+      "clickup": {
+        "filterTasks": {
+          "name": "Buscar tareas",
+          "description": "Lista tareas filtradas por lista, estado, responsable, etiqueta o fecha."
+        },
+        "getTask": {
+          "name": "Ver una tarea",
+          "description": "Lee el detalle de una tarea."
+        },
+        "search": {
+          "name": "Buscar en ClickUp",
+          "description": "Busca en tareas, documentos y chats."
+        },
+        "getTaskComments": {
+          "name": "Ver comentarios",
+          "description": "Lee los comentarios de una tarea."
+        },
+        "getTimeEntries": {
+          "name": "Ver horas registradas",
+          "description": "Consulta el tiempo registrado, con totales y filtros."
+        },
+        "getWorkspaceHierarchy": {
+          "name": "Ver espacios y listas",
+          "description": "Lista los espacios, carpetas y listas visibles."
+        },
+        "getWorkspaceMembers": {
+          "name": "Ver integrantes",
+          "description": "Lista las personas del espacio de trabajo."
+        },
+        "getDocumentPages": {
+          "name": "Leer documentos",
+          "description": "Lee el contenido de las páginas de un documento."
+        },
+        "createTask": {
+          "name": "Crear una tarea",
+          "description": "Crea una tarea en una lista."
+        },
+        "updateTask": {
+          "name": "Editar una tarea",
+          "description": "Cambia estado, fechas, responsables u otros campos de una tarea."
+        },
+        "createComment": {
+          "name": "Comentar",
+          "description": "Publica un comentario o una respuesta en una tarea."
+        },
+        "startTimeTracking": {
+          "name": "Registrar tiempo",
+          "description": "Inicia el cronómetro de una tarea o carga horas a mano."
+        },
+        "createDocument": {
+          "name": "Crear un documento",
+          "description": "Crea un documento nuevo."
+        },
+        "sendChatMessage": {
+          "name": "Enviar un mensaje de chat",
+          "description": "Publica un mensaje en un canal, un mensaje directo o un hilo."
+        },
+        "createList": {
+          "name": "Crear una lista",
+          "description": "Crea una lista en un espacio o una carpeta."
+        },
+        "createReminder": {
+          "name": "Crear un recordatorio",
+          "description": "Crea un recordatorio personal."
+        }
+      },
+      "miro": {
+        "searchContent": {
+          "name": "Buscar tableros",
+          "description": "Busca tableros, espacios y grabaciones a los que tenés acceso."
+        },
+        "searchBoard": {
+          "name": "Buscar dentro de un tablero",
+          "description": "Encuentra elementos y zonas relevantes dentro de un tablero."
+        },
+        "readBoard": {
+          "name": "Leer un tablero",
+          "description": "Lee una zona del tablero o elementos concretos."
+        },
+        "listComments": {
+          "name": "Ver comentarios",
+          "description": "Lista los comentarios de un tablero o de un elemento."
+        },
+        "listSpaces": {
+          "name": "Ver espacios",
+          "description": "Lista los espacios de tu equipo y los tableros de cada uno."
+        },
+        "listRoles": {
+          "name": "Ver quién tiene acceso",
+          "description": "Lista las personas con acceso a un tablero o espacio y su rol."
+        },
+        "searchUsers": {
+          "name": "Buscar personas",
+          "description": "Busca personas de la organización por nombre o email."
+        },
+        "getBrandContext": {
+          "name": "Ver la marca",
+          "description": "Lee el tema, las guías y los recursos de marca de la organización."
+        },
+        "createBoard": {
+          "name": "Crear un tablero",
+          "description": "Crea un tablero nuevo."
+        },
+        "createBoardFormat": {
+          "name": "Crear un tablero con formato",
+          "description": "Crea un tablero de tabla, línea de tiempo, kanban, documento o diagrama."
+        },
+        "createItems": {
+          "name": "Agregar elementos",
+          "description": "Crea elementos en un tablero."
+        },
+        "updateItems": {
+          "name": "Actualizar un tablero",
+          "description": "Cambia solo lo que difiere en un tablero existente."
+        },
+        "createComment": {
+          "name": "Comentar",
+          "description": "Agrega un comentario en un tablero."
+        },
+        "replyComment": {
+          "name": "Responder un comentario",
+          "description": "Responde un hilo de comentarios."
+        },
+        "shareBoard": {
+          "name": "Compartir un tablero",
+          "description": "Da acceso a una persona o grupo con un rol."
+        },
+        "createImage": {
+          "name": "Agregar una imagen",
+          "description": "Agrega una imagen a un tablero."
+        }
+      },
+      "wix": {
+        "listSites": {
+          "name": "Ver tus sitios",
+          "description": "Lista los sitios de tu cuenta de Wix."
+        },
+        "searchRestDocs": {
+          "name": "Buscar en la documentación REST",
+          "description": "Busca en la documentación de la API REST de Wix."
+        },
+        "searchSdkDocs": {
+          "name": "Buscar en la documentación del SDK",
+          "description": "Busca en la documentación del SDK de Wix."
+        },
+        "readDocsArticle": {
+          "name": "Leer un artículo",
+          "description": "Abre el texto completo de un artículo de la documentación."
+        },
+        "readMethodSchema": {
+          "name": "Ver un método de la API",
+          "description": "Revisa los parámetros y respuestas de un método de la API."
+        },
+        "callSiteApi": {
+          "name": "Consultar o cambiar un sitio",
+          "description": "Llama a la API de un sitio: tienda, reservas, blog, formularios y miembros."
+        },
+        "manageSite": {
+          "name": "Administrar sitios",
+          "description": "Crea, instala apps y publica sitios de tu cuenta."
+        }
+      },
+      "posthog": {
+        "queryTrends": {
+          "name": "Ver tendencias",
+          "description": "Consulta cómo evoluciona un evento en el tiempo."
+        },
+        "queryFunnel": {
+          "name": "Ver embudos",
+          "description": "Mide en qué paso de un flujo se pierde la gente."
+        },
+        "queryWebOverview": {
+          "name": "Ver el tráfico web",
+          "description": "Resume visitas, fuentes y páginas más vistas."
+        },
+        "executeSql": {
+          "name": "Consultar con SQL",
+          "description": "Ejecuta una consulta SQL sobre tus datos."
+        },
+        "listErrorIssues": {
+          "name": "Ver errores",
+          "description": "Lista los errores agrupados por problema."
+        },
+        "listRecordings": {
+          "name": "Ver grabaciones de sesión",
+          "description": "Busca y lee grabaciones de sesiones de usuarios."
+        },
+        "getExperimentResults": {
+          "name": "Ver resultados de experimentos",
+          "description": "Lee los resultados de un experimento."
+        },
+        "listSurveys": {
+          "name": "Ver encuestas",
+          "description": "Lista las encuestas y sus respuestas."
+        },
+        "createInsight": {
+          "name": "Crear un análisis",
+          "description": "Guarda un análisis nuevo para reutilizarlo."
+        },
+        "createDashboard": {
+          "name": "Crear un panel",
+          "description": "Crea un panel con análisis."
+        },
+        "createFeatureFlag": {
+          "name": "Crear un feature flag",
+          "description": "Crea un flag para activar funciones de forma gradual."
+        },
+        "createExperiment": {
+          "name": "Crear un experimento",
+          "description": "Crea un experimento A/B."
+        },
+        "launchSurvey": {
+          "name": "Lanzar una encuesta",
+          "description": "Publica una encuesta para tus usuarios."
+        },
+        "createAnnotation": {
+          "name": "Anotar un hecho",
+          "description": "Marca en el tiempo un lanzamiento u otro hecho relevante."
         }
       }
     }

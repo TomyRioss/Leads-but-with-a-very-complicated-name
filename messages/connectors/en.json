@@ -157,7 +157,7 @@
     "businessReadOnly": "Only the owner can manage connections for the active business.",
     "viewPlans": "View plans",
     "connectedNotice": "Authorization completed. The tool is connected.",
-    "authErrorNotice": "We could not complete the authorization. You can try again.",
+    "authErrorNotice": "Authorization was not completed. Try again.",
     "disconnected": "Tool disconnected.",
     "errors": {
       "generic": "We could not connect the tool. Try again.",
@@ -412,6 +412,284 @@
         "addComments": {
           "name": "Comment on tasks",
           "description": "Adds comments to a task or project."
+        }
+      },
+      "calendly": {
+        "listEventTypes": {
+          "name": "View event types",
+          "description": "Lists your event types and their booking links."
+        },
+        "listAvailableTimes": {
+          "name": "View open time slots",
+          "description": "Checks the available time slots of an event type."
+        },
+        "listEvents": {
+          "name": "View scheduled meetings",
+          "description": "Lists scheduled meetings, filtered by date or status."
+        },
+        "getEvent": {
+          "name": "View a meeting",
+          "description": "Reads the details of a scheduled meeting."
+        },
+        "listInvitees": {
+          "name": "View invitees",
+          "description": "Lists who booked a meeting."
+        },
+        "listBusyTimes": {
+          "name": "View busy times",
+          "description": "Checks the busy periods of your calendar in a date range."
+        },
+        "listAvailabilitySchedules": {
+          "name": "View availability",
+          "description": "Lists your availability schedules."
+        },
+        "getCurrentUser": {
+          "name": "View your profile",
+          "description": "Reads your Calendly account details."
+        },
+        "createInvitee": {
+          "name": "Book a meeting",
+          "description": "Books a person into an open slot of an event type."
+        },
+        "cancelEvent": {
+          "name": "Cancel a meeting",
+          "description": "Cancels a scheduled meeting."
+        },
+        "createSchedulingLink": {
+          "name": "Create a single-use link",
+          "description": "Generates a booking link that works only once."
+        },
+        "createEventType": {
+          "name": "Create an event type",
+          "description": "Creates a new event type."
+        },
+        "updateEventType": {
+          "name": "Edit an event type",
+          "description": "Changes the details of an existing event type."
+        },
+        "markNoShow": {
+          "name": "Mark a no-show",
+          "description": "Marks an invitee as a no-show for a meeting."
+        }
+      },
+      "clickup": {
+        "filterTasks": {
+          "name": "Find tasks",
+          "description": "Lists tasks filtered by list, status, assignee, tag or date."
+        },
+        "getTask": {
+          "name": "View a task",
+          "description": "Reads the details of a task."
+        },
+        "search": {
+          "name": "Search ClickUp",
+          "description": "Searches tasks, docs and chats."
+        },
+        "getTaskComments": {
+          "name": "View comments",
+          "description": "Reads the comments on a task."
+        },
+        "getTimeEntries": {
+          "name": "View tracked time",
+          "description": "Looks up tracked time, with totals and filters."
+        },
+        "getWorkspaceHierarchy": {
+          "name": "View spaces and lists",
+          "description": "Lists the visible spaces, folders and lists."
+        },
+        "getWorkspaceMembers": {
+          "name": "View members",
+          "description": "Lists the people in the workspace."
+        },
+        "getDocumentPages": {
+          "name": "Read docs",
+          "description": "Reads the content of a doc's pages."
+        },
+        "createTask": {
+          "name": "Create a task",
+          "description": "Creates a task in a list."
+        },
+        "updateTask": {
+          "name": "Edit a task",
+          "description": "Changes the status, dates, assignees or other fields of a task."
+        },
+        "createComment": {
+          "name": "Comment",
+          "description": "Posts a comment or reply on a task."
+        },
+        "startTimeTracking": {
+          "name": "Track time",
+          "description": "Starts the timer on a task or logs hours by hand."
+        },
+        "createDocument": {
+          "name": "Create a doc",
+          "description": "Creates a new doc."
+        },
+        "sendChatMessage": {
+          "name": "Send a chat message",
+          "description": "Posts a message to a channel, a direct message or a thread."
+        },
+        "createList": {
+          "name": "Create a list",
+          "description": "Creates a list in a space or folder."
+        },
+        "createReminder": {
+          "name": "Create a reminder",
+          "description": "Creates a personal reminder."
+        }
+      },
+      "miro": {
+        "searchContent": {
+          "name": "Search boards",
+          "description": "Searches the boards, spaces and recordings you can access."
+        },
+        "searchBoard": {
+          "name": "Search inside a board",
+          "description": "Finds relevant items and areas inside a board."
+        },
+        "readBoard": {
+          "name": "Read a board",
+          "description": "Reads an area of a board or specific items."
+        },
+        "listComments": {
+          "name": "View comments",
+          "description": "Lists the comments on a board or an item."
+        },
+        "listSpaces": {
+          "name": "View spaces",
+          "description": "Lists your team's spaces and the boards in each."
+        },
+        "listRoles": {
+          "name": "View who has access",
+          "description": "Lists the people with access to a board or space and their role."
+        },
+        "searchUsers": {
+          "name": "Search people",
+          "description": "Searches organization members by name or email."
+        },
+        "getBrandContext": {
+          "name": "View the brand",
+          "description": "Reads the organization's brand theme, guidelines and assets."
+        },
+        "createBoard": {
+          "name": "Create a board",
+          "description": "Creates a new board."
+        },
+        "createBoardFormat": {
+          "name": "Create a typed board",
+          "description": "Creates a table, timeline, kanban, document or diagram board."
+        },
+        "createItems": {
+          "name": "Add items",
+          "description": "Creates items on a board."
+        },
+        "updateItems": {
+          "name": "Update a board",
+          "description": "Changes only what differs on an existing board."
+        },
+        "createComment": {
+          "name": "Comment",
+          "description": "Adds a comment on a board."
+        },
+        "replyComment": {
+          "name": "Reply to a comment",
+          "description": "Replies to a comment thread."
+        },
+        "shareBoard": {
+          "name": "Share a board",
+          "description": "Gives a person or group access with a role."
+        },
+        "createImage": {
+          "name": "Add an image",
+          "description": "Adds an image to a board."
+        }
+      },
+      "wix": {
+        "listSites": {
+          "name": "View your sites",
+          "description": "Lists the sites in your Wix account."
+        },
+        "searchRestDocs": {
+          "name": "Search REST docs",
+          "description": "Searches the Wix REST API documentation."
+        },
+        "searchSdkDocs": {
+          "name": "Search SDK docs",
+          "description": "Searches the Wix SDK documentation."
+        },
+        "readDocsArticle": {
+          "name": "Read an article",
+          "description": "Opens the full text of a documentation article."
+        },
+        "readMethodSchema": {
+          "name": "View an API method",
+          "description": "Inspects the parameters and responses of an API method."
+        },
+        "callSiteApi": {
+          "name": "Query or change a site",
+          "description": "Calls a site's API: store, bookings, blog, forms and members."
+        },
+        "manageSite": {
+          "name": "Manage sites",
+          "description": "Creates sites, installs apps and publishes sites in your account."
+        }
+      },
+      "posthog": {
+        "queryTrends": {
+          "name": "View trends",
+          "description": "Shows how an event changes over time."
+        },
+        "queryFunnel": {
+          "name": "View funnels",
+          "description": "Measures at which step of a flow people drop off."
+        },
+        "queryWebOverview": {
+          "name": "View web traffic",
+          "description": "Summarizes visits, sources and top pages."
+        },
+        "executeSql": {
+          "name": "Query with SQL",
+          "description": "Runs a SQL query on your data."
+        },
+        "listErrorIssues": {
+          "name": "View errors",
+          "description": "Lists errors grouped by issue."
+        },
+        "listRecordings": {
+          "name": "View session recordings",
+          "description": "Finds and reads user session recordings."
+        },
+        "getExperimentResults": {
+          "name": "View experiment results",
+          "description": "Reads the results of an experiment."
+        },
+        "listSurveys": {
+          "name": "View surveys",
+          "description": "Lists surveys and their responses."
+        },
+        "createInsight": {
+          "name": "Create an insight",
+          "description": "Saves a new insight for reuse."
+        },
+        "createDashboard": {
+          "name": "Create a dashboard",
+          "description": "Creates a dashboard with insights."
+        },
+        "createFeatureFlag": {
+          "name": "Create a feature flag",
+          "description": "Creates a flag to roll out features gradually."
+        },
+        "createExperiment": {
+          "name": "Create an experiment",
+          "description": "Creates an A/B experiment."
+        },
+        "launchSurvey": {
+          "name": "Launch a survey",
+          "description": "Publishes a survey to your users."
+        },
+        "createAnnotation": {
+          "name": "Add an annotation",
+          "description": "Marks a launch or other relevant event on the timeline."
         }
       }
     }

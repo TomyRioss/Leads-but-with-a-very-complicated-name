@@ -1,6 +1,7 @@
 // Herramientas de referencia por conector del marketplace, para mostrarlas ANTES de conectar.
 // Solo van las que el servidor oficial publica (documentación oficial de cada `source`); si no estamos seguros de una, no se lista.
-// Un conector sin entrada acá muestra el resumen genérico ("Qué puede hacer Leadtita"). Una vez conectado, la UI usa la lista real del servidor.
+// Todo conector del catálogo debe tener entrada (lo verifica el selfcheck): así la lista se ve antes de conectar. Una vez conectado, la UI usa la lista real del servidor.
+// Los nombres salen de la documentación oficial de cada servicio; en servidores con cientos de herramientas (PostHog) es una muestra de las principales.
 // Nombre y descripción de cada una viven en messages/connectors (McpMarketplace.itemTools.<conector>.<herramienta>).
 // Sin imports de servidor: lo usan la UI y el selfcheck.
 
@@ -31,6 +32,26 @@ export const MCP_REFERENCE_TOOLS: Readonly<Record<string, readonly McpReferenceT
   todoist: [
     read("findTasks"), read("findTasksByDate"), read("findProjects"),
     write("addTasks"), write("updateTasks"), write("completeTasks"), write("addProjects"), write("addComments"),
+  ],
+  calendly: [
+    read("listEventTypes"), read("listAvailableTimes"), read("listEvents"), read("getEvent"), read("listInvitees"), read("listBusyTimes"), read("listAvailabilitySchedules"), read("getCurrentUser"),
+    write("createInvitee"), write("cancelEvent"), write("createSchedulingLink"), write("createEventType"), write("updateEventType"), write("markNoShow"),
+  ],
+  clickup: [
+    read("filterTasks"), read("getTask"), read("search"), read("getTaskComments"), read("getTimeEntries"), read("getWorkspaceHierarchy"), read("getWorkspaceMembers"), read("getDocumentPages"),
+    write("createTask"), write("updateTask"), write("createComment"), write("startTimeTracking"), write("createDocument"), write("sendChatMessage"), write("createList"), write("createReminder"),
+  ],
+  miro: [
+    read("searchContent"), read("searchBoard"), read("readBoard"), read("listComments"), read("listSpaces"), read("listRoles"), read("searchUsers"), read("getBrandContext"),
+    write("createBoard"), write("createBoardFormat"), write("createItems"), write("updateItems"), write("createComment"), write("replyComment"), write("shareBoard"), write("createImage"),
+  ],
+  wix: [
+    read("listSites"), read("searchRestDocs"), read("searchSdkDocs"), read("readDocsArticle"), read("readMethodSchema"),
+    write("callSiteApi"), write("manageSite"),
+  ],
+  posthog: [
+    read("queryTrends"), read("queryFunnel"), read("queryWebOverview"), read("executeSql"), read("listErrorIssues"), read("listRecordings"), read("getExperimentResults"), read("listSurveys"),
+    write("createInsight"), write("createDashboard"), write("createFeatureFlag"), write("createExperiment"), write("launchSurvey"), write("createAnnotation"),
   ],
 };
 
