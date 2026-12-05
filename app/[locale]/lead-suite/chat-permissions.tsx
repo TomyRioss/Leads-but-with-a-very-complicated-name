@@ -11,6 +11,8 @@ export type LeadtitaPermission = "ask" | "skip" | "danger";
 
 const KEY = "leadta:leadtita-permission";
 const DANGER_ACK_KEY = "leadta:leadtita-danger-ack";
+// Default when the user has no saved choice; a saved "ask" or "skip" always wins.
+export const DEFAULT_PERMISSION: LeadtitaPermission = "skip";
 const OPTIONS: LeadtitaPermission[] = ["skip", "ask", "danger"];
 const ICONS = { ask: ShieldCheck, skip: FastForward, danger: ShieldAlert } as const;
 // Sends still need a Yes/No in "Omitir"; the server re-checks this and the 30% credit cap.
@@ -21,7 +23,7 @@ let memory: LeadtitaPermission | null = null;
 const listeners = new Set<() => void>();
 function read(): LeadtitaPermission {
   if (memory) return memory;
-  try { return localStorage.getItem(KEY) === "skip" ? "skip" : "ask"; } catch { return "ask"; }
+  try { return localStorage.getItem(KEY) === "ask" ? "ask" : DEFAULT_PERMISSION; } catch { return DEFAULT_PERMISSION; }
 }
 function write(value: LeadtitaPermission) {
   memory = value;
@@ -36,7 +38,7 @@ function dangerAcknowledged() {
   try { return localStorage.getItem(DANGER_ACK_KEY) === "1"; } catch { return false; }
 }
 
-export const useLeadtitaPermission = () => useSyncExternalStore(subscribe, read, () => "ask" as const);
+export const useLeadtitaPermission = () => useSyncExternalStore(subscribe, read, () => DEFAULT_PERMISSION);
 
 /** Whether a proposed card runs without the Yes/No step. */
 export function runsWithoutAsking(permission: LeadtitaPermission, kind: string) {
