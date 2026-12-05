@@ -25,7 +25,7 @@ async function mockApis(page: Page, signedIn: boolean) {
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: signedIn ? user : null } }));
   await page.route(/\/api\/oauth\/authorize/, (route) =>
     route.request().method() === "GET"
-      ? route.fulfill({ json: { clientName: "Claude Desktop", redirectHost: "claude.ai", scopes: ["read", "write", "credits", "send"] } })
+      ? route.fulfill({ json: { clientName: "Claude Desktop", redirectHost: "claude.ai", redirectUri: "https://claude.ai/api/mcp/auth_callback", verified: true, scopes: ["read", "write", "credits", "send"] } })
       : route.abort(),
   );
 }

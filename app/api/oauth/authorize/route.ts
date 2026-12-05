@@ -7,6 +7,7 @@ import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolvePayerId } from "@/lib/server/workspace/active";
 import {
   authorizationRedirect,
+  isTrustedRedirectUri,
   issueAuthorizationCode,
   MCP_SCOPES,
   oauthIssuer,
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
   if (!result.ok) return withRefreshedSession(json({ error: "invalid_request", detail: result.detail }, 400), session.token);
   const { client, redirectUri, scopes } = result.value;
   return withRefreshedSession(
-    json({ clientName: client.clientName, clientUri: client.clientUri, redirectHost: new URL(redirectUri).host, scopes }),
+    json({ clientName: client.clientName, clientUri: client.clientUri, redirectHost: new URL(redirectUri).host, redirectUri, verified: isTrustedRedirectUri(redirectUri), scopes }),
     session.token,
   );
 }

@@ -2,9 +2,9 @@
 // Public clients only (PKCE S256), stateless client ids (signed DCR blobs or CIMD URLs) and stateless auth codes;
 // only grants (hashed tokens) are persisted, in the superuser-only `mcp_grants` collection.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { pocketBaseFetch, PocketBaseRequestError } from "@/lib/server/pocketbase";
+import { safeMcpFetch } from "@/lib/server/mcp/custom-transport";
 
 export type McpScope = "read" | "write" | "credits" | "send";
 export const MCP_SCOPES: readonly McpScope[] = ["read", "write", "credits", "send"];
@@ -24,6 +24,8 @@ const CIMD_MAX_BYTES = 10_240;
 const CIMD_TIMEOUT_MS = 5000;
 const CIMD_CACHE_MS = 5 * 60_000;
 const CIMD_CACHE_MAX = 100;
+// A refresh token presented again this soon after its rotation is a retry / parallel request, not theft: no revocation.
+const REFRESH_GRACE_MS = 30_000;
 
 export type OAuthClient = { clientId: string; clientName: string; clientUri: string | null; redirectUris: string[] };
 export type OAuthFailure = { error: string; error_description?: string; status?: number };
@@ -108,6 +110,18 @@ export function isAllowedRedirectUri(value: unknown): value is string {
   if (url.protocol === "https:") return Boolean(url.hostname);
   if (url.protocol === "http:") return url.hostname === "localhost" || url.hostname === "127.0.0.1";
   return false;
+}
+
+/** Hosts of the clients leadta knows (the consent page marks every other redirect as unverified). Exact match, https only. */
+export const TRUSTED_REDIRECT_HOSTS: readonly string[] = ["claude.ai", "claude.com", "chatgpt.com"];
+
+export function isTrustedRedirectUri(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && TRUSTED_REDIRECT_HOSTS.includes(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** Requested scopes ∩ supported, in canonical order; empty request → all supported; only unknown scopes → null. */
@@ -227,21 +241,6 @@ export function isPublicAddress(address: string) {
   return !(first === "2002" || lower.startsWith("2001:db8:") || lower.startsWith("2001:0:") || lower.startsWith("2001::"));
 }
 
-async function resolvesToPublicAddresses(host: string) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const addresses = await Promise.race([
-      lookup(host, { all: true, verbatim: true }),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("dns timeout")), CIMD_TIMEOUT_MS); }),
-    ]);
-    return addresses.length > 0 && addresses.every((entry) => isPublicAddress(entry.address));
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function readCapped(response: Response, max: number) {
   if (Number(response.headers.get("content-length") || 0) > max || !response.body) {
     await response.body?.cancel().catch(() => undefined);
@@ -283,15 +282,15 @@ async function fetchClientMetadata(url: string): Promise<OAuthClient | null> {
   const cached = cimdCache.get(url);
   if (cached && cached.expires > Date.now()) return cached.client;
   cimdCache.delete(url);
-  // DNS is checked before fetching; the fetch re-resolves, so https + no redirects remain the main barrier.
-  if (!(await resolvesToPublicAddresses(new URL(url).hostname))) return null;
   let text: string | null;
   try {
-    const response = await fetch(url, {
+    // safeMcpFetch resolves DNS once, rejects non-public addresses and pins the socket to that address (no rebinding
+    // between check and connect); redirects are followed only through the same per-hop validation.
+    const response = await safeMcpFetch(url, {
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.timeout(CIMD_TIMEOUT_MS),
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "User-Agent": "Leadta-MCP-OAuth/1" },
     });
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
@@ -329,6 +328,8 @@ export async function resolveClient(clientId: string): Promise<OAuthClient | nul
 export type AuthorizationRequest = {
   client: OAuthClient;
   redirectUri: string;
+  /** The request carried redirect_uri, so the token request must repeat it (RFC 6749 §4.1.3). */
+  redirectExplicit: boolean;
   scopes: McpScope[];
   state: string;
   codeChallenge: string;
@@ -356,6 +357,7 @@ export async function validateAuthorizationRequest(params: URLSearchParams, issu
   if (!client) return bad("client_id");
   let redirectUri = get("redirect_uri");
   if (redirectUri === null) return bad("redirect_uri");
+  const redirectExplicit = redirectUri !== "";
   if (!redirectUri && client.redirectUris.length === 1) redirectUri = client.redirectUris[0];
   if (!client.redirectUris.includes(redirectUri)) return bad("redirect_uri");
   const codeChallenge = get("code_challenge");
@@ -369,7 +371,7 @@ export async function validateAuthorizationRequest(params: URLSearchParams, issu
   const rawResource = get("resource");
   const resource = rawResource === null ? null : canonicalResource(rawResource, issuer);
   if (!resource) return bad("resource");
-  return { ok: true, value: { client, redirectUri, scopes, state, codeChallenge, resource } };
+  return { ok: true, value: { client, redirectUri, redirectExplicit, scopes, state, codeChallenge, resource } };
 }
 
 /** Redirect back to the client: `code` (+ state, iss) on allow, `error=access_denied` on deny. */
@@ -384,7 +386,7 @@ export function authorizationRedirect(request: AuthorizationRequest, issuer: str
 
 // ── Authorization codes (stateless, single use enforced by mcp_grants.code_hash) ──
 
-type CodePayload = { uid: string; cid: string; cn: string; ru: string; sc: string; cc: string; res: string; exp: number };
+type CodePayload = { uid: string; cid: string; cn: string; ru: string; sc: string; cc: string; res: string; exp: number; ri?: number };
 
 export function issueAuthorizationCode(
   input: { userId: string; request: AuthorizationRequest; scopes: McpScope[] },
@@ -397,6 +399,7 @@ export function issueAuthorizationCode(
     cid: sha256B64(request.client.clientId), // the token request carries the full client_id
     cn: request.client.clientName,
     ru: request.redirectUri,
+    ri: request.redirectExplicit ? 1 : 0,
     sc: scopes.join(" "),
     cc: request.codeChallenge,
     res: request.resource,
@@ -428,6 +431,7 @@ type GrantRow = {
   access_expires_at: string;
   refresh_expires_at: string;
   last_used_at: string;
+  refresh_hash?: string;
   created?: string;
 };
 
@@ -482,6 +486,7 @@ export async function exchangeAuthorizationCode(params: URLSearchParams, issuer:
   const payload = verifyAuthorizationCode(code, now);
   if (!payload) return fail("invalid_grant", "The authorization code is invalid or expired.");
   if (!safeEqual(sha256B64(clientId), payload.cid)) return fail("invalid_grant", "The code was issued to another client.");
+  if (payload.ri === 1 && !redirectUri) return fail("invalid_grant", "redirect_uri is required because the authorization request included it.");
   if (redirectUri && redirectUri !== payload.ru) return fail("invalid_grant", "redirect_uri does not match.");
   if (!verifyPkce(verifier, payload.cc)) return fail("invalid_grant", "PKCE verification failed.");
   if (resource && canonicalResource(resource, issuer) !== payload.res) return fail("invalid_target", "resource does not match.");
@@ -514,7 +519,20 @@ export async function exchangeAuthorizationCode(params: URLSearchParams, issuer:
   return tokenResponse(tokens, payload.sc);
 }
 
-/** grant_type=refresh_token: rotates both tokens; a reused (rotated) refresh token revokes the grant. */
+/** Rotation time of a grant's current tokens: access_expires_at is always `rotation + ACCESS_TTL_S`. */
+const rotatedAtMs = (accessExpiresAt: string | undefined) => timeOf(accessExpiresAt) - ACCESS_TTL_S * 1000;
+
+/** True when a rotated-out refresh token comes back so soon that it is a retry or a parallel request, not a leak. */
+export function isWithinRefreshGrace(accessExpiresAt: string | undefined, now: number) {
+  const rotated = rotatedAtMs(accessExpiresAt);
+  return Number.isFinite(rotated) && now - rotated <= REFRESH_GRACE_MS;
+}
+
+/**
+ * grant_type=refresh_token: rotates both tokens. A rotated (previous) refresh token presented after the grace window revokes
+ * the grant; inside it the request is only refused. PocketBase cannot PATCH conditionally, so the rotation re-reads the grant
+ * right before and right after writing and gives up (without revoking) when another rotation got in between.
+ */
 export async function refreshAccessToken(params: URLSearchParams, now = Date.now()): Promise<TokenResponse | OAuthFailure> {
   const refresh = single(params, "refresh_token");
   const clientId = single(params, "client_id");
@@ -524,9 +542,9 @@ export async function refreshAccessToken(params: URLSearchParams, now = Date.now
   const hash = sha256Hex(refresh);
   const grant = await findGrant(`refresh_hash = ${q(hash)}`);
   if (!grant) {
-    const reused = await findGrant(`previous_refresh_hash = ${q(hash)} && revoked_at = ""`, "id");
-    if (reused) await revokeGrant(reused.id);
-    return fail("invalid_grant", "The refresh token is invalid.");
+    const reused = await findGrant(`previous_refresh_hash = ${q(hash)} && revoked_at = ""`, "id,access_expires_at");
+    if (reused && !isWithinRefreshGrace(reused.access_expires_at, now)) await revokeGrant(reused.id);
+    return fail("invalid_grant", reused && isWithinRefreshGrace(reused.access_expires_at, now) ? "The refresh token was just rotated; use the newest one." : "The refresh token is invalid.");
   }
   if (grant.revoked_at || grant.client_id !== clientId || !(timeOf(grant.refresh_expires_at) > now)) {
     return fail("invalid_grant", "The refresh token is invalid.");
@@ -535,8 +553,13 @@ export async function refreshAccessToken(params: URLSearchParams, now = Date.now
   if (scope && !scope.split(" ").filter(Boolean).every((item) => (granted as string[]).includes(item))) {
     return fail("invalid_scope", "Requested scope exceeds the grant.");
   }
+  const lost = () => fail("invalid_grant", "The refresh token was just rotated; use the newest one.");
+  const current = await findGrant(`id = ${q(grant.id)}`, "id,refresh_hash,revoked_at");
+  if (!current || current.revoked_at || current.refresh_hash !== hash) return lost();
   const tokens = newTokens(now);
   await patchGrant(grant.id, { ...tokens.columns, previous_refresh_hash: hash });
+  const after = await findGrant(`id = ${q(grant.id)}`, "id,refresh_hash");
+  if (!after || after.refresh_hash !== tokens.columns.refresh_hash) return lost();
   return tokenResponse(tokens, granted.join(" "));
 }
 

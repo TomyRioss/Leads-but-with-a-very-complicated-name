@@ -4,7 +4,11 @@
     "loading": "Checking the request…",
     "redirectingLogin": "Sign in to continue. Taking you there…",
     "title": "{client} wants to access your leadta account",
-    "redirectHost": "When you're done you'll go back to <strong>{host}</strong>.",
+    "titleUnverified": "An app at {host} wants to access your leadta account",
+    "redirectTo": "When you're done you'll go back to this address:",
+    "unverifiedBadge": "Unverified",
+    "unverifiedBody": "Leadta doesn't recognize this site. It calls itself “{client}”, but the app chose that name. Continue only if you started this connection.",
+    "optionalHint": "Search and send are off by default: turn them on only if you need them.",
     "permissionsTitle": "It will be able to",
     "included": "Included",
     "scopes": {

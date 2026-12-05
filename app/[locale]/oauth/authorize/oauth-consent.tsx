@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CircleAlert, Coins, Eye, KeyRound, LoaderCircle, PencilLine, RefreshCw, Send, Sparkles } from "lucide-react";
+import { CircleAlert, Coins, Eye, KeyRound, LoaderCircle, PencilLine, RefreshCw, Send, ShieldAlert, Sparkles } from "lucide-react";
 import { getPathname, Link } from "@/i18n/navigation";
 import "./oauth-consent.css";
 
 type Scope = "read" | "write" | "credits" | "send";
 type OptionalScope = Extract<Scope, "credits" | "send">;
-type ConsentRequest = { clientName: string; clientUri?: string; redirectHost: string; scopes: Scope[] };
+type ConsentRequest = { clientName: string; clientUri?: string; redirectHost: string; redirectUri: string; verified: boolean; scopes: Scope[] };
 type View =
   | { kind: "loading" }
   | { kind: "login" }
@@ -49,7 +49,7 @@ export function OAuthConsent() {
   const t = useTranslations("oauth");
   const locale = useLocale();
   const [view, setView] = useState<View>({ kind: "loading" });
-  const [enabled, setEnabled] = useState<Record<OptionalScope, boolean>>({ credits: true, send: true });
+  const [enabled, setEnabled] = useState<Record<OptionalScope, boolean>>({ credits: false, send: false });
   const [submitting, setSubmitting] = useState<"" | "allow" | "deny">("");
   const [submitError, setSubmitError] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -70,8 +70,10 @@ export function OAuthConsent() {
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json() as Partial<ConsentRequest>;
       if (typeof data.clientName !== "string" || typeof data.redirectHost !== "string") throw new Error("payload");
+      // Without the full URL (older payload) the host stands in for it; anything not explicitly verified is shown as unverified.
+      const redirectUri = typeof data.redirectUri === "string" ? data.redirectUri : data.redirectHost;
       const scopes = (Array.isArray(data.scopes) ? data.scopes : []).filter((scope): scope is Scope => KNOWN_SCOPES.includes(scope));
-      setView({ kind: "ready", request: { clientName: data.clientName, clientUri: data.clientUri, redirectHost: data.redirectHost, scopes } });
+      setView({ kind: "ready", request: { clientName: data.clientName, clientUri: data.clientUri, redirectHost: data.redirectHost, redirectUri, verified: data.verified === true, scopes } });
     } catch {
       setView({ kind: "error" });
     }
@@ -153,8 +155,19 @@ export function OAuthConsent() {
   return (
     <>
       <div className="auth-verify-icon" aria-hidden="true"><KeyRound size={22} /></div>
-      <h1 id="oauth-title" ref={headingRef} tabIndex={-1}>{t("title", { client: request.clientName })}</h1>
-      <p className="auth-intro">{t.rich("redirectHost", { host: request.redirectHost, strong: (chunks) => <strong className="oauth-host">{chunks}</strong> })}</p>
+      {/* An unverified host never lends its self-declared name to the title: the host is the identity. */}
+      <h1 id="oauth-title" ref={headingRef} tabIndex={-1}>{request.verified ? t("title", { client: request.clientName }) : t("titleUnverified", { host: request.redirectHost })}</h1>
+      {!request.verified && (
+        <div role="note" className="mt-3 flex items-start gap-2.5 rounded-[10px] border border-(--ash-300) bg-(--ash-50) p-3 text-xs leading-snug text-(color:--ash-800)">
+          <ShieldAlert size={16} className="mt-px shrink-0" aria-hidden="true" />
+          <p className="m-0">
+            <strong className="mr-1.5 rounded-full bg-(--ash-200) px-2 py-0.5 text-[11px] font-bold">{t("unverifiedBadge")}</strong>
+            {t("unverifiedBody", { client: request.clientName })}
+          </p>
+        </div>
+      )}
+      <p className="auth-intro">{t("redirectTo")}</p>
+      <p className="mt-1.5 rounded-lg border border-(--ash-150) bg-(--ash-50) px-3 py-2 font-mono text-xs break-all text-(color:--ink) select-all">{request.redirectUri}</p>
 
       <h2 className="oauth-perms-title">{t("permissionsTitle")}</h2>
       <ul className="oauth-scopes">
@@ -189,6 +202,7 @@ export function OAuthConsent() {
         })}
       </ul>
 
+      {optional.length > 0 && <p className="mt-2 mb-0 text-xs text-(color:--muted)">{t("optionalHint")}</p>}
       <p className="auth-verify-hint">{t("trustHint")}</p>
       <div className="oauth-actions">
         <button type="button" className="primary-button auth-submit oauth-button" disabled={busy} onClick={() => void submit("allow", request)}>

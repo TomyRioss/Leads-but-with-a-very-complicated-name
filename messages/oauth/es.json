@@ -4,7 +4,11 @@
     "loading": "Revisando la solicitud…",
     "redirectingLogin": "Inicia sesión para continuar. Te estamos llevando…",
     "title": "{client} quiere acceder a tu cuenta de leadta",
-    "redirectHost": "Al terminar vas a volver a <strong>{host}</strong>.",
+    "titleUnverified": "Una app en {host} quiere acceder a tu cuenta de leadta",
+    "redirectTo": "Al terminar vas a volver a esta dirección:",
+    "unverifiedBadge": "No verificada",
+    "unverifiedBody": "Leadta no reconoce este sitio. Se presenta como «{client}», pero ese nombre lo eligió la app. Continúa solo si iniciaste tú esta conexión.",
+    "optionalHint": "Buscar y enviar vienen desactivados: actívalos solo si los necesitas.",
     "permissionsTitle": "Va a poder",
     "included": "Incluido",
     "scopes": {
