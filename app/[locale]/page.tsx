@@ -8,7 +8,6 @@ import { HowVideo } from "@/app/landing/how-video";
 import { ThreeThings } from "@/app/landing/three-things";
 import { ClosingCta } from "@/app/landing/closing-cta";
 import { WhatsappFloat } from "@/app/landing/whatsapp-float";
-import { SignupPopup } from "@/app/landing/signup-popup";
 import { publicPlans, subscriptionPlans } from "@/lib/plans";
 import "@/app/landing/landing.css";
 
@@ -70,7 +69,6 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
         <ClosingCta />
       </main>
       <LandingFooter />
-      <SignupPopup />
       <WhatsappFloat hello={wa("hello")} text={wa("text")} prefill={wa("prefill")} openLabel={wa("open")} closeLabel={wa("close")} />
     </div>
   );

@@ -27,8 +27,6 @@ const contrast = (a: string, b: string) => {
 };
 
 test("MODO OSCURO: botón a la derecha del idioma, alterna y persiste al recargar", async ({ page }) => {
-  // Sin el popup de registro de la landing (aparece a los 4 s y tapa los clics).
-  await page.addInitScript(() => localStorage.setItem("leadta:signup-popup-seen", "1"));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   const language = page.locator("header .language-trigger:not(.theme-toggle)").first();

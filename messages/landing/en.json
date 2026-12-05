@@ -97,18 +97,6 @@
       "blog": "Blog",
       "login": "Sign in",
       "signup": "Create account"
-    },
-    "signupPopup": {
-      "close": "Close",
-      "title": "Find your first clients in 2 minutes",
-      "text": "Create your account and get <strong>{leads} free leads</strong>.",
-      "google": "Continue with Google",
-      "or": "or",
-      "emailLabel": "Your email",
-      "emailPlaceholder": "name@company.com",
-      "submit": "Claim my {leads} leads",
-      "noCard": "No credit card required.",
-      "legal": "By creating an account you accept Leadta’s Terms and Privacy Policy."
     }
   }
 }

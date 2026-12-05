@@ -97,18 +97,6 @@
       "blog": "Blog",
       "login": "Ingresar",
       "signup": "Crear cuenta"
-    },
-    "signupPopup": {
-      "close": "Cerrar",
-      "title": "Encuentra tus primeros clientes en 2 minutos",
-      "text": "Crea tu cuenta y recibe <strong>{leads} leads</strong> gratis.",
-      "google": "Continuar con Google",
-      "or": "o",
-      "emailLabel": "Tu email",
-      "emailPlaceholder": "nombre@empresa.com",
-      "submit": "Reclamar mis {leads} leads",
-      "noCard": "Sin tarjeta de crédito.",
-      "legal": "Al crear una cuenta aceptas los Términos y la Política de privacidad de Leadta."
     }
   }
 }

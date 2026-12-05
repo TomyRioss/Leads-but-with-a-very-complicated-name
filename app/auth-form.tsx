@@ -431,21 +431,6 @@ export function ResetPasswordPanel({ token, locale }: { token: string; locale: s
   );
 }
 
-// Email que deja el popup de registro de la landing (app/landing/signup-popup.tsx). Se lee y borra una vez;
-// el valor queda en memoria para que el doble render de StrictMode reciba lo mismo.
-let signupEmail: string | null = null;
-function takeSignupEmail() {
-  if (signupEmail === null) {
-    try {
-      signupEmail = sessionStorage.getItem("leadta:signup-email") ?? "";
-      sessionStorage.removeItem("leadta:signup-email");
-    } catch {
-      signupEmail = "";
-    }
-  }
-  return signupEmail;
-}
-
 const noSubscribe = () => () => {};
 /** Query param read without a hydration mismatch: null on the server and during hydration, then the real value. */
 function useQueryParam(name: string) {
@@ -473,7 +458,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
     return messages[message] ?? message;
   };
   const [mode, setMode] = useState<"login" | "register">(initialMode);
-  const [email, setEmail] = useState(() => (initialMode === "register" ? takeSignupEmail() : ""));
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [password, setPassword] = useState("");
