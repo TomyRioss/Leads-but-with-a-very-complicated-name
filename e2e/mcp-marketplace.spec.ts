@@ -43,23 +43,14 @@ for (const [viewport, size] of [["desktop", { width: 1440, height: 900 }], ["mob
   test.describe(viewport, () => {
     test.use({ viewport: size });
 
-    test("MARKETPLACE MCP: /conectores solo muestra el botón; el modal presenta y lleva al marketplace", async ({ page }) => {
+    test("MARKETPLACE MCP: /conectores solo muestra el acceso; \"Explorar marketplace\" abre el directorio", async ({ page }) => {
       await setup(page);
       await page.goto("/conectores");
       await expect(page.getByTestId("connectors-personal")).toBeVisible();
       await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(0);
-      const open = page.getByRole("button", { name: "Explorar marketplace" });
-      await expect(open).toBeVisible();
-      await open.click();
-      const dialog = page.getByRole("dialog", { name: "Marketplace de herramientas" });
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByText("Autorizás en la página oficial de la herramienta: no pegás claves ni contraseñas.")).toBeVisible();
-      await expect(dialog.locator("li")).toHaveCount(3);
-      await shot(page, "intro", viewport);
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-      await open.click();
-      await page.getByRole("dialog").getByRole("link", { name: "Ir al marketplace" }).click();
+      await expect(page.getByTestId("connectors-personal").getByText("Todavía no conectaste ningún servidor MCP.")).toBeVisible();
+      await shot(page, "connectors", viewport);
+      await page.getByRole("link", { name: "Explorar marketplace" }).first().click();
       await expect(page).toHaveURL(/\/conectores\/marketplace$/);
       await expect(page.getByRole("heading", { name: "Marketplace de herramientas" })).toBeVisible();
     });

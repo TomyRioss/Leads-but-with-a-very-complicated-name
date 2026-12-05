@@ -25,12 +25,24 @@ test("CONECTORES: menú de cuenta lleva a /conectores con tabs Personal y Negoci
   await expect(page.getByRole("tab", { name: "Personal" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("connectors-personal")).toBeVisible();
   await expect(page.getByTestId("connectors-business")).toBeHidden();
-  await page.getByRole("button", { name: "Agregar servidor" }).click();
-  await expect(page.getByTestId("connectors-personal").getByRole("heading", { name: "Agregar servidor" })).toBeVisible();
   if (process.env.CONN_SHOT) await page.screenshot({ path: process.env.CONN_SHOT.replace(".png", "-personal.png"), fullPage: true });
+  // "Agregar servidor": diálogo con nombre y URL; autenticación y OAuth quedan en opciones avanzadas.
+  await page.getByRole("button", { name: "Agregar servidor" }).click();
+  const dialog = page.getByRole("dialog", { name: "Agregar servidor" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Nombre")).toBeVisible();
+  await expect(dialog.getByLabel("URL del servidor")).toBeVisible();
+  await expect(dialog.getByLabel("Autenticación")).toBeHidden();
+  await dialog.getByText("Opciones avanzadas").click();
+  await dialog.getByLabel("Autenticación").selectOption("oauth");
+  await expect(dialog.getByTestId("oauth-details").getByLabel("ID de cliente")).toBeVisible();
+  if (process.env.CONN_SHOT) await page.screenshot({ path: process.env.CONN_SHOT.replace(".png", "-dialog.png") });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await page.getByRole("tab", { name: "Negocio" }).click();
   await expect(page.getByTestId("connectors-business")).toBeVisible();
   await expect(page.getByTestId("connectors-personal")).toBeHidden();
   await expect(page.getByTestId("connectors-business").getByRole("button", { name: "Agregar servidor" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Explorar marketplace" })).toHaveAttribute("href", /\/conectores\/marketplace$/);
   if (process.env.CONN_SHOT) await page.screenshot({ path: process.env.CONN_SHOT, fullPage: true });
 });

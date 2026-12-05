@@ -8,19 +8,17 @@
     "personalNote": "Only for your account. Includes the MCP servers you add and the apps connected to Leadta.",
     "businessTitle": "Business",
     "businessNote": "Shared with the {name} team. The business owner manages them.",
-    "businessNone": "You have no active business yet. Create or pick one to add business connectors."
+    "businessNone": "You have no active business yet. Create or pick one to add business connectors.",
+    "serversHeading": "MCP servers",
+    "moreActions": "More actions for {name}",
+    "emptyHint": "Explore the marketplace or add your own MCP server by its URL.",
+    "suggested": "Suggested",
+    "addLead": "Connect a remote MCP server by its URL. Leadtita asks for your confirmation before every action.",
+    "advanced": "Advanced options",
+    "close": "Close"
   },
   "McpMarketplace": {
     "openButton": "Explore marketplace",
-    "introTitle": "Tool marketplace",
-    "introLead": "Connect official tools with one click and Leadtita uses them from the chat.",
-    "introPoints": [
-      "You authorize on the tool's official page: you never paste keys or passwords.",
-      "Leadtita shows each action and waits for your confirmation before doing it.",
-      "You can disconnect it whenever you want."
-    ],
-    "introCta": "Go to the marketplace",
-    "introClose": "Close",
     "back": "Back to Connectors",
     "backToMarketplace": "Back to the marketplace",
     "title": "Tool marketplace",

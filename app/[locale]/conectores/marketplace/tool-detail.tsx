@@ -80,11 +80,13 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
     <>
       <Link href="/conectores/marketplace" className={`mb-4 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-(color:--ash-700) hover:text-(color:--ink) ${FOCUS}`}><ArrowLeft size={15} aria-hidden="true" />{t("backToMarketplace")}</Link>
 
-      <header className="mb-6 flex items-center gap-4">
-        <McpLogo item={item} size={64} />
-        <div className="min-w-0">
+      <header className="mb-8 flex flex-wrap items-start gap-x-5 gap-y-4">
+        <McpLogo item={item} size={72} />
+        <div className="min-w-0 flex-1 basis-64">
           <h1 id="tool-title" className="m-0 text-2xl font-bold tracking-tight text-(color:--ink) sm:text-3xl">{item.name}<span className="text-(color:--lime-dark)" aria-hidden="true">.</span></h1>
           <p className={`${LABEL} m-0 mt-1`}>{t(`categories.${item.category}`)}</p>
+          <p className="m-0 mt-3 max-w-xl text-[15px] leading-relaxed text-(color:--ash-700)">{t(`items.${item.id}.description`)}</p>
+          <a href={item.source} target="_blank" rel="noopener noreferrer" className={`mt-3 inline-flex w-fit items-center gap-1.5 rounded-md text-[13px] font-semibold text-(color:--ash-700) underline underline-offset-2 hover:text-(color:--ink) ${FOCUS}`}>{t("source", { name: item.name })}<ExternalLink size={13} aria-hidden="true" /></a>
         </div>
       </header>
 
@@ -95,26 +97,22 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
         <button type="button" onClick={() => void refresh()} className={`inline-flex items-center gap-1 rounded-md font-semibold underline underline-offset-2 ${FOCUS}`}><RefreshCw size={14} aria-hidden="true" />{t("retry")}</button>
       </p>}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className="grid gap-6">
-          <section aria-labelledby="tool-about" className="rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-6">
-            <h2 id="tool-about" className="m-0 mb-2 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailCapabilities")}</h2>
-            <p className="m-0 mb-4 text-sm text-(color:--ash-700)">{t(`items.${item.id}.description`)}</p>
-            <ul className="m-0 grid list-none gap-2.5 p-0" data-testid="mcp-capabilities">
-              {capabilities.map((capability) => (
-                <li key={capability} className="flex items-start gap-2.5 text-sm text-(color:--ink)">
-                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-(--lime)" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>{capability}
-                </li>
-              ))}
-            </ul>
-            <p className="m-0 mt-5 flex items-start gap-2 rounded-lg bg-(--ash-50) px-3 py-2.5 text-xs text-(color:--ash-700)"><ShieldCheck size={15} aria-hidden="true" className="mt-px shrink-0" />{t("detailConfirm")}</p>
-          </section>
-          <a href={item.source} target="_blank" rel="noopener noreferrer" className={`inline-flex w-fit items-center gap-1.5 rounded-md text-sm font-semibold text-(color:--ash-700) underline underline-offset-2 hover:text-(color:--ink) ${FOCUS}`}>{t("source", { name: item.name })}<ExternalLink size={13} aria-hidden="true" /></a>
-        </div>
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <section aria-labelledby="tool-about" className="grid gap-4">
+          <h2 id="tool-about" className="m-0 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailCapabilities")}</h2>
+          <ul className="m-0 grid list-none divide-y divide-(color:--line) rounded-xl border border-(color:--line) bg-(--paper) p-0" data-testid="mcp-capabilities">
+            {capabilities.map((capability) => (
+              <li key={capability} className="flex items-start gap-3 px-4 py-3.5 text-sm text-(color:--ink) sm:px-5">
+                <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-(--lime)" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>{capability}
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 flex items-start gap-2 text-xs text-(color:--muted)"><ShieldCheck size={15} aria-hidden="true" className="mt-px shrink-0" />{t("detailConfirm")}</p>
+        </section>
 
-        <section aria-labelledby="tool-connect" className="rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-6">
-          <h2 id="tool-connect" className="m-0 mb-1 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailAvailable")}</h2>
-          <p className="m-0 mb-4 text-xs text-(color:--muted)">{t("detailAuth", { name: item.name })}</p>
+        <section aria-labelledby="tool-connect" className="grid gap-4 rounded-xl border border-(color:--line) bg-(--paper) p-5">
+          <div><h2 id="tool-connect" className="m-0 mb-1 text-lg font-bold tracking-tight text-(color:--ink)">{t("detailAvailable")}</h2>
+          <p className="m-0 text-xs text-(color:--muted)">{t("detailAuth", { name: item.name })}</p></div>
           {load === "loading" && <p role="status" className="m-0 flex items-center gap-2 text-sm text-(color:--muted)"><LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />{t("loading")}</p>}
           {load !== "loading" && (
             <ul className="m-0 grid list-none gap-3 p-0">
@@ -131,7 +129,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
                 const label = scope === "account" ? t("scopeAccount") : t("scopeBusiness", { name: business?.name ?? "" });
                 return (
                   <li key={scope} data-testid={`mcp-scope-${scope}`} data-state={state}
-                    className={`grid gap-3 rounded-lg border p-3.5 ${state === "connected" ? "border-(color:--lime-dark) shadow-[0_0_0_1px_var(--lime)]" : state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
+                    className={`grid gap-3 rounded-xl border p-4 ${state === "connected" ? "border-(color:--lime-dark) bg-(--ash-50)" : state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
                     <div className="flex items-start gap-2.5">
                       <Icon size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-(color:--ash-700)" />
                       <div className="min-w-0 flex-1">
@@ -151,7 +149,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
                       <div role="group" aria-label={t("disconnectTitle", { name: item.name })} className="grid gap-2 rounded-lg border border-(color:--line) bg-(--ash-50) p-3">
                         <p className="m-0 text-sm text-(color:--ink)">{t("disconnectBody", { name: item.name })}</p>
                         <div className="flex flex-wrap gap-2">
-                          <button ref={confirmRef} type="button" disabled={working} onClick={() => void disconnect(scope, connection)} className={`inline-flex min-h-10 items-center rounded-lg bg-(--ash-950) px-4 text-sm font-semibold text-(--paper) disabled:opacity-60 ${FOCUS}`}>{working ? t("disconnecting") : t("disconnectConfirm")}</button>
+                          <button ref={confirmRef} type="button" disabled={working} onClick={() => void disconnect(scope, connection)} className={`inline-flex min-h-10 items-center rounded-lg border border-[#f1c7c2] bg-[#fff6f5] px-4 text-sm font-semibold text-[#8a1c12] disabled:opacity-60 ${FOCUS}`}>{working ? t("disconnecting") : t("disconnectConfirm")}</button>
                           <button type="button" disabled={working} onClick={() => setConfirm("")} className={`${SECONDARY_BUTTON} min-h-10`}>{t("cancel")}</button>
                         </div>
                       </div>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ArrowLeft, Check, ChevronRight, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { FOCUS, LABEL, PageHeader, SECONDARY_BUTTON } from "@/app/workspace/workspace-ui";
 import { MCP_MARKETPLACE, MCP_MARKETPLACE_CATEGORIES, filterMcpMarketplace, type McpMarketplaceCategory } from "@/lib/mcp-marketplace";
@@ -38,19 +38,19 @@ export function MarketplaceView() {
         <button type="button" onClick={() => void refresh()} className={`inline-flex items-center gap-1 rounded-md font-semibold underline underline-offset-2 ${FOCUS}`}><RefreshCw size={14} aria-hidden="true" />{t("retry")}</button>
       </p>}
 
-      <div className="mb-5 grid gap-3">
+      <div className="mb-6 grid gap-3">
         <label className="relative block max-w-xl">
           <span className="sr-only">{t("searchLabel")}</span>
-          <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(color:--muted)" />
+          <Search size={17} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-(color:--muted)" />
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} autoComplete="off"
-            className={`min-h-11 w-full rounded-lg border border-(color:--line) bg-(--paper) pr-3 pl-9 text-sm text-(color:--ink) placeholder:text-(color:--muted) ${FOCUS}`} />
+            className={`min-h-12 w-full rounded-xl border border-(color:--line) bg-(--paper) pr-3 pl-10 text-sm text-(color:--ink) placeholder:text-(color:--muted) ${FOCUS}`} />
         </label>
-        <div role="group" aria-label={t("categoriesLabel")} className="flex flex-wrap gap-2">
+        <div role="group" aria-label={t("categoriesLabel")} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
           {(["all", ...MCP_MARKETPLACE_CATEGORIES] as const).map((id) => {
             const active = category === id;
             return (
               <button key={id} type="button" aria-pressed={active} onClick={() => setCategory(id)}
-                className={`min-h-9 rounded-full border px-3.5 text-xs font-semibold ${FOCUS} ${active ? "border-(color:--lime) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"}`}>
+                className={`min-h-9 shrink-0 rounded-full border px-3.5 text-[13px] font-semibold whitespace-nowrap ${FOCUS} ${active ? "border-(color:--lime) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"}`}>
                 {id === "all" ? t("all") : t(`categories.${id}`)}
               </button>
             );
@@ -72,19 +72,18 @@ export function MarketplaceView() {
             return (
               <li key={item.id} data-testid={`mcp-card-${item.id}`} data-state={state}>
                 <Link href={`/conectores/marketplace/${item.id}`} aria-label={t("viewDetail", { name: item.name })}
-                  className={`group flex h-full flex-col gap-3 rounded-xl border bg-(--paper) p-4 transition-colors hover:bg-(--ash-50) ${FOCUS} ${state === "connected" ? "border-(color:--lime-dark) shadow-[0_0_0_1px_var(--lime)]" : state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
-                  <div className="flex items-start gap-3">
-                    <McpLogo item={item} />
-                    <div className="min-w-0 flex-1">
-                      <h2 className="m-0 truncate text-[15px] font-bold text-(color:--ink)">{item.name}</h2>
-                      <p className={`${LABEL} m-0 mt-0.5`}>{t(`categories.${item.category}`)}</p>
+                  className={`group flex h-full items-start gap-3.5 rounded-xl border bg-(--paper) p-4 transition-colors hover:border-(color:--ash-300) hover:bg-(--ash-50) ${FOCUS} ${state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
+                  <McpLogo item={item} size={44} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="m-0 min-w-0 flex-1 truncate text-[15px] font-bold text-(color:--ink)">{item.name}</h2>
+                      {load === "loading" ? <LoaderCircle size={14} className="shrink-0 animate-spin text-(color:--muted) motion-reduce:animate-none" aria-hidden="true" /> : null}
+                      {state === "connected" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-(--lime) px-2 py-0.5 text-[11px] font-bold text-(color:--ink)"><Check size={11} strokeWidth={3} aria-hidden="true" />{t("statusConnected")}</span>}
+                      {state === "error" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff6f5] px-2 py-0.5 text-[11px] font-bold text-[#8a1c12] ring-1 ring-[#f1c7c2]"><AlertTriangle size={11} aria-hidden="true" />{t("statusError")}</span>}
                     </div>
-                    {load === "loading" ? <LoaderCircle size={14} className="mt-1 animate-spin text-(color:--muted) motion-reduce:animate-none" aria-hidden="true" /> : null}
-                    {state === "connected" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-(--lime) px-2.5 py-1 text-[11px] font-bold text-(color:--ink)"><Check size={12} strokeWidth={3} aria-hidden="true" />{t("statusConnected")}</span>}
-                    {state === "error" && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff6f5] px-2.5 py-1 text-[11px] font-bold text-[#8a1c12] ring-1 ring-[#f1c7c2]"><AlertTriangle size={12} aria-hidden="true" />{t("statusError")}</span>}
+                    <p className="m-0 mt-1 line-clamp-2 text-[13px] leading-relaxed text-(color:--ash-700)">{descriptions[item.id]}</p>
+                    <p className={`${LABEL} m-0 mt-2.5`}>{t(`categories.${item.category}`)}</p>
                   </div>
-                  <p className="m-0 flex-1 text-sm leading-relaxed text-(color:--ash-700)">{descriptions[item.id]}</p>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-(color:--ink)">{t("viewDetail", { name: item.name })}<ChevronRight size={14} aria-hidden="true" className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" /></span>
                 </Link>
               </li>
             );
