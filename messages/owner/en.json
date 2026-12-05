@@ -808,6 +808,7 @@
       "unavailable": "No data from: {sources}. The source may not be available yet.",
       "truncated": "This period has a lot of activity: numbers may be incomplete. Try a shorter period.",
       "exportCsv": "Export CSV",
+      "exportXlsx": "Export Excel",
       "kpi": {
         "teamBusinesses": "Businesses with a team",
         "admins": "Admins",

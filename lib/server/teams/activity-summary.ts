@@ -74,6 +74,14 @@ export type ActivityItem = {
   created: string;
 };
 
+/** Same columns and rows as the CSV (meta as JSON text), for the XLSX export. */
+export function activityTable(items: ActivityItem[]): { columns: readonly string[]; rows: (string | number)[][] } {
+  return {
+    columns: ACTIVITY_CSV_HEADER,
+    rows: items.map((item) => [item.created, item.actor.name, item.actor.email, item.actor.role, item.action, item.targetType, item.targetId, item.credits, JSON.stringify(item.meta)]),
+  };
+}
+
 export function activityCsv(items: ActivityItem[]): string {
   const lines = items.map((item) => [item.created, item.actor.name, item.actor.email, item.actor.role, item.action, item.targetType, item.targetId, item.credits, item.meta].map(csvCell).join(","));
   return "﻿" + [ACTIVITY_CSV_HEADER.join(","), ...lines].join("\r\n") + "\r\n";

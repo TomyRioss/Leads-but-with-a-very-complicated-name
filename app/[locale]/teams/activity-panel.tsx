@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Download, FilterX, History } from "lucide-react";
-import { CARD, ErrorBanner, LoadingState, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FilterX, History, MessageSquareText } from "lucide-react";
+import { CARD, ErrorBanner, FOCUS, LoadingState, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { FIELD, FIELD_LABEL, RoleChip, useFormatters, useTeamError } from "./team-ui";
-import { ACTIVITY_ACTIONS, type ActivityItem, type ActivityPayload, type TeamMember } from "./teams-types";
+import { ConversationDialog } from "./conversation-dialog";
+import { ACTIVITY_ACTIONS, type ActivityItem, type ActivityPayload, type TeamMember, type TeamRole } from "./teams-types";
 
 type Filters = { member: string; action: string; from: string; to: string };
 const NO_FILTERS: Filters = { member: "", action: "", from: "", to: "" };
@@ -75,7 +76,10 @@ function SummaryTable({ summary }: { summary: ActivityPayload["summary"]["byMemb
   );
 }
 
-export function ActivityPanel({ members }: { members: TeamMember[] }) {
+/** Mensaje a Leadtita con conversación guardada. El admin no lee la del dueño (el servidor lo rechaza igual). */
+const canOpenConversation = (item: ActivityItem, viewerRole?: TeamRole) => item.action === "leadtita_message" && item.targetType === "conversation" && Boolean(item.targetId) && (item.actor.role !== "owner" || viewerRole !== "admin");
+
+export function ActivityPanel({ members, viewerRole }: { members: TeamMember[]; viewerRole?: TeamRole }) {
   const t = useTranslations("Teams.activity");
   const actions = useTranslations("Teams.activity.actions");
   const errorMessage = useTeamError();
@@ -84,6 +88,7 @@ export function ActivityPanel({ members }: { members: TeamMember[] }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [reload, setReload] = useState(0);
+  const [viewing, setViewing] = useState<ActivityItem | null>(null);
   const query = buildQuery(filters, page);
   const key = `${query}|${reload}`;
   const [result, setResult] = useState<{ key: string; data?: ActivityPayload; error?: string } | null>(null);
@@ -102,6 +107,12 @@ export function ActivityPanel({ members }: { members: TeamMember[] }) {
   const items = data?.items ?? [];
   const totalPages = Math.max(1, data?.totalPages ?? 1);
   const filtered = Boolean(filters.member || filters.action || filters.from || filters.to);
+  const exportQuery = (fileFormat: "" | "xlsx") => {
+    const params = new URLSearchParams(query.replace(/(^|&)page=\d+/, ""));
+    if (fileFormat) params.set("format", fileFormat);
+    const text = params.toString();
+    return text ? `?${text}` : "";
+  };
   const labelOf = (action: string) => ((ACTIVITY_ACTIONS as readonly string[]).includes(action) ? actions(action) : actions("other"));
   const change = (patch: Partial<Filters>) => { setFilters((current) => ({ ...current, ...patch })); setPage(1); };
 
@@ -116,9 +127,14 @@ export function ActivityPanel({ members }: { members: TeamMember[] }) {
       <section aria-labelledby="team-activity-log" className={CARD}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 id="team-activity-log" className="text-lg font-bold tracking-tight">{t("title")}</h2>
-          <a href={`/api/teams/activity/export${query ? `?${query.replace(/(^|&)page=\d+/, "")}` : ""}`} download className={SECONDARY_BUTTON}>
-            <Download size={16} aria-hidden="true" />{t("filters.export")}
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={`/api/teams/activity/export${exportQuery("")}`} download className={SECONDARY_BUTTON}>
+              <Download size={16} aria-hidden="true" />{t("filters.export")}
+            </a>
+            <a href={`/api/teams/activity/export${exportQuery("xlsx")}`} download className={SECONDARY_BUTTON}>
+              <FileSpreadsheet size={16} aria-hidden="true" />{t("filters.exportXlsx")}
+            </a>
+          </div>
         </div>
 
         <form role="search" aria-label={t("filters.label")} className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end" onSubmit={(event) => event.preventDefault()}>
@@ -179,7 +195,14 @@ export function ActivityPanel({ members }: { members: TeamMember[] }) {
                       <td className="px-3 py-3"><span className="block max-w-48 truncate font-semibold">{item.actor.name || item.actor.email}</span></td>
                       <td className="px-3 py-3 font-medium">{labelOf(item.action)}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{item.credits ? format.number(item.credits) : "—"}</td>
-                      <td className="px-3 py-3 text-(color:--muted)"><span className="block max-w-64 truncate" title={detailOf(item) || undefined}>{detailOf(item) || "—"}</span></td>
+                      <td className="px-3 py-3 text-(color:--muted)">
+                        {canOpenConversation(item, viewerRole) ? (
+                          <button type="button" aria-haspopup="dialog" aria-label={t("conversation.openAria", { name: item.actor.name || item.actor.email })} onClick={() => setViewing(item)}
+                            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-(color:--line) px-3 text-xs font-semibold text-(color:--ink) hover:bg-(--lime) ${viewing?.id === item.id ? "bg-(--lime)" : "bg-(--paper)"} ${FOCUS}`}>
+                            <MessageSquareText size={14} aria-hidden="true" />{t("conversation.open")}
+                          </button>
+                        ) : <span className="block max-w-64 truncate" title={detailOf(item) || undefined}>{detailOf(item) || "—"}</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -195,6 +218,7 @@ export function ActivityPanel({ members }: { members: TeamMember[] }) {
           </>
         ) : null}
       </section>
+      {viewing ? <ConversationDialog item={viewing} onClose={() => setViewing(null)} /> : null}
     </div>
   );
 }

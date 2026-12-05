@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { requireOwner } from "@/lib/server/owner";
 import { errorTranslator } from "@/lib/server/locale";
 import { activityCsvTable, businessesCsvTable, isTeamAction, isTeamRange, loadTeamsOverview, parseDateParam, sellersCsvTable, tableToCsv } from "@/lib/server/owner-teams";
+import { buildTableXlsx, XLSX_CONTENT_TYPE } from "@/lib/server/table-xlsx";
 import { errorResponse, isValidRecordId, pocketBaseNotReady } from "../../_shared";
 
 const TYPES = ["activity", "sellers", "businesses"] as const;
 
-/** GET ?type=activity&business=&member=&action=&from=&to= | ?type=sellers|businesses&range= → CSV (solo owner). */
+/** GET ?type=activity&business=&member=&action=&from=&to= | ?type=sellers|businesses&range= → CSV (solo owner); con &format=xlsx → XLSX con las mismas filas. */
 export async function GET(request: Request) {
   const t = errorTranslator(request);
   const denied = (await requireOwner(request)) ?? pocketBaseNotReady(request);
@@ -33,6 +34,11 @@ export async function GET(request: Request) {
       if (!isTeamRange(range)) return errorResponse(t("ownerInvalidData"), 400);
       const overview = await loadTeamsOverview(range);
       table = type === "sellers" ? sellersCsvTable(overview) : businessesCsvTable(overview);
+    }
+    if (search.get("format") === "xlsx") {
+      return new NextResponse(new Uint8Array(await buildTableXlsx(table, type)), {
+        headers: { "Content-Type": XLSX_CONTENT_TYPE, "Content-Disposition": `attachment; filename="leadta-teams-${type}.xlsx"`, "Cache-Control": "no-store" },
+      });
     }
     return new NextResponse(tableToCsv(table), {
       headers: {

@@ -72,7 +72,7 @@ async function shot(page: Page, name: string) {
 }
 
 test("api owner/teams: sin sesión responde 401 en las tres rutas", async ({ request }) => {
-  for (const url of ["/api/owner/teams?range=30", "/api/owner/teams/abc123/activity?page=1", "/api/owner/teams/export?type=sellers&range=30"]) {
+  for (const url of ["/api/owner/teams?range=30", "/api/owner/teams/abc123/activity?page=1", "/api/owner/teams/export?type=sellers&range=30", "/api/owner/teams/export?type=sellers&range=30&format=xlsx"]) {
     const response = await request.get(url);
     expect(response.status(), url).toBe(401);
   }
@@ -125,6 +125,8 @@ test("owner equipos: drill-down a la actividad del negocio con filtros, paginaci
   await page.getByLabel("Desde").fill("2026-11-01");
   await expect.poll(() => requests.some((r) => r.includes("/b0/activity") && r.includes("member=s1") && r.includes("action=lead_search") && r.includes("from=2026-11-01"))).toBe(true);
   await expect(page.getByRole("link", { name: "Exportar CSV" })).toHaveAttribute("href", /\/api\/owner\/teams\/export\?member=s1&action=lead_search&from=2026-11-01&type=activity&business=b0/);
+
+  await expect(page.getByRole("link", { name: "Exportar Excel" })).toHaveAttribute("href", /\/api\/owner\/teams\/export\?member=s1&action=lead_search&from=2026-11-01&type=activity&business=b0&format=xlsx/);
 
   await page.getByRole("button", { name: "Siguiente" }).click();
   await expect.poll(() => requests.some((r) => r.includes("/b0/activity") && r.includes("page=2"))).toBe(true);

@@ -267,6 +267,7 @@
         "to": "To",
         "clear": "Clear filters",
         "export": "Export CSV",
+        "exportXlsx": "Export Excel",
         "exporting": "Exporting…"
       },
       "table": {
@@ -287,6 +288,26 @@
         "prev": "Previous",
         "next": "Next",
         "page": "Page {page} of {totalPages}"
+      },
+      "conversation": {
+        "open": "View conversation",
+        "openAria": "View {name}'s conversation with Leadtita",
+        "title": "Conversation with Leadtita",
+        "assistant": "Leadtita",
+        "messageCount": "{count, plural, one {# message} other {# messages}}",
+        "archived": "Deleted by its author",
+        "readOnly": "Read only. Shows the messages in this business since the person joined; attachments by name only.",
+        "close": "Close",
+        "loading": "Loading the conversation…",
+        "empty": "There are no messages from this conversation to show in this business.",
+        "truncated": "Showing the last {count} messages.",
+        "redactedDrive": "Reply hidden: it was built from a Google Drive file.",
+        "attachments": "Attachments",
+        "rows": "{rows} rows",
+        "suggestionsFor": "Suggested messages for {lead}",
+        "noLead": "no lead",
+        "whatsapp": "WhatsApp",
+        "email": "Email"
       },
       "actions": {
         "lead_search": "Lead search",

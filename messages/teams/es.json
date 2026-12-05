@@ -267,6 +267,7 @@
         "to": "Hasta",
         "clear": "Limpiar filtros",
         "export": "Exportar CSV",
+        "exportXlsx": "Exportar Excel",
         "exporting": "Exportando…"
       },
       "table": {
@@ -287,6 +288,26 @@
         "prev": "Anterior",
         "next": "Siguiente",
         "page": "Página {page} de {totalPages}"
+      },
+      "conversation": {
+        "open": "Ver conversación",
+        "openAria": "Ver la conversación de {name} con Leadtita",
+        "title": "Conversación con Leadtita",
+        "assistant": "Leadtita",
+        "messageCount": "{count, plural, one {# mensaje} other {# mensajes}}",
+        "archived": "Eliminada por su autor",
+        "readOnly": "Solo lectura. Se muestran los mensajes de este negocio desde que la persona se unió; los archivos adjuntos solo por nombre.",
+        "close": "Cerrar",
+        "loading": "Cargando la conversación…",
+        "empty": "No hay mensajes de esta conversación para mostrar en este negocio.",
+        "truncated": "Se muestran los últimos {count} mensajes.",
+        "redactedDrive": "Respuesta oculta: se armó con un archivo de Google Drive.",
+        "attachments": "Archivos adjuntos",
+        "rows": "{rows} filas",
+        "suggestionsFor": "Mensajes sugeridos para {lead}",
+        "noLead": "sin lead",
+        "whatsapp": "WhatsApp",
+        "email": "Email"
       },
       "actions": {
         "lead_search": "Búsqueda de leads",

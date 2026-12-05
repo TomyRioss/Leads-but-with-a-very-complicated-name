@@ -808,6 +808,7 @@
       "unavailable": "Sin datos de: {sources}. Puede que la fuente todavía no esté disponible.",
       "truncated": "Hay mucha actividad en este período: los números pueden estar incompletos. Prueba con un período más corto.",
       "exportCsv": "Exportar CSV",
+      "exportXlsx": "Exportar Excel",
       "kpi": {
         "teamBusinesses": "Negocios con equipo",
         "admins": "Administradores",

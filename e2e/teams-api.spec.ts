@@ -9,6 +9,7 @@ test("EQUIPOS: API privada sin sesión", async ({ request }) => {
   expect((await request.delete("/api/teams/members/abc123")).status()).toBe(401);
   expect((await request.get("/api/teams/activity")).status()).toBe(401);
   expect((await request.get("/api/teams/activity/export")).status()).toBe(401);
+  expect((await request.get("/api/teams/activity/export?format=xlsx")).status()).toBe(401);
 });
 
 test("EQUIPOS: unirse con token inválido", async ({ request }) => {

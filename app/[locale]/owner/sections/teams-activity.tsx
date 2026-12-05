@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { useTranslations } from "next-intl";
 import {
-  ArrowLeft, ArrowRightLeft, Bot, CalendarClock, Download, FileText, LoaderCircle, Mail, Megaphone, MessageCircle, NotebookPen, Pencil, RefreshCw, Search, Sparkles,
+  ArrowLeft, ArrowRightLeft, Bot, CalendarClock, Download, FileSpreadsheet, FileText, LoaderCircle, Mail, Megaphone, MessageCircle, NotebookPen, Pencil, RefreshCw, Search, Sparkles,
   Undo2, UserCheck, UserCog, UserMinus, UserPlus, UserSearch, UserX,
 } from "lucide-react";
 import { TEAM_ACTIONS } from "@/lib/teams";
@@ -102,6 +102,7 @@ export default function TeamsActivity({ businessId, onBack, onUnauthorized }: { 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a className={`${ghostButton} no-underline`} href={`/api/owner/teams/export?${exportParams}`} download><Download size={15} aria-hidden="true" /> {t("exportCsv")}</a>
+          <a className={`${ghostButton} no-underline`} href={`/api/owner/teams/export?${exportParams}&format=xlsx`} download><FileSpreadsheet size={15} aria-hidden="true" /> {t("exportXlsx")}</a>
           <button className={ghostButton} type="button" onClick={() => { setLoading(true); void load(); }}><RefreshCw size={15} aria-hidden="true" /> {common("refresh")}</button>
         </div>
       </div>

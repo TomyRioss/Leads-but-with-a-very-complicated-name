@@ -187,6 +187,7 @@ test.describe("desktop", () => {
     await page.getByRole("button", { name: "Siguiente" }).click();
     await expect.poll(() => calls.filter((c) => c.path === "/api/teams/activity").at(-1)?.search).toContain("page=2");
     await expect(page.getByRole("link", { name: "Exportar CSV" })).toHaveAttribute("href", /\/api\/teams\/activity\/export\?.*member=u-ana/);
+    await expect(page.getByRole("link", { name: "Exportar Excel" })).toHaveAttribute("href", /\/api\/teams\/activity\/export\?.*member=u-ana.*format=xlsx/);
     if (process.env.TEAMS_SHOT) await page.screenshot({ path: `${process.env.TEAMS_SHOT.replace(/teams$/, "teams-activity")}-desktop.png`, fullPage: true });
   });
 
