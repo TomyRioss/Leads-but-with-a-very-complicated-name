@@ -27,8 +27,6 @@
     "listNamePlaceholder": "Nombre de la lista",
     "listCreate": "Crear",
     "listCancel": "Cancelar",
-    "listRename": "Renombrar lista",
-    "listDelete": "Eliminar lista",
     "listDeleteConfirm": "Eliminar lista",
     "listErrorName": "Elegí un nombre distinto, de hasta 40 caracteres.",
     "listErrorLimit": "Llegaste al máximo de listas.",
@@ -125,7 +123,6 @@
       "noteDeleteConfirm": "¿Eliminar esta nota?",
       "noteError": "No pudimos guardar la nota."
     },
-    "listMenu": "Opciones de la lista {name}",
     "listRenameField": "Nuevo nombre de la lista {name}",
     "listRenameSave": "Guardar nombre",
     "listDeleteTitle": "¿Eliminar la lista \"{name}\"?",
@@ -135,6 +132,14 @@
     "moveToList": "Mover a lista…",
     "moveMenu": "Elegí la lista de destino",
     "moveDone": "{count, plural, one {Moviste # contacto a {list}.} other {Moviste # contactos a {list}.}}",
-    "moveError": "No pudimos mover los contactos. Probá de nuevo."
+    "moveError": "No pudimos mover los contactos. Probá de nuevo.",
+    "listManage": "Administrar listas",
+    "listManageHint": "{count} de {max} listas propias. Al eliminar una, sus contactos vuelven a General.",
+    "listClose": "Cerrar",
+    "listFixed": "Fija",
+    "listShared": "De otro vendedor",
+    "listNew": "Nueva lista",
+    "listRenameAria": "Renombrar la lista {name}",
+    "listDeleteAria": "Eliminar la lista {name}"
   }
 }

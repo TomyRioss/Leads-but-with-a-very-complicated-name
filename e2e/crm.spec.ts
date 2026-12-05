@@ -202,57 +202,102 @@ test.describe("CRM con sesión simulada", () => {
     expect(patches[0]).toEqual({ id: "lead00000000002", body: { stage: "won" } });
   });
 
-  test("listas: renombrar desde el menú ⋯ de la pestaña (edición inline), con validación", async ({ page }) => {
-    const { listCalls } = await mockCrm(page);
+  test("listas: las pestañas son solo el nombre (sin ⋯ ni espacio reservado) y 'Administrar listas' abre el cajón", async ({ page }) => {
+    await mockCrm(page);
     await page.goto("/crm");
-    const tab = page.locator('[data-list-tab="list0000000001a"]');
+    const tab = page.getByRole("tab", { name: "VIP" });
     await tab.hover();
-    await tab.getByRole("button", { name: "Opciones de la lista VIP" }).click();
-    await page.getByRole("menuitem", { name: "Renombrar lista" }).click();
-    const input = page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" });
-    await expect(input).toBeFocused();
-    // Vacío y repetido ("Fríos" ya existe, sin importar mayúsculas) no llegan al servidor.
-    await input.fill("   ");
-    await page.getByRole("button", { name: "Guardar nombre" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Escribí un nombre" })).toBeVisible();
-    await input.fill("fríos");
-    await page.getByRole("button", { name: "Guardar nombre" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Ya tenés una lista con ese nombre" })).toBeVisible();
-    await input.fill("General");
-    await page.getByRole("button", { name: "Guardar nombre" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Elegí un nombre distinto" })).toBeVisible();
-    expect(listCalls).toHaveLength(0);
-    // Escape cancela sin cambios; Enter guarda.
-    await input.press("Escape");
-    await expect(page.getByRole("tab", { name: "VIP" })).toBeVisible();
-    await page.getByRole("tab", { name: "VIP" }).dblclick();
-    await page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" }).fill("Super Leads");
-    await page.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" }).press("Enter");
-    await expect(page.getByRole("tab", { name: "Super Leads" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "VIP", exact: true })).toHaveCount(0);
-    expect(listCalls).toEqual([{ method: "PATCH", id: "list0000000001a", body: { name: "Super Leads" } }]);
+    await expect(page.locator("[data-list-menu]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Opciones de la lista/ })).toHaveCount(0);
+    // Padding simétrico: el texto queda centrado en la pestaña.
+    const pads = await tab.evaluate((el) => { const css = getComputedStyle(el); return [css.paddingLeft, css.paddingRight]; });
+    expect(pads[0]).toBe(pads[1]);
+    // El doble clic ya no renombra.
+    await tab.dblclick();
+    await expect(page.getByRole("textbox", { name: /Nuevo nombre/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Administrar listas" }).click();
+    const drawer = page.getByRole("dialog", { name: "Administrar listas" });
+    await expect(drawer).toBeVisible();
+    // General fija: sin acciones. Las propias: renombrar y eliminar.
+    const general = drawer.getByRole("listitem").filter({ hasText: "General" });
+    await expect(general.getByText("Fija")).toBeVisible();
+    await expect(general.getByRole("button")).toHaveCount(0);
+    await expect(drawer.getByRole("button", { name: "Renombrar la lista VIP" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Eliminar la lista Fríos" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
   });
 
-  test("listas: eliminar pide confirmación (diálogo) y los contactos vuelven a General", async ({ page }) => {
+  test("listas: renombrar desde el cajón (lápiz > campo, Enter guarda, Esc cancela), con validación", async ({ page }) => {
+    const { listCalls } = await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Administrar listas" }).click();
+    const drawer = page.getByRole("dialog", { name: "Administrar listas" });
+    await drawer.getByRole("button", { name: "Renombrar la lista VIP" }).click();
+    const input = drawer.getByRole("textbox", { name: "Nuevo nombre de la lista VIP" });
+    await expect(input).toBeFocused();
+    // Vacío, repetido ("Fríos" ya existe, sin importar mayúsculas) y "General" no llegan al servidor.
+    await input.fill("   ");
+    await drawer.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(drawer.getByRole("alert").filter({ hasText: "Escribí un nombre" })).toBeVisible();
+    await input.fill("fríos");
+    await drawer.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(drawer.getByRole("alert").filter({ hasText: "Ya tenés una lista con ese nombre" })).toBeVisible();
+    await input.fill("General");
+    await drawer.getByRole("button", { name: "Guardar nombre" }).click();
+    await expect(drawer.getByRole("alert").filter({ hasText: "Elegí un nombre distinto" })).toBeVisible();
+    await input.fill("x".repeat(41));
+    expect(await input.inputValue()).toHaveLength(40);
+    expect(listCalls).toHaveLength(0);
+    // Escape cancela la edición (el cajón sigue abierto, sin cambios); Enter guarda.
+    await input.press("Escape");
+    await expect(drawer).toBeVisible();
+    await expect(input).toHaveCount(0);
+    await expect(drawer.getByText("VIP", { exact: true })).toBeVisible();
+    await drawer.getByRole("button", { name: "Renombrar la lista VIP" }).click();
+    await input.fill("Super Leads");
+    await input.press("Enter");
+    await expect(drawer.getByText("Super Leads", { exact: true })).toBeVisible();
+    expect(listCalls).toEqual([{ method: "PATCH", id: "list0000000001a", body: { name: "Super Leads" } }]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tab", { name: "Super Leads" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "VIP", exact: true })).toHaveCount(0);
+  });
+
+  test("listas: crear desde el cajón", async ({ page }) => {
+    await mockCrm(page);
+    await page.goto("/crm");
+    await page.getByRole("button", { name: "Administrar listas" }).click();
+    const drawer = page.getByRole("dialog", { name: "Administrar listas" });
+    await drawer.getByRole("textbox", { name: "Nueva lista" }).fill("Mayoristas");
+    await drawer.getByRole("button", { name: "Crear" }).click();
+    await expect(drawer.getByText("Mayoristas", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tab", { name: "Mayoristas" })).toBeVisible();
+  });
+
+  test("listas: eliminar pide confirmación en la fila del cajón y los contactos vuelven a General", async ({ page }) => {
     const { listCalls } = await mockCrm(page);
     await page.goto("/crm");
     await page.getByRole("tab", { name: "VIP" }).click();
     await expect(page.locator("tbody tr", { hasText: "Boutique VIP" })).toHaveCount(1);
-    await page.getByRole("button", { name: "Opciones de la lista VIP" }).click();
-    await page.getByRole("menuitem", { name: "Eliminar lista" }).click();
-    const dialog = page.getByRole("dialog", { name: /Eliminar la lista "VIP"/ });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("vuelven a General")).toBeVisible();
-    await dialog.getByRole("button", { name: "Cancelar" }).click();
-    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Administrar listas" }).click();
+    const drawer = page.getByRole("dialog", { name: "Administrar listas" });
+    await drawer.getByRole("button", { name: "Eliminar la lista VIP" }).click();
+    const row = drawer.locator('[data-manage-list="list0000000001a"]');
+    await expect(row.getByText('¿Eliminar la lista "VIP"?')).toBeVisible();
+    await expect(row.getByText("vuelven a General")).toBeVisible();
+    await row.getByRole("button", { name: "Cancelar" }).click();
+    await expect(row.getByText("vuelven a General")).toHaveCount(0);
     expect(listCalls).toHaveLength(0);
-    await page.getByRole("button", { name: "Opciones de la lista VIP" }).click();
-    await page.getByRole("menuitem", { name: "Eliminar lista" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Eliminar lista" }).click();
+    await drawer.getByRole("button", { name: "Eliminar la lista VIP" }).click();
+    await row.getByRole("button", { name: "Eliminar lista" }).click();
+    await expect(drawer.locator('[data-manage-list="list0000000001a"]')).toHaveCount(0);
+    expect(listCalls).toEqual([{ method: "DELETE", id: "list0000000001a", body: null }]);
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("tab", { name: "VIP" })).toHaveCount(0);
     await expect(page.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("tbody tr", { hasText: "Boutique VIP" })).toHaveCount(1);
-    expect(listCalls).toEqual([{ method: "DELETE", id: "list0000000001a", body: null }]);
   });
 
   test("mover contactos: selección masiva > Mover a lista… y selector de lista en la ficha", async ({ page }) => {

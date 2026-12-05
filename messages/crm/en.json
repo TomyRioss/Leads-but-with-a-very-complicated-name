@@ -27,8 +27,6 @@
     "listNamePlaceholder": "List name",
     "listCreate": "Create",
     "listCancel": "Cancel",
-    "listRename": "Rename list",
-    "listDelete": "Delete list",
     "listDeleteConfirm": "Delete list",
     "listErrorName": "Choose a different name, up to 40 characters.",
     "listErrorLimit": "You reached the maximum number of lists.",
@@ -125,7 +123,6 @@
       "noteDeleteConfirm": "Delete this note?",
       "noteError": "We could not save the note."
     },
-    "listMenu": "Options for list {name}",
     "listRenameField": "New name for list {name}",
     "listRenameSave": "Save name",
     "listDeleteTitle": "Delete the list \"{name}\"?",
@@ -135,6 +132,14 @@
     "moveToList": "Move to list…",
     "moveMenu": "Choose the destination list",
     "moveDone": "{count, plural, one {Moved # contact to {list}.} other {Moved # contacts to {list}.}}",
-    "moveError": "We could not move the contacts. Try again."
+    "moveError": "We could not move the contacts. Try again.",
+    "listManage": "Manage lists",
+    "listManageHint": "{count} of {max} own lists. Deleting one sends its contacts back to General.",
+    "listClose": "Close",
+    "listFixed": "Fixed",
+    "listShared": "From another seller",
+    "listNew": "New list",
+    "listRenameAria": "Rename list {name}",
+    "listDeleteAria": "Delete list {name}"
   }
 }
