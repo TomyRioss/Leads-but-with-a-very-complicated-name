@@ -45,9 +45,9 @@ const shared = {
   resolveSort: (value, columns, fallback) => columns[value] ?? fallback,
   toSubscriptionSummary: (subscription) => ({ id: subscription.id }),
 };
-const module = { exports: {} };
+const moduleShim = { exports: {} };
 vm.runInNewContext(code, {
-  exports: module.exports, module, URL, console: { error() {} },
+  exports: moduleShim.exports, module: moduleShim, URL, console: { error() {} },
   require: (specifier) => {
     if (specifier === "next/server") return { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } };
     if (specifier === "@/lib/server/owner") return { requireOwner: async () => denied };
@@ -56,7 +56,7 @@ vm.runInNewContext(code, {
     throw new Error(`Unexpected import: ${specifier}`);
   },
 });
-const get = async (query) => module.exports.GET({ url: `https://example.test/api/owner/users?${query}` });
+const get = async (query) => moduleShim.exports.GET({ url: `https://example.test/api/owner/users?${query}` });
 const ids = (response) => Array.from(response.body.items, (user) => user.id);
 users = Array.from({ length: 53 }, (_, index) => ({ id: `u${index}`, email: `user${index}@example.test`, created: date(1), updated: date(2) }));
 users[0].updated = date(10);
