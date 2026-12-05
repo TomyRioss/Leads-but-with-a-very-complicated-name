@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ArrowLeft, Building2, Check, ExternalLink, LoaderCircle, Plug, RefreshCw, ShieldCheck, Unplug, UserRound } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Building2, Check, ExternalLink, LoaderCircle, Plus, RefreshCw, ShieldCheck, Unplug, UserRound } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { FOCUS, LABEL, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/app/workspace/workspace-ui";
 import { MCP_CONNECTION_LIMIT, type McpMarketplaceItem } from "@/lib/mcp-marketplace";
@@ -22,6 +22,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
   const [failures, setFailures] = useState<Partial<Record<McpScope, string>>>({});
   const [notice, setNotice] = useState("");
   const [oauth, setOauth] = useState<"connected" | "error" | null>(null);
+  const [oauthScope, setOauthScope] = useState<McpScope | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const capabilities = t.raw(`items.${item.id}.capabilities`) as string[];
 
@@ -33,6 +34,9 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
     if (result !== "connected" && result !== "error") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Consumo del resultado de OAuth de un solo uso.
     setOauth(result);
+    const failedScope = params.get("customMcpScope");
+    setOauthScope(failedScope === "account" || failedScope === "business" ? failedScope : null);
+    params.delete("customMcpScope");
     params.delete("customMcp");
     const search = params.toString();
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
@@ -91,7 +95,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
         </div>
       </header>
 
-      {oauth && <p role="status" data-testid="mcp-oauth-result" data-tone={oauth} className={`mb-4 rounded-lg border px-3 py-2 text-sm ${oauth === "connected" ? "border-(color:--lime-dark) bg-(--ash-50) text-(color:--ink)" : "border-[#f1c7c2] bg-[#fff6f5] text-[#8a1c12]"}`}>{t(oauth === "connected" ? "connectedNotice" : "authErrorNotice")}</p>}
+      {oauth === "connected" && <p role="status" data-testid="mcp-oauth-result" data-tone={oauth} className="mb-4 rounded-lg border border-(color:--lime-dark) bg-(--ash-50) px-3 py-2 text-sm text-(color:--ink)">{t("connectedNotice")}</p>}
       {notice && <p role="status" className="mb-4 rounded-lg border border-(color:--lime-dark) bg-(--ash-50) px-3 py-2 text-sm text-(color:--ink)">{notice}</p>}
       {load === "error" && <p role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-[#f1c7c2] bg-[#fff6f5] px-3 py-2 text-sm text-[#8a1c12]">
         <AlertTriangle size={16} aria-hidden="true" />{t("loadError")}
@@ -129,11 +133,13 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
                 const allowed = canManage(scope);
                 const atLimit = used(scope) >= MCP_CONNECTION_LIMIT;
                 const working = busy === scope;
+                // OAuth cancelado o fallido: no queda ninguna conexión; la tarjeta vuelve a "sin conectar" con el error y "+ Conectar".
+                const oauthFailed = oauth === "error" && !connection && (oauthScope === null || oauthScope === scope);
                 const Icon = scope === "account" ? UserRound : Building2;
                 const label = scope === "account" ? t("scopeAccount") : t("scopeBusiness", { name: business?.name ?? "" });
                 return (
                   <li key={scope} data-testid={`mcp-scope-${scope}`} data-state={state}
-                    className={`grid gap-3 rounded-xl border p-4 ${state === "connected" ? "border-(color:--lime-dark) bg-(--ash-50)" : state === "error" ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
+                    className={`grid gap-3 rounded-xl border p-4 ${state === "connected" ? "border-(color:--lime-dark) bg-(--ash-50)" : state === "error" || oauthFailed ? "border-[#f1c7c2]" : "border-(color:--line)"}`}>
                     <div className="flex items-start gap-2.5">
                       <Icon size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-(color:--ash-700)" />
                       <div className="min-w-0 flex-1">
@@ -145,6 +151,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
                       {state === "idle" && <span className="shrink-0 rounded-full bg-(--ash-100) px-2.5 py-1 text-[11px] font-semibold text-(color:--ash-700)">{t("statusIdle")}</span>}
                     </div>
 
+                    {oauthFailed && <p role="alert" data-testid={`mcp-oauth-error-${scope}`} className="m-0 text-xs font-medium text-[#8a1c12]">{t("authErrorNotice")}</p>}
                     {state === "error" && <p role="alert" className="m-0 text-xs font-medium text-[#8a1c12]">{failure ? t(`errors.${failure}`, { limit: MCP_CONNECTION_LIMIT }) : health === "expired" ? t("statusExpired") : t("statusPending")}</p>}
                     {!allowed && !connection && <p className="m-0 text-xs text-(color:--ash-700)">{scope === "business" && !business?.canManage ? t("businessReadOnly") : t("planRequired")}</p>}
                     {!allowed && !connection && (scope === "account" || business?.canManage) && <Link href="/planes" className={`${SECONDARY_BUTTON} min-h-10`}>{t("viewPlans")}</Link>}
@@ -164,7 +171,7 @@ export function ToolDetail({ item }: { item: McpMarketplaceItem }) {
                       </div> : <p className="m-0 text-xs text-(color:--ash-700)">{t("businessReadOnly")}</p>
                     ) : allowed ? (
                       <button type="button" aria-label={`${t("connect")} ${item.name} · ${label}`} disabled={working || atLimit} onClick={() => void connect(scope)} className={`${PRIMARY_BUTTON} min-h-10 px-4`}>
-                        {working ? <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Plug size={14} aria-hidden="true" />}{working ? t("connecting") : t("connect")}
+                        {working ? <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Plus size={14} strokeWidth={2.5} aria-hidden="true" />}{working ? t("connecting") : t("connect")}
                       </button>
                     ) : null}
                     {allowed && atLimit && !connection && <p className="m-0 text-xs text-(color:--ash-700)">{t("errors.limit", { limit: MCP_CONNECTION_LIMIT })}</p>}

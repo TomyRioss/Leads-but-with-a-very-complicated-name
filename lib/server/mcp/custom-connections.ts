@@ -46,6 +46,10 @@ export type CustomMcpAuthData = {
   oauthActor?: string; oauthScope?: CustomMcpScope; oauthBusinessId?: string; oauthActiveBusinessId?: string;
   oauthLocale?: "es" | "en";
   oauthReturn?: string;
+  /** Conexión nueva cuyo OAuth todavía no terminó: si no se completa no queda registrada (se oculta y se borra). */
+  oauthFirst?: boolean;
+  /** Reautorización de una conexión que ya estuvo completa: si no se completa se conserva y se ofrece reconectar. */
+  oauthReconnect?: boolean;
   /** The user closed the session on purpose: tokens are gone, the connection and the client registration stay. */
   disconnected?: boolean;
   /** Failed refreshes: no network attempt until retryAtMs (exponential backoff). Cleared by a successful refresh or a new authorization. */
@@ -87,6 +91,19 @@ function connectionInfo(row: CustomMcpRow): { status: CustomMcpHealth; account?:
     const account = accountFromTokens(data.tokens);
     return { status: "active", ...(account ? { account } : {}) };
   } catch { return { status: "expired" }; }
+}
+
+/**
+ * OAuth que nunca se completó (usuario canceló, falló o abandonó): no es una conexión. Las filas pendientes sin marca de reautorización
+ * (las nuevas y las viejas anteriores a la marca) se ignoran en listados, topes y duplicados, y se borran al reconectar o al fallar el callback.
+ */
+export function isAbandonedCustomMcpPending(row: CustomMcpRow): boolean {
+  if (row.auth_mode !== "oauth") return false;
+  try {
+    const data = decryptCustomMcpData(row.auth_data_enc, row.id);
+    if (data.disconnected && !data.oauthState) return false;
+    return (Boolean(data.oauthState) || typeof data.tokens?.access_token !== "string") && !data.oauthReconnect;
+  } catch { return false; }
 }
 
 const queryRows = async (filter: string, fields = ID_FIELDS) => {
@@ -163,10 +180,26 @@ export async function createCustomMcpConnection(input: {
   return { row, connection: publicConnection(row, true) };
 }
 
+/** Conexiones reales del dueño en el alcance: sin los OAuth que nunca se completaron. */
 export async function getOwnedCustomMcpRows(ownerId: string, scope: CustomMcpScope, businessId?: string) {
+  return (await getRawOwnedCustomMcpRows(ownerId, scope, businessId)).filter((row) => !isAbandonedCustomMcpPending(row));
+}
+
+const getRawOwnedCustomMcpRows = (ownerId: string, scope: CustomMcpScope, businessId?: string) => {
   return scope === "business" && businessId
     ? queryRows(`user = ${JSON.stringify(ownerId)} && business = ${JSON.stringify(businessId)} && scope = "business"`)
     : queryRows(`user = ${JSON.stringify(ownerId)} && scope = "account"`);
+};
+
+/** Borra los OAuth sin completar del alcance que ya no pueden terminar (state vencido) y los del mismo servidor (el nuevo intento los reemplaza). */
+export async function purgeAbandonedCustomMcp(ownerId: string, scope: CustomMcpScope, businessId: string | undefined, url: string) {
+  const target = normalizeCustomMcpUrl(url);
+  const stale = (await getRawOwnedCustomMcpRows(ownerId, scope, businessId)).filter((row) => {
+    if (!isAbandonedCustomMcpPending(row)) return false;
+    const data = decryptCustomMcpData(row.auth_data_enc, row.id);
+    return row.url === target || !data.oauthStateExpiresAt || data.oauthStateExpiresAt <= Date.now();
+  });
+  await Promise.allSettled(stale.map(async (row) => { await pocketBaseFetch(`${COLLECTION}/${row.id}`, { method: "DELETE" }); invalidateCustomMcpToolCache(row.id); }));
 }
 
 /** Sellers use what the business owner connected, but only read-only tools (MCP annotations.readOnlyHint). */

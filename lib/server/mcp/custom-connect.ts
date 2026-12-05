@@ -1,7 +1,7 @@
 import "server-only";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
-import { createCustomMcpConnection, CustomMcpLimitError, deleteCustomMcpConnection, getCustomMcpCredentials, canManageBusinessMcp, getOwnedCustomMcpRows, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
+import { createCustomMcpConnection, CustomMcpLimitError, deleteCustomMcpConnection, getCustomMcpCredentials, canManageBusinessMcp, getOwnedCustomMcpRows, purgeAbandonedCustomMcp, type CustomMcpAuthMode, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { startCustomMcpOAuth } from "@/lib/server/mcp/custom-oauth";
 import { CustomMcpUrlError, openCustomMcp } from "@/lib/server/mcp/custom-transport";
 import { findMcpMarketplaceItemByUrl } from "@/lib/mcp-marketplace";
@@ -69,6 +69,8 @@ export async function connectCustomMcp({ user, locale, body, marketplaceId, retu
     };
   } else if (body.token !== undefined || body.clientId !== undefined || body.clientSecret !== undefined) return { status: 400, body: { error: "invalid_request" } };
 
+  // Un OAuth abandonado antes no cuenta como conexión: se descarta para no bloquear el nuevo intento (duplicado o tope).
+  if (authMode === "oauth") await purgeAbandonedCustomMcp(ownerId, scope as CustomMcpScope, businessId, url).catch(() => undefined);
   if (marketplaceId) {
     try {
       const rows = await getOwnedCustomMcpRows(ownerId, scope as CustomMcpScope, businessId);
@@ -84,6 +86,7 @@ export async function connectCustomMcp({ user, locale, body, marketplaceId, retu
       try {
         const authorizationUrl = await startCustomMcpOAuth(created.row, {
           ...authData,
+          oauthFirst: true,
           oauthActor: user.id,
           oauthScope: scope as CustomMcpScope,
           oauthBusinessId: businessId ?? "",

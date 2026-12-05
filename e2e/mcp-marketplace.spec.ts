@@ -207,8 +207,30 @@ test.describe("desktop", () => {
     await expect(page.getByTestId("mcp-oauth-result")).toHaveText("Autorización completada. La herramienta quedó conectada.");
     await expect(page).toHaveURL(/\/conectores\/marketplace\/notion$/);
     await expect(page.getByTestId("mcp-scope-account")).toHaveAttribute("data-state", "connected");
-    await page.goto("/conectores/marketplace/notion?customMcp=error");
-    await expect(page.getByTestId("mcp-oauth-result")).toContainText("No pudimos completar la autorización");
+  });
+
+  test("MARKETPLACE MCP: OAuth cancelado o fallido no deja conexión: tarjeta sin conectar, error visible y botón + Conectar", async ({ page }) => {
+    const state = await setup(page);
+    await page.goto("/conectores/marketplace/notion?customMcp=error&customMcpScope=account");
+    const card = page.getByTestId("mcp-scope-account");
+    await expect(card).toHaveAttribute("data-state", "idle");
+    await expect(card.getByText("Sin conectar")).toBeVisible();
+    await expect(page.getByTestId("mcp-oauth-error-account")).toHaveText("No se completó la autorización. Probá de nuevo.");
+    await expect(card.getByText("Con error")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Reconectar" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Desconectar" })).toHaveCount(0);
+    await expect(page.getByTestId("mcp-scope-business").getByTestId("mcp-oauth-error-business")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/conectores\/marketplace\/notion$/);
+    await shot(page, "oauth-error", "desktop");
+    await card.getByRole("button", { name: /^Conectar Notion/ }).click();
+    await expect(page).toHaveURL(/auth\.example\.test\/authorize/);
+    expect(state.posts).toEqual([{ id: "notion", scope: "account" }]);
+  });
+
+  test("MARKETPLACE MCP: OAuth fallido en inglés", async ({ page }) => {
+    await setup(page);
+    await page.goto("/en/conectores/marketplace/notion?customMcp=error&customMcpScope=account");
+    await expect(page.getByTestId("mcp-oauth-error-account")).toHaveText("Authorization was not completed. Try again.");
   });
 
   test("MARKETPLACE MCP: botón + conecta rápido eligiendo alcance sin navegar la tarjeta", async ({ page }) => {

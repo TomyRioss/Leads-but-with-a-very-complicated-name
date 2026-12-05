@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState } from "@modelcontextprotocol/client";
-import { canManageBusinessMcp, consumeCustomMcpOAuthState, decryptCustomMcpData, findCustomMcpConnection, findManageableCustomMcp, saveCustomMcpOAuthState, updateCustomMcpAuthData, type CustomMcpAuthData, type CustomMcpRow, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
+import { canManageBusinessMcp, consumeCustomMcpOAuthState, decryptCustomMcpData, findCustomMcpConnection, findManageableCustomMcp, deleteCustomMcpConnection, isAbandonedCustomMcpPending, saveCustomMcpOAuthState, updateCustomMcpAuthData, type CustomMcpAuthData, type CustomMcpRow, type CustomMcpScope } from "@/lib/server/mcp/custom-connections";
 import { normalizeCustomMcpUrl, safeMcpFetch, validatePublicMcpUrl, openCustomMcp } from "@/lib/server/mcp/custom-transport";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
@@ -187,6 +187,31 @@ export function customMcpOAuthReturn(value: string): string {
   return readState(value)?.returnTo ?? "integraciones";
 }
 
+export function customMcpOAuthScope(value: string): CustomMcpScope {
+  return readState(value)?.scope ?? "account";
+}
+
+/**
+ * El OAuth de una conexión nueva no se completó (cancelado, con error o abandonado): la conexión no queda registrada.
+ * Solo borra filas que nunca tuvieron sesión (marca oauthFirst, sin token); una reautorización o una conexión completa no se toca.
+ */
+export async function abandonCustomMcpOAuth(actorId: string, stateValue: string) {
+  const state = readState(stateValue);
+  if (!state || state.actorId !== actorId) return;
+  let ownerId = actorId;
+  if (state.scope === "business") {
+    const current = await resolveBusinessScope(actorId);
+    if (current.businessId !== state.businessId) return;
+    ownerId = current.ownerUserId ?? actorId;
+  }
+  const row = await findCustomMcpConnection(ownerId, state.connectionId, state.scope, state.scope === "business" ? state.businessId : undefined);
+  if (!row || row.auth_mode !== "oauth") return;
+  const data = decryptCustomMcpData(row.auth_data_enc, row.id);
+  if (!data.oauthFirst || data.oauthReconnect || data.tokens?.access_token) return;
+  if (data.oauthState && data.oauthState !== stateValue) return;
+  await deleteCustomMcpConnection(ownerId, row.id, state.scope, state.scope === "business" ? state.businessId : undefined);
+}
+
 export async function completeCustomMcpOAuth(input: { actorId: string; state: string; code: string; iss?: string }) {
   const state = readState(input.state);
   if (!state || state.actorId !== input.actorId) return false;
@@ -227,7 +252,7 @@ export async function completeCustomMcpOAuth(input: { actorId: string; state: st
   const finalScope = await resolveBusinessScope(state.actorId);
   const finalBusinessAllowed = state.scope !== "business" || finalScope.businessId === state.businessId && canManageBusinessMcp(finalScope.role) && (finalScope.ownerUserId ?? state.actorId) === ownerId;
   if (finalScope.businessId !== state.activeBusinessId || !finalBusinessAllowed || !(await hasActivePlan(ownerId)) || !(await findCustomMcpConnection(ownerId, row.id, state.scope, state.scope === "business" ? state.businessId : undefined))) return false;
-  await updateCustomMcpAuthData(row, { ...next, refreshFailure: undefined, disconnected: undefined });
+  await updateCustomMcpAuthData(row, { ...next, refreshFailure: undefined, disconnected: undefined, oauthFirst: undefined, oauthReconnect: undefined });
   return true;
 }
 
@@ -326,13 +351,14 @@ export async function reconnectCustomMcp(input: { actorId: string; id: string; l
   const active = await resolveBusinessScope(input.actorId).catch(() => null);
   if (!active) return { status: 503, body: { error: "service_unavailable" } };
   const row = await findManageableCustomMcp(input.actorId, input.id);
-  if (!row) return { status: 404, body: { error: "not_found" } };
+  if (!row || isAbandonedCustomMcpPending(row)) return { status: 404, body: { error: "not_found" } };
   if (row.auth_mode !== "oauth") return { status: 400, body: { error: "not_oauth" } };
   if (!(await hasActivePlan(row.user).catch(() => false))) return { status: 403, body: { error: "plan_required" } };
   const previous = decryptCustomMcpData(row.auth_data_enc, row.id);
   const base: CustomMcpAuthData = {
     ...(previous.clientId ? { clientId: previous.clientId } : {}),
     ...(previous.clientSecret ? { clientSecret: previous.clientSecret } : {}),
+    oauthReconnect: true,
     oauthActor: input.actorId,
     oauthScope: row.scope,
     oauthBusinessId: row.scope === "business" ? row.business ?? "" : "",
