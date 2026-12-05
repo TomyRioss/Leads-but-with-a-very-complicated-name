@@ -437,6 +437,9 @@ function useQueryParam(name: string) {
   return useSyncExternalStore(noSubscribe, () => new URLSearchParams(window.location.search).get(name), () => null);
 }
 
+/** Códigos de invitación que devuelven el registro y el callback de Google (claves de Teams.errors). */
+const INVITE_ERROR_CODES = ["invalid_token", "expired", "email_mismatch", "forbidden", "removed", "team_full"] as const;
+
 export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedded = false }: AuthFormProps) {
   const t = useTranslations("Auth");
   const locale = useLocale();
@@ -488,7 +491,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
     return () => { live = false; };
   }, [googleFailed]);
   const teamErrors = useTranslations("Teams.errors");
-  const authFailedMessage = authError === "invite" ? teamErrors((["invalid_token", "expired", "email_mismatch", "forbidden", "removed", "team_full"] as const).find((code) => code === inviteErrorCode) ?? "generic") : t("googleLoginFailed");
+  const authFailedMessage = authError === "invite" ? teamErrors(INVITE_ERROR_CODES.find((code) => code === inviteErrorCode) ?? "generic") : t("googleLoginFailed");
   const shownError = error || (googleFailed && googleSignedOut && !googleErrorCleared ? authFailedMessage : "");
   const clearError = () => {
     setError("");
@@ -560,12 +563,16 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
         body: JSON.stringify(mode === "register" ? { email, phone, password, passwordConfirm, locale, captcha, ...(inviteToken.current ? { invite: inviteToken.current } : {}) } : { email, password, captcha }),
       });
       invalidateSession(); // new cookie: never reuse the previous session
-      const payload = await response.json();
+      const payload = await response.json().catch(() => ({}));
       if (payload.code === "EMAIL_NOT_VERIFIED") {
         setVerifyStep({ email: email.trim().toLowerCase(), sent: false, fromLogin: true });
         return;
       }
-      if (!response.ok) throw new Error(payload.error || t("loginFailed"));
+      if (!response.ok) {
+        // El registro con invitación responde con el código de la invitación (invalid_token, expired…): se traduce, nunca se muestra crudo.
+        const inviteCode = INVITE_ERROR_CODES.find((code) => code === payload.error);
+        throw new Error(inviteCode ? teamErrors(inviteCode) : typeof payload.error === "string" && payload.error ? payload.error : t("loginFailed"));
+      }
       if (payload.verificationRequired) {
         setVerifyStep({ email: email.trim().toLowerCase(), sent: Boolean(payload.verificationSent), fromLogin: false });
         return;

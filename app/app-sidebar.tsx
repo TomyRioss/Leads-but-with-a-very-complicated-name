@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowUpRight, BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
@@ -23,6 +23,8 @@ type AppSidebarProps = {
   /** null while the session loads: renders a same-size skeleton for account and credits. */
   user: { email: string; credits: number } | null;
   onSignOut: () => void | Promise<void>;
+  /** Mensaje cuando el cierre de sesión falló: la sesión sigue activa. */
+  signOutError?: string;
 };
 
 const COLLAPSED_KEY = "leadta.sideNavCollapsed";
@@ -187,7 +189,7 @@ function BusinessSwitcher({ tip, onNavigate }: { tip: (label: string) => string 
 }
 
 /** Sidebar único de la app con sesión: colapsa en móvil, cierra con Escape o clic fuera. */
-export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
+export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebarProps) {
   const t = useTranslations("UI");
   const s = useTranslations("Search");
   const locale = useLocale();
@@ -249,10 +251,10 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
 
   useEffect(() => { hydrated = true; }, []);
 
-  function toggleCollapsed() {
+  const toggleCollapsed = useCallback(() => {
     setAccountOpen(false);
     writeCollapsed(!readCollapsed());
-  }
+  }, [setAccountOpen]);
 
   // Ctrl+B / Cmd+B toggles the rail, except while typing.
   useEffect(() => {
@@ -265,7 +267,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
     }
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, []);
+  }, [toggleCollapsed]);
 
   const close = () => { setOpen(false); setAccountOpen(false); };
   const isCollapsed = collapsed === true;
@@ -327,6 +329,7 @@ export function AppSidebar({ active, user, onSignOut }: AppSidebarProps) {
                 <ChevronDown className="side-nav-account-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
+            {signOutError ? <p role="alert" className="m-0 px-2.5 pt-1.5 text-xs leading-snug text-[#b42318]">{signOutError}</p> : null}
             {user && (
               <Popover {...account.popoverProps} role="menu" placement="bottom-start" matchAnchorWidth className="side-nav-account-menu" aria-label={user.email}>
                 <div className="flex items-center gap-3 px-2.5 pb-2.5 pt-2">

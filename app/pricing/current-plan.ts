@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { loadPlanName, resetPlanName } from "@/lib/client/session";
+import { getSession, loadPlanName, resetPlanName } from "@/lib/client/session";
 
 // Current plan: the last known value paints instantly (sessionStorage), then one lookup shared by every consumer on the
 // page refreshes it. A purchase or cancel resets both so nothing shows stale state. ponytail: not keyed by user; the refresh corrects it within one request.
@@ -15,8 +15,10 @@ function cachedPlan(): string | null {
 }
 
 function load() {
-  request ??= fetch("/api/subscriptions", { cache: "no-store" })
-    .then((response) => (response.ok || response.status === 401 ? response.json().catch(() => null) : undefined))
+  // Sin sesión no se pide /api/subscriptions (daría 401 y un error rojo en consola); getSession comparte su /api/auth/me con el resto de la página.
+  request ??= getSession()
+    .then((session) => (!session.ok ? undefined : session.user ? fetch("/api/subscriptions", { cache: "no-store" }) : null))
+    .then((response) => (response === null ? { subscription: null } : response && (response.ok || response.status === 401) ? response.json().catch(() => null) : undefined))
     .then((payload: { subscription?: { planId?: string } | null } | null | undefined) => {
       if (payload === undefined) return cachedPlan(); // server error: keep what we knew
       const planId = payload?.subscription?.planId ?? null;
