@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { saveConnection } from "@/lib/server/google-connections";
+import { supportModeActive } from "@/lib/server/support-mode";
 import { requirePermission } from "@/lib/server/teams/access";
 import { NONCE_COOKIE, redirectUri, redirectWithFlash, requireUser, safeReturnTo, verifyState } from "../_shared";
 
@@ -21,6 +22,8 @@ function idTokenClaims(idToken: string | undefined): { email?: string; sub?: str
 }
 
 export async function GET(request: NextRequest) {
+  // Modo Apoyo: no se completa una conexión Google a nombre del usuario impersonado.
+  if (supportModeActive(request)) return finish("/integraciones", "error");
   const params = request.nextUrl.searchParams;
   const user = await requireUser(request);
   if (!user) return finish("/login", "error");

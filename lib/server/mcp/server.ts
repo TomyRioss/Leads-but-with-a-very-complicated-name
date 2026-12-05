@@ -1,4 +1,4 @@
-import { fromJsonSchema, type AuthInfo, type CallToolResult, type JsonSchemaType, type McpServer, type ServerContext, type StandardSchemaWithJSON, type ToolAnnotations } from "@modelcontextprotocol/server";
+import { fromJsonSchema, type CallToolResult, type JsonSchemaType, type McpServer, type ServerContext, type StandardSchemaWithJSON, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { getPublicOrigin } from "mcp-handler";
 import { can } from "@/lib/teams";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, type ContactStatus, type LeadContact, type LeadContactStatus } from "@/lib/lead-suite";
@@ -23,7 +23,6 @@ import { MAX_DELETE_LEADS } from "@/lib/server/leads";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { rateLimited } from "@/lib/server/rate-limit";
 import { localizedPath, resolveLocale } from "@/lib/server/locale";
-import { verifyMcpAccessToken } from "@/lib/server/mcp/oauth";
 import { parseContactFields } from "@/app/api/lead-suite/contacts/validate";
 import { listMessageModels, removeMessageModel } from "@/lib/server/leadtita-message-models";
 import { CONFIRM_HINT, RECORD_PATTERN, scopeForKind, toMcpDescription, toMcpSchema, type Scope } from "@/lib/server/mcp/schema";
@@ -44,14 +43,6 @@ const RATE = { max: 60, windowMs: 60_000 };
 const PAGE = 25;
 const RECORD = new RegExp(RECORD_PATTERN);
 const MAX_GET_INSIGHTS_DAYS = 92;
-
-/** Maps a verified bearer token to AuthInfo (userId and grantId in `extra`); undefined = 401. */
-export async function verifyMcpRequest(_request: Request, token?: string): Promise<AuthInfo | undefined> {
-  if (!token) return undefined;
-  const grant = await verifyMcpAccessToken(token).catch(() => null);
-  if (!grant) return undefined;
-  return { token, clientId: grant.clientId, scopes: grant.scopes, extra: { userId: grant.userId, grantId: grant.grantId, clientName: grant.clientName } };
-}
 
 type Call = { userId: string; /** Negocio activo del request (una lectura por llamada): todo Lead Suite del MCP es de este negocio. */ scope: BusinessScope; grantId: string; scopes: string[]; credits: number; locale: "es" | "en"; origin: string; request?: Request };
 type Args = Record<string, unknown>;

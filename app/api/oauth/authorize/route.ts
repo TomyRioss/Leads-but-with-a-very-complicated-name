@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, withRefreshedSession } from "@/lib/server/auth";
 import { rateLimited } from "@/lib/server/rate-limit";
+import { supportBlocked } from "@/lib/server/support-mode";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolvePayerId } from "@/lib/server/workspace/active";
 import {
@@ -48,6 +49,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  // Modo Apoyo: un owner impersonando no puede emitir un código (y con él un refresh token de 30 días) en nombre del usuario.
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   // CSRF: JSON-only (forces a CORS preflight cross-site) and an exact same-origin Origin header.
   const origin = request.headers.get("origin");
   if (!origin || (origin !== oauthIssuer(request) && origin !== new URL(request.url).origin)) return json({ error: "forbidden" }, 403);

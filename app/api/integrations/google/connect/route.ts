@@ -1,9 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { supportBlocked } from "@/lib/server/support-mode";
 import { parseGoogleFeatures } from "@/lib/server/google-connections";
 import { guardActive } from "@/lib/server/teams/guard";
 import { NONCE_COOKIE, STATE_TTL_SECONDS, appOrigin, createState, driveScopes, isConfigured, noStore, redirectUri, redirectWithFlash, requireUser, safeReturnTo } from "../_shared";
 
 export async function GET(request: NextRequest) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   const origin = appOrigin();
   const returnTo = safeReturnTo(request.nextUrl.searchParams.get("returnTo"));
   const user = await requireUser(request);

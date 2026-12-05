@@ -1,8 +1,11 @@
 import { isWhatsAppConfigured, stopBusinessWhatsAppSession, WhatsAppNotConnectedError } from "@/lib/server/whatsapp";
+import { supportBlocked } from "@/lib/server/support-mode";
 import { guardActive } from "@/lib/server/teams/guard";
 import { json, requireUser, sameOrigin } from "../../google/_shared";
 
 export async function POST(request: Request) {
+  const blocked = supportBlocked(request);
+  if (blocked) return blocked;
   if (!sameOrigin(request)) return json({ error: "forbidden" }, 403);
   const user = await requireUser(request);
   if (!user) return json({ error: "unauthorized" }, 401);

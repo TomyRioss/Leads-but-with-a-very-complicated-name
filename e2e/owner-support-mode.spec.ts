@@ -33,6 +33,12 @@ for (const [feature, method, path] of [
   ["CONFIRMAR CONTRASEÑA", "POST", "/api/auth/password-reset/confirm"],
   ["CAMBIO DE SESIÓN (LOGIN)", "POST", "/api/auth/login"],
   ["CAMBIO DE SESIÓN (REGISTRO)", "POST", "/api/auth/register"],
+  ["EMITIR TOKEN MCP (AUTORIZAR)", "POST", "/api/oauth/authorize"],
+  ["REVOCAR APP MCP", "DELETE", "/api/oauth/grants"],
+  ["CONECTAR GOOGLE", "GET", "/api/integrations/google/connect"],
+  ["DESCONECTAR GOOGLE", "POST", "/api/integrations/google/disconnect"],
+  ["CONECTAR WHATSAPP", "POST", "/api/integrations/whatsapp/connect"],
+  ["DESCONECTAR WHATSAPP", "POST", "/api/integrations/whatsapp/disconnect"],
 ] as const) {
   test(`MODO APOYO bloquea ${feature}`, async ({ request }) => {
     const response = await request.fetch(path, { method, data: method === "GET" ? undefined : {}, headers: fakeSupportCookie, maxRedirects: 0 });
@@ -40,6 +46,11 @@ for (const [feature, method, path] of [
     expect((await response.json()).code).toBe("support_mode_blocked");
   });
 }
+
+test("SERVIDOR MCP: un token inválido sigue siendo 401 (503 solo si PocketBase falla)", async ({ request }) => {
+  const response = await request.post("/api/mcp", { data: {}, headers: { authorization: "Bearer not-a-token" } });
+  expect(response.status()).toBe(401);
+});
 
 test("BANNER DE MODO APOYO no aparece sin cookie-bandera", async ({ page }) => {
   await page.goto("/");
