@@ -49,14 +49,14 @@ const PRESETS: readonly { id: string; es: MessageModelPresetCopy; en: MessageMod
   {
     id: "preset-servicios",
     es: {
-      name: "Servicios",
-      scope: "Agencias de marketing, desarrollo web, etc.",
+      name: "Agencias",
+      scope: "Marketing, desarrollo web y más",
       text: "Hola, ¿qué tal? Soy [nombre], de [agencia] ([ciudad]). Trabajamos con negocios como [local] en [servicio]. Vi que atienden [horario] en [dirección] y creo que hay lugar para [resultado] sin que tengan que ocuparse ustedes. Si le interesa, le mando un ejemplo de lo que haríamos para [local]. ¿Quién decide estos temas ahí?",
       context: "Reemplaza [servicio] y [resultado] por algo concreto y medible (por ejemplo, más consultas por mes). Ofrece un ejemplo hecho para ese local, no una reunión. Sin precio y con una sola pregunta al final.",
     },
     en: {
-      name: "Services",
-      scope: "Marketing agencies, web development, etc.",
+      name: "Agencies",
+      scope: "Marketing, web development and more",
       text: "Hi, how are you? I'm [name], from [agency] ([city]). We work with businesses like [local] on [service]. I saw that you're open [hours] at [address] and I think there's room for [result] without you having to take it on yourselves. If you like, I can send you an example of what we'd do for [local]. Who decides these things there?",
       context: "Replace [service] and [result] with something concrete and measurable (for example, more inquiries per month). Offer an example made for that business, not a meeting. No price and a single question at the end.",
     },

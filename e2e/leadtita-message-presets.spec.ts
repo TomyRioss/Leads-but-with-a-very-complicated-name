@@ -43,20 +43,20 @@ const openMessages = async (page: Page, path = "/leadtita", tab = "Mensajes") =>
   await page.getByRole("tab", { name: tab }).click();
 };
 
-test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Servicios) aparecen sin modelos propios, en es y en en", async ({ page }) => {
+test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Agencias) aparecen sin modelos propios, en es y en en", async ({ page }) => {
   await mockApi(page, []);
   await openMessages(page);
   const presets = page.locator("li[data-preset]");
   await expect(presets).toHaveCount(3);
-  for (const name of ["Desarrollo Web", "SaaS", "Servicios"]) {
+  for (const name of ["Desarrollo Web", "SaaS", "Agencias"]) {
     const card = presets.filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
     await expect(card).toHaveCount(1);
     await expect(card.getByText("Predefinido")).toBeVisible();
     await expect(card.getByRole("button", { name: "Duplicar y editar" })).toBeVisible();
   }
-  await expect(presets.nth(2).getByText("Agencias de marketing, desarrollo web, etc.")).toBeVisible();
+  await expect(presets.nth(2).getByText("Marketing, desarrollo web y más")).toBeVisible();
   await expect(presets.nth(1).getByRole("button", { name: /Leer el mensaje completo: SaaS/ })).toContainText("[producto]");
-  await expect(presets.nth(2).getByRole("button", { name: /Leer el mensaje completo: Servicios/ })).toContainText("[agencia]");
+  await expect(presets.nth(2).getByRole("button", { name: /Leer el mensaje completo: Agencias/ })).toContainText("[agencia]");
   // Sin reseñas ni Maps en lo nuevo.
   await expect(presets.nth(1)).not.toContainText(/reseñas|Maps/i);
   await expect(presets.nth(2)).not.toContainText(/reseñas|Maps/i);
@@ -72,8 +72,8 @@ test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Servicios) a
   await page.goto("/en/leadtita");
   await page.getByRole("tab", { name: "Messages" }).click();
   await expect(page.locator("li[data-preset]")).toHaveCount(3);
-  for (const name of ["Web Development", "SaaS", "Services"]) await expect(page.locator("li[data-preset] strong", { hasText: new RegExp(`^${name}$`) })).toBeVisible();
-  await expect(page.locator("li[data-preset]").nth(2).getByText("Marketing agencies, web development, etc.")).toBeVisible();
+  for (const name of ["Web Development", "SaaS", "Agencies"]) await expect(page.locator("li[data-preset] strong", { hasText: new RegExp(`^${name}$`) })).toBeVisible();
+  await expect(page.locator("li[data-preset]").nth(2).getByText("Marketing, web development and more")).toBeVisible();
 });
 
 test("MODELOS PREDEFINIDOS: sin modelos propios igual aparece 'Desarrollo Web' con badge, contexto y sin editar/borrar", async ({ page }) => {
