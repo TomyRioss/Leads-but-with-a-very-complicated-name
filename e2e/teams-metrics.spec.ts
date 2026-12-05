@@ -89,7 +89,7 @@ test.describe("desktop", () => {
     await byDay.getByRole("radio", { name: "Barras" }).click();
     await expect(byDay.locator("[data-chart-kind=bar] .recharts-bar").first()).toBeVisible();
     const byType = page.getByRole("region", { name: "Actividad por tipo" });
-    await expect(byType.locator("[data-chart-kind=pie] .recharts-pie")).toBeVisible();
+    await expect(byType.locator("[data-chart-kind=bar] .recharts-bar-rectangle").first()).toBeVisible();
     await expect(page.getByRole("region", { name: "Embudo del flujo CRM" })).toContainText("Contactados 75%");
 
     // Selector de métrica del comparativo.
@@ -148,4 +148,131 @@ test.describe("móvil", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     if (process.env.TEAMS_SHOT) await page.screenshot({ path: `${process.env.TEAMS_SHOT.replace(/teams$/, "teams-metrics")}-mobile.png`, fullPage: true });
   });
+});
+
+const LONG_EMAIL = "vendedora.con.un.email.extremadamente.largo.para.probar.truncado@dominio-de-prueba-muy-largo.example.com";
+const longRanking = (value: number) => [{ position: 1, userId: "u-long", name: LONG_EMAIL, value }, { position: 2, userId: "u-ana", name: "Ana Pérez", value: 1234567 }];
+
+for (const width of [1440, 1000, 390]) {
+  test.describe(`ranking y filtros a ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test(`MÉTRICAS DEL EQUIPO: email largo se trunca sin desborde y los filtros quedan alineados (${width}px)`, async ({ page }) => {
+      await mockApi(page, { payload: { ...metrics, rankings: { leads: longRanking(30), activity: longRanking(55), answered: longRanking(9), progress: [] } } });
+      await page.goto("/teams");
+      await page.getByRole("tab", { name: "Métricas" }).click();
+      const panel = page.getByTestId("team-metrics");
+      await expect(panel).toBeVisible();
+      const ranking = page.getByRole("region", { name: /Ranking de vendedores/ });
+      await expect(ranking.getByRole("listitem").first()).toContainText("vendedora.con.un.email");
+      // Cada fila queda dentro de su columna y el nombre se trunca con el email completo en title.
+      const overflow = await ranking.evaluate((section) => {
+        const bad: string[] = [];
+        for (const block of section.querySelectorAll<HTMLElement>("[data-ranking]")) {
+          const box = block.getBoundingClientRect();
+          for (const item of block.querySelectorAll<HTMLElement>("li")) {
+            const rect = item.getBoundingClientRect();
+            if (rect.right > box.right + 0.5 || rect.left < box.left - 0.5) bad.push("fila fuera de columna");
+            for (const child of Array.from(item.children) as HTMLElement[]) if (child.getBoundingClientRect().right > rect.right + 0.5) bad.push(`hijo desbordado: ${child.textContent}`);
+          }
+        }
+        const blocks = Array.from(section.querySelectorAll<HTMLElement>("[data-ranking]")).map((el) => el.getBoundingClientRect());
+        for (let i = 0; i < blocks.length; i += 1) for (let j = i + 1; j < blocks.length; j += 1) {
+          const a = blocks[i], b = blocks[j];
+          if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) bad.push("columnas solapadas");
+        }
+        return bad;
+      });
+      expect(overflow).toEqual([]);
+      await expect(ranking.getByRole("listitem").first().locator("span[title]")).toHaveAttribute("title", LONG_EMAIL);
+      const columns = await ranking.evaluate((section) => new Set(Array.from(section.querySelectorAll<HTMLElement>("[data-ranking]")).map((el) => Math.round(el.getBoundingClientRect().left))).size);
+      expect(columns).toBe(width === 1440 ? 4 : width === 1000 ? 2 : 1);
+      await expect(ranking.locator('[data-ranking="progress"]').getByText("Sin datos todavía")).toBeVisible();
+
+      // Filtros: controles de igual alto, alineados en la base y con el segmento activo en lima.
+      const group = page.getByRole("radiogroup", { name: "Período" });
+      const select = page.getByLabel("Vendedor", { exact: true });
+      const g = (await group.boundingBox())!, s = (await select.boundingBox())!;
+      expect(Math.abs(g.height - s.height)).toBeLessThanOrEqual(1);
+      if (width >= 640) expect(Math.abs(g.y + g.height - (s.y + s.height))).toBeLessThanOrEqual(1);
+      else { expect(s.y).toBeGreaterThan(g.y + g.height); expect(Math.abs(g.width - s.width)).toBeLessThanOrEqual(1); }
+      await expect(group.getByRole("radio", { name: "Últimos 30 días" })).toHaveCSS("background-color", "rgb(201, 233, 79)");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+      if (process.env.TEAMS_SHOT) await page.screenshot({ path: `${process.env.TEAMS_SHOT.replace(/teams$/, "teams-ranking")}-${width}.png`, fullPage: true });
+    });
+  });
+}
+
+// Actividad por tipo: una serie por miembro (barras agrupadas, apiladas y líneas), respeta el filtro de vendedor.
+async function openTypeChart(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto("/teams");
+  await page.getByRole("tab", { name: "Métricas" }).click();
+  await expect(page.getByTestId("team-metrics")).toBeVisible();
+  return page.getByRole("region", { name: "Actividad por tipo" });
+}
+const legendNames = (chart: ReturnType<Page["locator"]>) => chart.locator(".recharts-legend-item-text").allTextContents();
+
+for (const width of [1440, 1000]) {
+  test(`MÉTRICAS DEL EQUIPO: actividad por tipo compara miembros en barras, apiladas y líneas (${width}px)`, async ({ page }) => {
+    await mockApi(page);
+    const chart = await openTypeChart(page, width);
+    await expect(chart.getByRole("radio")).toHaveText(["Barras", "Apiladas", "Líneas"]);
+
+    // Barras agrupadas: 3 series (una por miembro) con leyenda y color propio.
+    await expect(chart.locator("[data-chart-kind=bar] .recharts-bar")).toHaveCount(3);
+    expect((await legendNames(chart)).sort()).toEqual(["Ana Pérez", "Dueña", "Leo Gómez"]);
+    const swatches = await chart.locator(".recharts-legend-item svg").evaluateAll((nodes) => nodes.map((n) => (n.querySelector("path, rect") as SVGElement).getAttribute("fill")));
+    expect(new Set(swatches).size).toBe(3);
+    // Tooltip: miembro, tipo y cantidad (WhatsApp de Ana = 20, la barra más alta).
+    const rects = chart.locator(".recharts-bar-rectangle path");
+    const heights = await rects.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height));
+    await rects.nth(heights.indexOf(Math.max(...heights))).hover({ force: true });
+    await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("Ana Pérez");
+    await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("WhatsApp");
+    await expect(chart.locator(".recharts-tooltip-wrapper")).toContainText("20");
+
+    // Etiquetas del eje X rotadas y sin solaparse.
+    const boxes = await chart.locator(".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value").evaluateAll((nodes) => nodes.map((n) => { const r = n.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, text: n.textContent }; }));
+    expect(boxes.map((b) => b.text)).toEqual(["Búsquedas", "Notas", "Llamadas", "WhatsApp", "Emails", "Programados", "Cambios de etapa"]);
+    // Rotadas -35 grados con ancla al final: la separación perpendicular entre rótulos contiguos supera el alto de la fuente (11px).
+    for (let i = 1; i < boxes.length; i += 1) expect((boxes[i].r - boxes[i - 1].r) * Math.sin((35 * Math.PI) / 180), `solapan ${boxes[i - 1].text} y ${boxes[i].text}`).toBeGreaterThan(12);
+
+    // Apiladas: mismas 3 series en una pila; el toggle activo va en lima.
+    await chart.getByRole("radio", { name: "Apiladas" }).click();
+    await expect(chart.locator("[data-chart-kind=stack] .recharts-bar")).toHaveCount(3);
+    await expect(chart.getByRole("radio", { name: "Apiladas" })).toHaveCSS("background-color", "rgb(201, 233, 79)");
+    await expect(chart.getByRole("radio", { name: "Apiladas" })).toHaveCSS("color", "rgb(32, 35, 32)");
+
+    // Líneas: una serie por miembro.
+    await chart.getByRole("radio", { name: "Líneas" }).click();
+    await expect(chart.locator("[data-chart-kind=line] .recharts-line")).toHaveCount(3);
+    expect((await legendNames(chart)).sort()).toEqual(["Ana Pérez", "Dueña", "Leo Gómez"]);
+
+    // Nada cortado a la derecha: la leyenda y el gráfico quedan dentro de la tarjeta.
+    const inside = await chart.evaluate((section) => {
+      const box = section.getBoundingClientRect();
+      return Array.from(section.querySelectorAll<HTMLElement>(".recharts-legend-wrapper, .recharts-surface")).every((el) => { const r = el.getBoundingClientRect(); return r.right <= box.right + 0.5 && r.left >= box.left - 0.5; });
+    });
+    expect(inside).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (process.env.TEAMS_SHOT) {
+      for (const [radio, name] of [["Barras", "bar"], ["Apiladas", "stack"], ["Líneas", "line"]] as const) {
+        await chart.getByRole("radio", { name: radio }).click();
+        await chart.screenshot({ path: `${process.env.TEAMS_SHOT.replace(/teams$/, "teams-type")}-${name}-${width}.png` });
+      }
+    }
+  });
+}
+
+test("MÉTRICAS DEL EQUIPO: actividad por tipo con filtro de vendedor muestra solo a ese miembro con su color", async ({ page }) => {
+  const mock = await mockApi(page);
+  void mock;
+  await page.route((url) => url.pathname === "/api/teams/metrics" && url.searchParams.get("member") === "u-leo", (route) => route.fulfill({ json: { ...metrics, team: leo, members: [leo] } }));
+  const chart = await openTypeChart(page, 1440);
+  const full = await chart.locator(".recharts-legend-item", { hasText: "Leo Gómez" }).locator("svg").first().evaluate((el) => (el.querySelector("path, rect") as SVGElement).getAttribute("fill"));
+  await page.getByLabel("Vendedor", { exact: true }).selectOption("u-leo");
+  await expect(chart.locator(".recharts-bar")).toHaveCount(1);
+  await expect(chart.locator(".recharts-legend-item")).toHaveCount(0); // una sola serie: sin leyenda, el título la nombra
+  expect(await chart.locator(".recharts-bar-rectangle path").first().getAttribute("fill")).toBe(full);
 });

@@ -168,6 +168,7 @@
       "chart": {
         "kindLabel": "Tipo de gráfico",
         "bar": "Barras",
+        "stack": "Apiladas",
         "pie": "Torta",
         "line": "Líneas",
         "metric": "Métrica",
