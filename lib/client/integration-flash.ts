@@ -19,7 +19,10 @@ export function takeIntegrationFlash(): IntegrationFlash | null {
   return parseIntegrationFlash(decodeURIComponent(raw));
 }
 
-/** Flash for `provider` taken on mount (null until then / when there is none). Reloading never shows it again. */
+/** Milliseconds the result notice stays visible before it dismisses itself. */
+export const INTEGRATION_FLASH_VISIBLE_MS = 4000;
+
+/** Flash for `provider` taken on mount (null until then / when there is none). Reloading never shows it again; it dismisses itself after ~4 s. */
 export function useIntegrationFlash(provider: string): IntegrationFlash | null {
   const [flash, setFlash] = useState<IntegrationFlash | null>(null);
   useEffect(() => {
@@ -28,5 +31,10 @@ export function useIntegrationFlash(provider: string): IntegrationFlash | null {
     // Deferred: the cookie is an external store read once on mount (avoids a sync setState in the effect body).
     if (taken?.provider === provider) queueMicrotask(() => setFlash(taken));
   }, [provider]);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), INTEGRATION_FLASH_VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
   return flash;
 }
