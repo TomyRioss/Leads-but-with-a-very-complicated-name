@@ -3,7 +3,7 @@ import { normalizeAccountChoice, pickSendAccount, type AccountChoice, type SendC
 import { hasGmail, hasPersonalGmail } from "@/lib/server/google-connections";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { isId } from "@/lib/server/teams/access";
-import { isWhatsAppConnected } from "@/lib/server/whatsapp";
+import { isWhatsAppConnected, type OwnWhatsApp } from "@/lib/server/whatsapp";
 import { isTeamRole, type TeamRole } from "@/lib/teams";
 
 // Cuenta de envío (Gmail / WhatsApp) de quien manda: la del negocio o la propia del vendedor. La regla de permisos es pura (lib/channel-accounts.ts);
@@ -12,8 +12,11 @@ import { isTeamRole, type TeamRole } from "@/lib/teams";
 const quote = (value: string) => JSON.stringify(value);
 const isNotFound = (error: unknown) => error instanceof PocketBaseRequestError && error.status === 404;
 
-/** Cuenta resuelta. Negocio: `userId` = dueño + negocio. Personal: `userId` = el miembro que envía, sin negocio. */
-export type SendAccount = { userId: string; businessId: string | undefined; personal: boolean };
+/**
+ * Cuenta resuelta. Negocio: `userId` = dueño + negocio. Personal: `userId` = el miembro que envía, sin negocio.
+ * `payerId` = el dueño del negocio (plan que paga): todo envío, de cuenta propia o del negocio, cuenta en su cupo mensual.
+ */
+export type SendAccount = { userId: string; businessId: string | undefined; personal: boolean; payerId: string };
 export type SellerChannels = { gmail: boolean; whatsapp: boolean };
 export type MemberAccounts = { email: AccountChoice | null; whatsapp: AccountChoice | null };
 
@@ -91,8 +94,8 @@ export async function setMemberAccount(actorId: string, businessId: string, chan
 
 const businessConnected = (channel: SendChannel, ownerId: string, businessId: string | undefined) =>
   channel === "email" ? hasGmail(ownerId, businessId) : isWhatsAppConnected(ownerId, businessId);
-const ownConnected = (channel: SendChannel, actorId: string) =>
-  channel === "email" ? hasPersonalGmail(actorId) : isWhatsAppConnected(actorId, undefined, true);
+const ownConnected = (channel: SendChannel, actorId: string, ownerId: string) =>
+  channel === "email" ? hasPersonalGmail(actorId) : isWhatsAppConnected(actorId, undefined, ownerId);
 
 export type SendContext = { /** Quien envía (el actor del request / quien programó). */ actorId?: string; /** Dueño del negocio (quien paga y tiene las conexiones del negocio). */ ownerId: string; businessId: string | undefined };
 
@@ -127,7 +130,7 @@ export async function accountsState(channel: SendChannel, ctx: SendContext): Pro
   }
   const enabled = (await readSellerChannels(businessId as string))[channel === "email" ? "gmail" : "whatsapp"];
   // La cuenta del negocio solo se consulta si el dueño la habilitó: apagada no es usable y no hace falta preguntarle al worker / a Google.
-  const [business, own] = await Promise.all([enabled ? businessConnected(channel, ownerId, businessId) : Promise.resolve(false), ownConnected(channel, actorId as string)]);
+  const [business, own] = await Promise.all([enabled ? businessConnected(channel, ownerId, businessId) : Promise.resolve(false), ownConnected(channel, actorId as string, ownerId)]);
   const effective = pickSendAccount({ role, sellersEnabled: enabled, businessConnected: business, ownConnected: own, selection });
   return { role, businessEnabled: enabled, businessConnected: business, ownConnected: own, selection, effective };
 }
@@ -138,10 +141,13 @@ export async function accountsState(channel: SendChannel, ctx: SendContext): Pro
  */
 export async function resolveSendAccount(channel: SendChannel, ctx: SendContext): Promise<SendAccount | null> {
   const state = await accountsState(channel, ctx);
-  if (state.effective === "own" && ctx.actorId) return { userId: ctx.actorId, businessId: undefined, personal: true };
-  if (state.effective === "business") return { userId: ctx.ownerId, businessId: ctx.businessId, personal: false };
+  if (state.effective === "own" && ctx.actorId) return { userId: ctx.actorId, businessId: undefined, personal: true, payerId: ctx.ownerId };
+  if (state.effective === "business") return { userId: ctx.ownerId, businessId: ctx.businessId, personal: false, payerId: ctx.ownerId };
   return null;
 }
+
+/** Argumento `personal` de las llamadas al worker de WhatsApp: la sesión propia queda en la cuenta (cupo mensual) del dueño; false = la del negocio. */
+export const ownWhatsApp = (account: SendAccount): OwnWhatsApp => (account.personal ? account.payerId : false);
 
 /** Atajo para los avisos "conectá tu cuenta": hay una cuenta usable para este envío. */
 export async function canSendVia(channel: SendChannel, ctx: SendContext): Promise<boolean> {

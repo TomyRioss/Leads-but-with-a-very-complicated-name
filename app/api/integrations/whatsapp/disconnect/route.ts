@@ -12,7 +12,11 @@ export async function POST(request: Request) {
   if (!isWhatsAppConfigured()) return json({ status: "disconnected" });
   try {
     // ?account=own: cada usuario desvincula su propio WhatsApp (nunca el del negocio).
-    if (new URL(request.url).searchParams.get("account") === "own") return json(await stopWhatsAppSession(user.id, undefined, true));
+    if (new URL(request.url).searchParams.get("account") === "own") {
+      // La sesión propia pertenece a la cuenta del dueño del negocio activo (cupo mensual); sin negocio activo, a la del propio usuario.
+      const own = await guardActive(user.id);
+      return json(await stopWhatsAppSession(user.id, undefined, own.ok ? own.scope.userId : user.id));
+    }
     const grant = await guardActive(user.id, "integrations_manage");
     if (!grant.ok) return grant.code === "no_active_business" ? json({ status: "disconnected" }) : json({ error: grant.code }, grant.status);
     return json(await stopBusinessWhatsAppSession(grant.scope.businessId, grant.scope.userId));

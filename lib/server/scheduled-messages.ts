@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { getLeadPainBrief, getUserLead, recordLeadContact } from "@/lib/server/lead-suite";
 import { GmailNotConnectedError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
-import { canSendVia, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { canSendVia, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
 import { recordDailySend } from "@/lib/server/daily-sends";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
@@ -346,7 +346,7 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
     const account = await resolveSendAccount("whatsapp", { actorId, ownerId: row.user, businessId: business });
     if (!account) throw new WhatsAppNotConnectedError();
     const ref = scheduledWhatsAppRef(row.id);
-    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], account.businessId, account.personal);
+    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], account.businessId, ownWhatsApp(account));
     if (result.invalid.length) { await patchRow(row.id, { status: "failed", error: "invalid_number" }); return "failed"; }
     if (result.queued.includes(ref)) {
       await patchRow(row.id, { status: "queued", error: "" });
@@ -354,7 +354,7 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
       return "queued";
     }
     if (result.duplicates.includes(ref)) {
-      const state = await getWhatsAppMessageStatus(account.userId, ref, account.businessId, account.personal);
+      const state = await getWhatsAppMessageStatus(account.userId, ref, account.businessId, ownWhatsApp(account));
       if (state.status === "sent") {
         await patchRow(row.id, { status: "delivered", sent_at: pbDate(new Date().toISOString()), error: "" });
         return "sent";

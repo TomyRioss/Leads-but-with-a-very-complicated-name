@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     if (new URL(request.url).searchParams.get("account") === "own") {
       const grant = await guardActive(user.id);
       const payer = grant.ok ? grant.scope.userId : user.id;
-      return json(await toClientState(await getWhatsAppSession(user.id, undefined, true), payer));
+      return json(await toClientState(await getWhatsAppSession(user.id, undefined, payer), payer));
     }
     // Estado del WhatsApp del negocio activo (del dueño); el cupo mensual es el del plan del dueño. Lo ve cualquier miembro.
     const grant = await guardActive(user.id);

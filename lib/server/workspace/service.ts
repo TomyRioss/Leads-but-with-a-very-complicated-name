@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/server/locale";
 import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
 import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
-import { resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
 import { recordDailySend } from "@/lib/server/daily-sends";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
@@ -230,12 +230,12 @@ async function deliverWhatsApp(userId: string, proposal: Proposal, actorId: stri
   // Ref estable por propuesta: un reintento llega al worker como duplicado y no se manda dos veces.
   const ref = createHash("sha256").update(`proposal:${userId}:${proposal.id}`).digest("hex").slice(0, 40);
   try {
-    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], account.businessId, account.personal);
+    const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], account.businessId, ownWhatsApp(account));
     if (result.invalid.length) return "recipient_missing";
     if (result.queued.includes(ref)) { void recordDailySend(actorId, "whatsapp", 1); return ""; }
     if (!result.duplicates.includes(ref)) return "send_failed";
     // Ya estaba en el worker: solo cuenta como enviado si no falló allá.
-    return (await getWhatsAppMessageStatus(account.userId, ref, account.businessId, account.personal)).status === "failed" ? "send_failed" : "";
+    return (await getWhatsAppMessageStatus(account.userId, ref, account.businessId, ownWhatsApp(account))).status === "failed" ? "send_failed" : "";
   } catch (error) {
     if (error instanceof WhatsAppNotConnectedError) return "needs_whatsapp";
     console.error("Proposal WhatsApp send failed", error instanceof Error ? error.name : "unknown");

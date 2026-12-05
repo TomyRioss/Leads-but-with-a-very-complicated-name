@@ -43,7 +43,7 @@ import { deleteBatchLeads } from "@/lib/server/leads";
 import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type AttachmentContext } from "@/lib/server/leadtita-attachments";
 import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, scopesInclude } from "@/lib/server/google-connections";
 import { GmailNotConnectedError, isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
-import { canSendVia, contextOfScope, resolveSendAccount } from "@/lib/server/teams/send-accounts";
+import { canSendVia, contextOfScope, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
 import { recordDailySend } from "@/lib/server/daily-sends";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
@@ -1553,7 +1553,7 @@ async function applyWhatsApp(actorId: string, payload: PendingPayload): Promise<
   // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya.
   const account = await resolveSendAccount("whatsapp", { actorId, ownerId, businessId });
   if (!account) throw new WhatsAppNotConnectedError();
-  const result = await enqueueWhatsApp(account.userId, items, account.businessId, account.personal);
+  const result = await enqueueWhatsApp(account.userId, items, account.businessId, ownWhatsApp(account));
   void recordDailySend(actorId, "whatsapp", result.queued.length);
   // Queued (or already queued by a replay) messages leave /propuestas as sent; rejected ones stay as drafts.
   const accepted = new Set([...result.queued, ...result.duplicates]);

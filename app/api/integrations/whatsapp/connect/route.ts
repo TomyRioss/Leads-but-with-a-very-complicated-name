@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const grant = await guardActive(user.id, personal ? undefined : "integrations_manage");
     if (!grant.ok) return json({ error: grant.code }, grant.status);
     if (personal && grant.scope.role !== "seller") return json({ error: "forbidden" }, 403);
-    const session = personal ? await startWhatsAppSession(user.id, undefined, true) : await startWhatsAppSession(grant.scope.userId, grant.scope.businessId);
+    const session = personal ? await startWhatsAppSession(user.id, undefined, grant.scope.userId) : await startWhatsAppSession(grant.scope.userId, grant.scope.businessId);
     // Baileys may fail while opening its socket and report `disconnected` without an HTTP error.
     // Surface that failure so the client can explain it and leave the retry button available.
     if (session.status === "disconnected") return json({ error: "connect_failed" }, 502);
