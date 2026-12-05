@@ -29,7 +29,7 @@ import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 import { humanizeOperation } from "@/lib/mcp-display";
 import { MCP_CHAIN_LIMIT, MCP_RESULT_FOOTER } from "@/lib/leadtita-trust";
-import { McpArguments, McpResult } from "./mcp-view";
+import { McpArguments, McpUsageCard } from "./mcp-view";
 
 import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
 import { AttachIntegrations } from "./attach-integrations";
@@ -1085,6 +1085,10 @@ const ChatMessageItem = memo(function ChatMessageItem({ message, grouped, slice,
             const state = cards[action.proposalId];
             const settled = state === "done" || state === "cancelled" || state === "stale" || state === "expired";
             const titleId = `ls-chat-custom-mcp-${message.id}-${index}`;
+            // Already used: only the collapsed usage row; the raw answer stays behind the chevron.
+            if (action.result !== undefined) {
+              return <McpUsageCard key={action.proposalId} titleId={titleId} serverName={action.serverName} operation={humanizeOperation(action.operation, locale === "en" ? "en" : "es")} args={action.arguments} result={action.result} isError={action.resultError === true} />;
+            }
             return (
               <article key={action.proposalId} className={`ls-chat__action${state ? ` is-${state}` : ""}`} aria-labelledby={titleId}>
                 <header className="ls-chat__action-head">
@@ -1099,10 +1103,6 @@ const ChatMessageItem = memo(function ChatMessageItem({ message, grouped, slice,
                   <summary>{t("customMcp.arguments")}</summary>
                   <McpArguments args={action.arguments} />
                 </details>
-                {action.result !== undefined ? <>
-                  <p className={`ls-chat__action-status${action.resultError ? " is-error" : " is-done"}`} role="status">{t(action.resultError ? "customMcp.failed" : "customMcp.done")}</p>
-                  <McpResult result={action.result} isError={action.resultError === true} />
-                </> : null}
                 {!settled && state === "busy" ? <p className="ls-chat__action-progress" role="status"><span className="ls-chat__progress-bar" aria-hidden="true" />{t("customMcp.running")}</p> : null}
                 {cardErrors[action.proposalId] ? <p className="ls-chat__action-error" role="alert"><CircleAlert aria-hidden="true" size={16} /><span>{cardErrors[action.proposalId]}</span></p> : null}
                 {!settled ? (
@@ -1116,7 +1116,7 @@ const ChatMessageItem = memo(function ChatMessageItem({ message, grouped, slice,
                       </button>
                     </div>
                   </>
-                ) : state === "cancelled" ? <p className="ls-chat__action-status" role="status">{t("customMcp.cancelled")}</p> : (state === "stale" || state === "expired") && action.result === undefined && !cardErrors[action.proposalId] ? <p className="ls-chat__action-status" role="status">{t("customMcp.unavailable")}</p> : null}
+                ) : state === "cancelled" ? <p className="ls-chat__action-status" role="status">{t("customMcp.cancelled")}</p> : (state === "stale" || state === "expired") && !cardErrors[action.proposalId] ? <p className="ls-chat__action-status" role="status">{t("customMcp.unavailable")}</p> : null}
               </article>
             );
           }

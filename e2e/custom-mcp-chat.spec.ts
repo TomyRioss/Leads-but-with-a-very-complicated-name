@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 
 const user = { id: "custom-chat-e2e", email: "custom-chat@example.com", name: "MCP", credits: 50, role: "user", access: "ok", trialEndsAt: "" };
 const proposalId = "a12345678901234";
@@ -9,6 +9,14 @@ const remoteAction = {
   operation: "send_notice",
   arguments: { email: "hello@example.com", message: "Hi from Leadta" },
 };
+
+/** Used operations show as a collapsed row; open it to read the data sent and the server's answer. */
+async function expandUsage(card: Locator) {
+  const toggle = card.getByRole("button", { expanded: false });
+  await expect(toggle).toHaveCount(1);
+  await toggle.click();
+  await expect(card.getByRole("button", { expanded: true })).toHaveCount(1);
+}
 
 async function mockChat(page: Page, confirmReply: (route: Route) => Promise<void>, permission = "ask", action: Record<string, unknown> = remoteAction) {
   const calls: Record<string, unknown>[] = [];
@@ -59,7 +67,8 @@ data: ${JSON.stringify({ type, id: "call1", name: toolName, label: "Operación e
   if (action.operation === "send_notice") {
     await expect(card.getByText("Enviar notice")).toBeVisible();
     await expect(card.getByText("send_notice")).toHaveCount(0);
-    await expect(card.getByText("hello@example.com")).toBeVisible();
+    // Auto-run modes may already show the collapsed row; the sent data is only inline while pending.
+    if (permission === "ask") await expect(card.getByText("hello@example.com")).toBeVisible();
   }
   await expect(card.locator("pre")).toHaveCount(0);
   return { calls, card };
@@ -103,6 +112,7 @@ test("MCP externo siempre pide confirmación y muestra la respuesta como texto p
   await expect.poll(() => confirmCount).toBe(1);
   expect(confirmedBody).toEqual({ proposalId, conversationId: calls[0].conversationId });
   expect(confirmedBody).not.toHaveProperty("arguments");
+  await expandUsage(card);
   await expect(card.getByText("El servidor respondió")).toBeVisible();
   await expect(card.getByText("<img src=x onerror=alert(1)> completed")).toBeVisible();
   await expect(card.locator("img")).toHaveCount(0);
@@ -135,6 +145,7 @@ test("respuesta MCP marcada como error se muestra como error y no se reintenta",
   });
   await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
   await expect.poll(() => confirmCount).toBe(1);
+  await expandUsage(card);
   await expect(card.getByText("El servidor rechazó la operación")).toBeVisible();
   await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toHaveCount(0);
   await expect(card.getByText("Remote validation failed")).toBeVisible();
@@ -176,6 +187,7 @@ test("MCP externo muestra datos y respuesta en lenguaje natural, sin JSON ni nom
   await expect(card.getByText("abcdef…7890")).toBeVisible();
   await expect(card.getByText(/[{}"]/)).toHaveCount(0);
   await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expandUsage(card);
   await expect(card.getByText("El servidor respondió")).toBeVisible();
   await expect(card.getByRole("link", { name: "https://loruppa.com/qr.png" })).toHaveAttribute("href", "https://loruppa.com/qr.png");
   await expect(card.getByRole("img", { name: "Imagen enviada por el servidor" })).toHaveAttribute("src", "https://loruppa.com/qr.png");
@@ -183,4 +195,34 @@ test("MCP externo muestra datos y respuesta en lenguaje natural, sin JSON ni nom
   await expect(card.getByText(/[{}"]/)).toHaveCount(0);
   await expect(page.getByText(toolName)).toHaveCount(0);
   await expect(page.getByText("Operación externa «Obtener QR»: listo.")).toBeVisible();
+});
+
+test("la respuesta de un MCP externo queda colapsada por defecto y se despliega con el botón", async ({ page }) => {
+  const { card } = await mockChat(page, async (route) => route.fulfill({ status: 200, json: { result: "Respuesta larga del servidor con 40 campos", isError: false } }));
+  await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  const toggle = card.getByRole("button", { name: /Demo MCP/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toContainText("Demo MCP");
+  await expect(toggle).toContainText("Enviar notice");
+  await expect(card.getByText("Respuesta larga del servidor con 40 campos")).toHaveCount(0);
+  await expect(card.getByText("Datos que se enviarán")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toHaveCount(0);
+  // Keyboard: Enter opens, Space closes.
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByText("Respuesta larga del servidor con 40 campos")).toBeVisible();
+  await expect(card.getByText("Datos que se enviarán")).toBeVisible();
+  await expect(card.getByText("hello@example.com")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByText("Respuesta larga del servidor con 40 campos")).toHaveCount(0);
+});
+
+test("una propuesta pendiente de confirmar no se colapsa", async ({ page }) => {
+  const { card } = await mockChat(page, async (route) => route.fulfill({ status: 200, json: { result: "ok", isError: false } }));
+  await expect(card.getByText("Datos que se enviarán")).toBeVisible();
+  await expect(card.getByText("hello@example.com")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Enviar y ejecutar" })).toBeVisible();
+  await expect(card.getByRole("button", { expanded: false })).toHaveCount(0);
 });

@@ -130,7 +130,9 @@ test("PELIGRO: varias propuestas MCP corren en serie y mandan un solo seguimient
   for (const id of ids) expect(last.content).toContain(`[Resultado de Demo MCP.op_${id}]`);
   expect(last.content.endsWith("\n\nInterpretá este resultado para el usuario y seguí con su tarea.")).toBe(true);
   expect(last.content.length).toBeLessThanOrEqual(2000);
-  await expect(cards(page).getByText("El servidor respondió")).toHaveCount(3);
+  // Used operations stay collapsed: three rows, no raw answers in the chat.
+  await expect(cards(page).getByRole("button", { expanded: false })).toHaveCount(3);
+  await expect(cards(page).getByText("Datos que se enviarán")).toHaveCount(0);
 });
 
 test("el resultado MCP se recorta a ~1500 caracteres y el seguimiento va oculto", async ({ page }) => {
@@ -178,6 +180,7 @@ test("forbidden y rate_limited muestran mensajes claros; solo rate_limited permi
   await second.getByRole("button", { name: "Enviar y ejecutar" }).click();
   await expect(second.getByRole("alert")).toContainText("Reintenta en un minuto");
   await second.getByRole("button", { name: "Reintentar" }).click();
+  await second.getByRole("button", { expanded: false }).click();
   await expect(second.getByText("El servidor respondió")).toBeVisible();
 });
 
@@ -214,6 +217,7 @@ test("el resultado del MCP no pisa mensajes escritos mientras la confirmación e
   await input.press("Enter");
   await expect(page.getByText("Respuesta 2.")).toBeVisible();
   release();
+  await card.getByRole("button", { expanded: false }).click();
   await expect(card.getByText("resultado tardío")).toBeVisible();
   await expect.poll(() => chatCalls.length).toBe(3);
   await expect(page.getByText("Respuesta 3.")).toBeVisible();
@@ -254,6 +258,7 @@ test("el servidor rechaza la auto-ejecución (409 needs_confirmation): la propue
   await page.waitForTimeout(500);
   expect(chatCalls).toHaveLength(1);
   await card.getByRole("button", { name: "Reintentar" }).click();
+  await card.getByRole("button", { expanded: false }).click();
   await expect(card.getByText("El servidor respondió")).toBeVisible();
   expect(mcpBodies).toHaveLength(2);
   expect(mcpBodies[1].auto).toBeUndefined();
