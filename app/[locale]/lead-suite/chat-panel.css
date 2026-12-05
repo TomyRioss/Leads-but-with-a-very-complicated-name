@@ -841,6 +841,8 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__action .ls-chat__quota-label { font-size: 13px; font-weight: 600; }
 .ls-chat__action .ls-chat__quota-label strong { color: var(--ash-700); font-size: 13px; font-weight: 550; }
 .ls-chat__action .ls-chat__quota-label b { color: var(--ink); font-size: 18px; font-weight: 720; letter-spacing: -0.02em; }
+/* Solo móvil (<768px): ver el bloque max-width 767px. Desktop y tablet conservan icono + texto + barra + detalle. */
+.ls-chat__quota-short, .ls-chat__quota-ring { display: none; }
 .ls-chat__quota-detail { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ls-chat__quota-meter.is-low:not(.is-compact) { border-color: var(--ash-400); }
 .ls-chat__quota-meter.is-empty:not(.is-compact) { border-color: var(--ash-500); background: var(--ash-150); }
@@ -885,9 +887,6 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__history-select-all { min-height: 32px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ash-700); font-size: 12px; font-weight: 600; cursor: pointer; }
 .ls-chat__history-select-all:hover:not(:disabled) { background: var(--ash-100); color: var(--ink); }
 .ls-chat__history-select-all:disabled { color: var(--ash-400); cursor: default; }
-@media (max-width: 520px) {
-  .ls-chat__quotas .ls-chat__quota-label span { display: none; }
-}
 .ls-chat__history-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 2px 7px; padding: 7px; border-radius: 9px; background: var(--ash-100); color: var(--ash-800); font-size: 12px; font-weight: 600; }
 .ls-chat__history-bulk span { flex: 1 1 100%; }
 .ls-chat__history-bulk button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -930,12 +929,23 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
   .ls-chat--panel .ls-chat__corner { right: 12px; }
   .ls-chat--panel .ls-chat__history-toggle { display: inline-flex; }
 }
+/* Móvil (<768px): los chips (Programados, Canales, Recomendaciones) ocupan la línea de los iconos del rincón; el contador compacto (icono + "usado/límite" + anillo con lo restante) va debajo. Periodo y enviados hoy quedan en title. */
+@media (max-width: 767px) {
+  .ls-chat__quotas { gap: 4px 12px; padding-top: 12px; padding-bottom: 4px; }
+  .ls-chat__quotas .ls-scheduled-row { margin-top: 8px; }
+  .ls-chat__quotas .ls-chat__quota-meter.is-compact { flex: none; max-width: none; flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; }
+  .ls-chat__quotas .ls-chat__quota-label { display: contents; }
+  .ls-chat__quotas .ls-chat__quota-label > span:not(.ls-chat__quota-ring), .ls-chat__quotas .ls-chat__quota-label .ls-chat__quota-long, .ls-chat__quotas .ls-chat__quota-track, .ls-chat__quotas .ls-chat__quota-detail { display: none; }
+  .ls-chat__quotas .ls-chat__quota-label strong { margin-left: 0; font-size: 12px; }
+  .ls-chat__quotas .ls-chat__quota-label .ls-chat__quota-short { display: inline; }
+  .ls-chat__quotas .is-low .ls-chat__quota-label strong, .ls-chat__quotas .is-empty .ls-chat__quota-label strong { color: #b42318; }
+  .ls-chat__quotas .ls-chat__quota-ring { display: block; flex: none; width: 17px; height: 17px; border-radius: 50%; background: conic-gradient(var(--lime-dark) var(--ring, 0%), var(--ash-200) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3.5px)); }
+}
 @media (max-width: 640px) {
-  /* Móvil: los tres medidores en una fila a todo el ancho, debajo de los iconos del rincón (8px + 44px); "Programados" debajo. */
-  .ls-chat { --ls-chat-corner: 160px; }
+  /* Móvil: chips en la línea de los iconos del rincón (8px + 44px); contador debajo. */
+  .ls-chat { --ls-chat-corner: 148px; }
   .ls-chat--panel { --ls-chat-corner: 112px; }
-  .ls-chat__quotas { gap: 8px; padding: 56px 12px 8px; }
-  .ls-chat__quotas .ls-chat__quota-meter { flex: 1 1 0; max-width: none; }
+  .ls-chat__quotas { gap: 4px 8px; padding: 8px max(var(--ls-chat-corner), 12px) 8px 12px; }
   .ls-chat__corner { top: 8px; right: 8px; }
   .ls-chat--panel .ls-chat__form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .ls-chat--panel .ls-chat__log { overscroll-behavior: contain; }

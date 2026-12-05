@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject } from "react";
+import type { ClipboardEvent, CSSProperties, DragEvent, FormEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ErrorReportButton } from "@/app/feedback-dialog";
 import { BrandMark } from "@/app/brand-logo";
@@ -188,19 +188,22 @@ type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { u
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
 type AiLimitCode = "ai_daily_limit" | "ai_rate_limit";
 
-function MessageQuotaMeter({ channel, used, limit, label, today, detail, description, compact = false }: {
+function MessageQuotaMeter({ channel, used, limit, label, today, detail, description, compact = false, short, ringLabel }: {
   channel: QuotaChannel | "ai"; used: number; limit: number; label: string; today: ReactNode; detail?: string; description: string; compact?: boolean;
+  /** Solo compacto: texto corto ("0/750") y etiqueta del anillo de lo restante; el CSS los muestra solo en móvil (<768px). */
+  short?: string; ringLabel?: string;
 }) {
   const Icon = channel === "whatsapp" ? SiWhatsapp : channel === "gmail" ? SiGmail : Sparkles;
   const progress = limit > 0 ? Math.min(100, Math.max(0, used / limit * 100)) : 0;
   const remaining = Math.max(0, limit - used);
   const level = remaining === 0 ? " is-empty" : remaining <= Math.max(1, Math.ceil(limit * 0.1)) ? " is-low" : "";
   return (
-    <div className={`ls-chat__quota-meter is-${channel}${compact ? " is-compact" : ""}${level}`}>
+    <div className={`ls-chat__quota-meter is-${channel}${compact ? " is-compact" : ""}${level}`} title={compact ? (detail ? `${description}. ${detail}` : description) : undefined}>
       <div className="ls-chat__quota-label">
         <Icon aria-hidden="true" size={compact ? 14 : 16} />
         <span title={label}>{label}</span>
-        <strong>{today}</strong>
+        {compact && short ? <strong><span className="ls-chat__quota-long">{today}</span><span className="ls-chat__quota-short">{short}</span></strong> : <strong>{today}</strong>}
+        {compact && ringLabel ? <span className="ls-chat__quota-ring" role="img" aria-label={ringLabel} style={{ "--ring": `${limit > 0 ? Math.round(remaining / limit * 100) : 0}%` } as CSSProperties} /> : null}
       </div>
       <div className="ls-chat__quota-track" role="progressbar" aria-label={description} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}>
         <span style={{ width: `${progress}%` }} />
@@ -2369,11 +2372,11 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   return (
     <section className={`ls-chat ls-chat--${variant} has-quotas${pageEmpty ? " is-empty" : ""}${variant === "page" && !booted ? " is-booting" : ""}${dragging ? " is-dragging" : ""}${leadDragging ? " is-lead-dragging" : ""}`} aria-labelledby="ls-chat-title" onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="ls-chat__quotas" aria-label={messageQuota ? `${t("quota.whatsapp")}, ${t("quota.gmail")}` : undefined}>
-          {/* Una sola fila sin wrap; "Programados" (flex-basis 100%) queda debajo. */}
-          {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap gap-3 max-sm:gap-2">
-            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.whatsapp }) : undefined} compact />
-            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.email }) : undefined} compact />
-            {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
+          {/* Desktop/tablet: una sola fila sin wrap y "Programados" (flex-basis 100%) debajo. Móvil: order-2, el contador va después de los chips. */}
+          {messageQuota ? <div className="flex min-w-0 basis-full flex-nowrap items-center gap-4 max-sm:gap-2 max-md:order-2 md:items-stretch md:gap-3">
+            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} short={t("quota.count", messageQuota.whatsapp)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.whatsapp.limit - messageQuota.whatsapp.used), limit: messageQuota.whatsapp.limit })} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.whatsapp }) : undefined} compact />
+            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.email }) : undefined} short={t("quota.count", messageQuota.gmail)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.gmail.limit - messageQuota.gmail.used), limit: messageQuota.gmail.limit })} compact />
+            {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} short={t("quota.count", messageQuota.ai)} compact /> : null}
           </div> : null}
           <ScheduledButton><ChannelsControl onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>
         </div>

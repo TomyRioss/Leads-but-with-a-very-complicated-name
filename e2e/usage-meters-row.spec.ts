@@ -32,7 +32,8 @@ async function openMeters(page: Page, width: number, usage = defaultUsage) {
   return quotas;
 }
 
-for (const width of [1440, 1024, 390]) {
+// Desktop y tablet (>=768px): diseño completo (icono + texto + barra + detalle).
+for (const width of [1440, 1024]) {
   test(`CONTADORES DE USO EN UNA FILA a ${width}px`, async ({ page }) => {
     const quotas = await openMeters(page, width);
     const meters = quotas.locator(".ls-chat__quota-meter");
@@ -55,6 +56,47 @@ for (const width of [1440, 1024, 390]) {
     expect(scheduled!.y).toBeGreaterThanOrEqual(rowBottom);
     expect(Math.abs(scheduled!.x - boxes[0]!.x)).toBeLessThanOrEqual(1);
     // Sin scroll horizontal de la página.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+// Móvil (<768px): fila 1 = chips a la izquierda + iconos del rincón a la derecha; fila 2 = contador compacto con anillo de lo restante.
+for (const width of [360, 390, 440]) {
+  test(`MÓVIL ${width}px: chips junto a los iconos y contador compacto debajo`, async ({ page }) => {
+    const quotas = await openMeters(page, width, { whatsapp: { used: 650, limit: 750 }, gmail: { used: 0, limit: 750, period: "month" }, ai: { used: 24, limit: 100 } } as typeof defaultUsage);
+    const meters = quotas.locator(".ls-chat__quota-meter");
+    await expect(meters.nth(0).locator(".ls-chat__quota-short")).toHaveText("650/750");
+    await expect(meters.nth(1).locator(".ls-chat__quota-short")).toHaveText("0/750");
+    await expect(meters.nth(0).locator(".ls-chat__quota-long")).toBeHidden();
+    await expect(meters.nth(0).locator(".ls-chat__quota-track")).toBeHidden();
+    await expect(meters.nth(0).locator(".ls-chat__quota-detail")).toBeHidden();
+    // Anillo de lo restante: 100/750 = 13%; Gmail intacto = 100%.
+    const ring0 = meters.nth(0).getByRole("img", { name: "Quedan 100 de 750" });
+    await expect(ring0).toBeVisible();
+    await expect(ring0).toHaveCSS("--ring", "13%");
+    await expect(meters.nth(1).getByRole("img", { name: "Quedan 750 de 750" })).toHaveCSS("--ring", "100%");
+    await expect(meters.nth(0)).toHaveAttribute("title", /650 de 750 mensajes usados este mes/);
+    const corner = (await page.locator(".ls-chat__corner").boundingBox())!;
+    const scheduled = (await quotas.getByRole("button", { name: /Programados/ }).boundingBox())!;
+    const channels = (await quotas.getByRole("button", { name: /Canales/ }).boundingBox())!;
+    const recs = (await quotas.getByRole("button", { name: "Recomendaciones" }).boundingBox())!;
+    const boxes = (await Promise.all([0, 1, 2].map((i) => meters.nth(i).boundingBox()))).map((box) => box!);
+    // Fila 1: "Programados" centrado con los iconos; ningún chip se solapa con ellos.
+    expect(Math.abs(scheduled.y + scheduled.height / 2 - (corner.y + corner.height / 2))).toBeLessThanOrEqual(3);
+    const sameRow = (a: { y: number }, b: { y: number }) => Math.abs(a.y - b.y) <= 2;
+    for (const chip of [scheduled, channels, recs]) {
+      if (chip.y < corner.y + corner.height) expect(chip.x + chip.width).toBeLessThanOrEqual(corner.x);
+    }
+    expect(sameRow(channels, scheduled) || channels.y > scheduled.y).toBe(true);
+    // Fila 2: el contador queda debajo de los iconos y de los chips, en una sola línea sin solaparse.
+    for (const box of boxes) {
+      expect(box.y).toBeGreaterThanOrEqual(corner.y + corner.height - 1);
+      expect(box.y).toBeGreaterThanOrEqual(Math.max(scheduled.y + scheduled.height, channels.y + channels.height, recs.y + recs.height) - 1);
+      expect(Math.abs(box.y + box.height / 2 - (boxes[0]!.y + boxes[0]!.height / 2))).toBeLessThanOrEqual(1);
+    }
+    expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x);
+    expect(boxes[1]!.x + boxes[1]!.width).toBeLessThanOrEqual(boxes[2]!.x);
+    expect(boxes[2]!.x + boxes[2]!.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }

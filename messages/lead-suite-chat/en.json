@@ -213,6 +213,8 @@
       "aiProgress": "Free AI messages: {used} of {limit} used",
       "aiTotal": "{used}/{limit} free",
       "month": "{used}/{limit} this month",
+      "count": "{used}/{limit}",
+      "ringLabel": "{remaining} of {limit} left",
       "monthRemaining": "{count, plural, =0 {No sends left this month} one {<n>#</n> left this month} other {<n>#</n> left this month}}",
       "monthSent": "{used} of {limit} used this month (includes queued and scheduled)",
       "monthSentEmail": "{used} of {limit} sent this month",
