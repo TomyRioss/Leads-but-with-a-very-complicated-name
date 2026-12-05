@@ -34,7 +34,7 @@ import { CREDITS_PER_PAIN_ANALYSIS } from "@/lib/server/credits";
 import { deleteBatchLeads, MAX_DELETE_LEADS, RECORD_ID } from "@/lib/server/leads";
 import { connectLeadtitaMcp, type McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
 import { humanizeOperation } from "@/lib/mcp-display";
-import { createCustomMcpProposal, discoverCustomMcpChatTools, type CustomMcpProposalAction } from "@/lib/server/mcp/custom-chat";
+import { createCustomMcpProposal, discoverCustomMcpChatTools, revokeCustomMcpAutoAllowed, type CustomMcpProposalAction } from "@/lib/server/mcp/custom-chat";
 
 /** `hidden`: a user-role message the client fed back with an external MCP result (never typed by the person): untrusted data. */
 export type ChatMessage = { role: "user" | "assistant"; content: string; attachments?: AttachmentContext[]; hidden?: true };
@@ -742,10 +742,15 @@ function promptHistory(messages: ChatMessage[]): ChatMessage[] {
 }
 
 /** Turn taint: if untrusted content was consumed at any point, every card of the turn is re-signed with autoAllowed:false. */
-function settleActions(ctx: ToolContext) {
+async function settleActions(ctx: ToolContext) {
   if (!ctx.taint.tainted) return;
+  // Proposals saved while the turn was still clean are auto_allowed in the database: revoke it, the confirm route enforces that column.
+  const revoke: string[] = [];
   ctx.actions.forEach((action, index) => {
-    if (action.type === "custom_mcp_proposal") ctx.actions[index] = { ...action, sensitive: true, autoAllowed: false };
+    if (action.type === "custom_mcp_proposal") {
+      if (action.autoAllowed !== false) revoke.push(action.proposalId);
+      ctx.actions[index] = { ...action, sensitive: true, autoAllowed: false };
+    }
     else if (action.type === "pending_change") {
       const input = ctx.proposalInputs.get(action);
       if (!input || input.autoAllowed === false) return;
@@ -754,6 +759,7 @@ function settleActions(ctx: ToolContext) {
       ctx.actions[index] = next;
     }
   });
+  await revokeCustomMcpAutoAllowed(revoke);
 }
 
 export async function runLeadSuiteChat(opts: { userId: string; conversationId?: string; messages: ChatMessage[]; timeZone: string; apiKey: string; locale?: "es" | "en"; mode?: AssistantMode; salesChannel?: AssistantSalesChannel; permission?: AssistantPermission; messageModelId?: string | null; messageModelChoiceMade?: boolean; signal?: AbortSignal; now?: Date; internalCall?: InternalCall; onToolProgress?: (event: ToolProgressEvent) => void; scope?: BusinessScope }): Promise<LeadSuiteChatResult> {
@@ -799,8 +805,8 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
     attachmentPromptBlock,
   );
 
-  const finish = (reply: string): LeadSuiteChatResult => {
-    settleActions(ctx);
+  const finish = async (reply: string): Promise<LeadSuiteChatResult> => {
+    await settleActions(ctx);
     return { reply: sanitizeReply(reply, ctx.hiddenIds), actions: ctx.actions, chainDepth, chainLimit: MCP_CHAIN_LIMIT };
   };
 
@@ -826,7 +832,7 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
           if (!opts.conversationId || scope.actorId !== opts.userId) return { error: "External MCP tools are unavailable in this conversation." };
           if (customProposalCount >= 3) return { error: "Too many external MCP proposals in this turn. Ask the user to confirm the cards first." };
           try {
-            const action = await createCustomMcpProposal({ actorId: opts.userId, conversationId: opts.conversationId, businessId: scope.businessId, connection: remoteTool.connection, operation: remoteTool.operation, args, destructive: remoteTool.destructive });
+            const action = await createCustomMcpProposal({ actorId: opts.userId, conversationId: opts.conversationId, businessId: scope.businessId, connection: remoteTool.connection, operation: remoteTool.operation, args, destructive: remoteTool.destructive, auto: { permission, tainted: ctx.taint.tainted, readOnly: (remoteTool as { readOnly?: boolean }).readOnly === true } });
             customProposalCount += 1;
             // Only read-only tools may skip the card in "Omitir"; a missing readOnly flag counts as not read-only.
             const readOnly = (remoteTool as { readOnly?: boolean }).readOnly === true;

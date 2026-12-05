@@ -46,6 +46,8 @@ type ProposalRow = {
   operation: string;
   arguments: Record<string, unknown>;
   expires_at: string;
+  /** Server-decided at creation: only then may the client confirm with `auto`. Missing (old rows) = false. */
+  auto_allowed?: boolean;
 };
 
 // ponytail: key-name heuristic on the JSON; remote annotations can lie, this is the fallback.
@@ -233,10 +235,19 @@ export async function createCustomMcpProposal(input: {
   sensitive?: boolean;
   /** Deprecated alias of sensitive. */
   destructive?: boolean;
+  /**
+   * Decides `auto_allowed`, persisted with the row (the confirm route enforces it, the client flag is not trusted).
+   * true only if the turn is clean (no untrusted content consumed) and the permission allows running it unasked:
+   * "danger" runs any tool, "skip" only read-only tools without credential-like arguments, "ask" never. Omitted = false.
+   */
+  auto?: { permission: "ask" | "skip" | "danger"; tainted: boolean; readOnly: boolean };
 }): Promise<CustomMcpProposalAction> {
   if (!RECORD_ID.test(input.actorId) || !RECORD_ID.test(input.connection.id) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId)) throw new Error("Invalid custom MCP proposal scope.");
   const json = JSON.stringify(input.args);
   if (Buffer.byteLength(json, "utf8") > MAX_ARGUMENT_BYTES) throw new Error("Custom MCP tool arguments are too large.");
+  const sensitive = input.sensitive === true || input.destructive === true || SENSITIVE_KEY.test(json);
+  const auto = input.auto;
+  const autoAllowed = Boolean(auto && !auto.tainted && (auto.permission === "danger" || (auto.permission === "skip" && auto.readOnly && !sensitive)));
   const expiresAt = Date.now() + PROPOSAL_TTL_MS;
   const row = await pocketBaseFetch<ProposalRow>(PROPOSALS, {
     method: "POST",
@@ -247,6 +258,7 @@ export async function createCustomMcpProposal(input: {
       connection: input.connection.id,
       operation: input.operation.slice(0, 128),
       arguments: input.args,
+      auto_allowed: autoAllowed,
       expires_at: new Date(expiresAt).toISOString(),
     }),
   });
@@ -256,27 +268,36 @@ export async function createCustomMcpProposal(input: {
     serverName: cleanLabel(input.connection.name),
     operation: cleanLabel(input.operation, 128),
     arguments: input.args,
-    sensitive: input.sensitive === true || input.destructive === true || SENSITIVE_KEY.test(json),
+    sensitive,
   };
+}
+
+/** The turn got tainted after these proposals were saved: they can no longer be auto-confirmed. Throws on failure (fail closed). */
+export async function revokeCustomMcpAutoAllowed(proposalIds: string[]): Promise<void> {
+  const ids = [...new Set(proposalIds)].filter((id) => RECORD_ID.test(id));
+  await Promise.all(ids.map((id) => pocketBaseFetch(`${PROPOSALS}/${id}`, { method: "PATCH", body: JSON.stringify({ auto_allowed: false }) })));
 }
 
 /**
  * Claims an expiring proposal through a PocketBase unique index. Duplicate POSTs cannot run a tool twice.
- * Errors carry `code`: invalid, not_found, expired, disconnected, forbidden, already_used, unknown_outcome.
+ * Errors carry `code`: invalid, not_found, expired, needs_confirmation, disconnected, forbidden, already_used, unknown_outcome.
+ * `auto` = the client is running it without the person's click: refused with needs_confirmation (claim untouched, manual confirm still works)
+ * unless the proposal was saved with auto_allowed.
  * A failure BEFORE the remote call releases the claim (the user can confirm again). A failure after the call started
  * keeps it and reports unknown_outcome: the remote operation may have been applied, so it is never retried automatically.
  * `scope` reuses the scope the route already resolved.
  */
-export async function confirmCustomMcpProposal(input: { actorId: string; conversationId: string; businessId: string; proposalId: string; scope?: BusinessScope }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
+export async function confirmCustomMcpProposal(input: { actorId: string; conversationId: string; businessId: string; proposalId: string; scope?: BusinessScope; auto?: boolean }, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
   if (!RECORD_ID.test(input.actorId) || !CHAT_ID.test(input.conversationId) || input.businessId && !RECORD_ID.test(input.businessId) || !RECORD_ID.test(input.proposalId)) throw coded("Invalid MCP proposal.", "invalid");
   const businessFilter = input.businessId ? `business = ${quote(input.businessId)}` : 'business = ""';
   const params = new URLSearchParams({
     filter: `user = ${quote(input.actorId)} && conversation_id = ${quote(input.conversationId)} && ${businessFilter} && id = ${quote(input.proposalId)}`,
-    perPage: "1", skipTotal: "1", fields: "id,user,conversation_id,business,connection,operation,arguments,expires_at",
+    perPage: "1", skipTotal: "1", fields: "id,user,conversation_id,business,connection,operation,arguments,expires_at,auto_allowed",
   });
   const proposal = (await pocketBaseFetch<{ items: ProposalRow[] }>(`${PROPOSALS}?${params}`)).items[0];
   if (!proposal || proposal.user !== input.actorId || proposal.conversation_id !== input.conversationId || (proposal.business ?? "") !== input.businessId) throw coded("MCP proposal is unavailable.", "not_found");
   if (Date.parse(proposal.expires_at.replace(" ", "T")) <= Date.now()) throw coded("MCP proposal expired.", "expired");
+  if (input.auto === true && proposal.auto_allowed !== true) throw coded("This MCP operation needs the person's confirmation.", "needs_confirmation");
 
   // Credentials are read once, right before the claim. The service enforces current account/business plan and active membership.
   const credentials = await getCustomMcpCredentials(input.actorId, proposal.connection, input.businessId, input.scope);

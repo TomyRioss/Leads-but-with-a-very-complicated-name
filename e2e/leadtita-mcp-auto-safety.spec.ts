@@ -19,6 +19,7 @@ async function openChat(page: Page, permission: "ask" | "skip" | "danger", optio
 }) {
   const chatCalls: ChatBody[] = [];
   const mcpConfirms: string[] = [];
+  const mcpBodies: Record<string, unknown>[] = [];
   const confirms: Record<string, unknown>[] = [];
   await page.addInitScript(({ userId, permission }) => {
     localStorage.setItem("leadta:leadtita-history-owner", userId);
@@ -37,7 +38,9 @@ async function openChat(page: Page, permission: "ask" | "skip" | "danger", optio
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: `event: complete\ndata: ${JSON.stringify(options.chat(chatCalls.length, body))}\n\n` });
     }
     if (pathname === "/api/lead-suite/chat/custom-mcp/confirm" && method === "POST") {
-      const { proposalId } = request.postDataJSON() as { proposalId: string };
+      const mcpBody = request.postDataJSON() as { proposalId: string };
+      const { proposalId } = mcpBody;
+      mcpBodies.push(mcpBody);
       mcpConfirms.push(proposalId);
       return options.mcpConfirm ? options.mcpConfirm(route, proposalId) : json({ result: `ok ${proposalId}`, isError: false });
     }
@@ -66,7 +69,7 @@ async function openChat(page: Page, permission: "ask" | "skip" | "danger", optio
     await input.press("Enter");
     await expect.poll(() => chatCalls.length).toBeGreaterThanOrEqual(1);
   }
-  return { chatCalls, mcpConfirms, confirms, input };
+  return { chatCalls, mcpConfirms, mcpBodies, confirms, input };
 }
 
 const cards = (page: Page) => page.getByRole("article", { name: "Operación de servidor externo" });
@@ -217,4 +220,41 @@ test("el resultado del MCP no pisa mensajes escritos mientras la confirmación e
   await expect(page.getByText("Mensaje nuevo mientras espero")).toBeVisible();
   await expect(page.getByText("Respuesta 2.")).toBeVisible();
   await expect(card.getByText("resultado tardío")).toBeVisible();
+});
+
+test("auto-ejecución MCP manda auto:true al confirmar; el clic manual no", async ({ page }) => {
+  const auto = await openChat(page, "danger", {
+    chat: (call) => call === 1 ? { reply: "Voy.", actions: [proposal("a1234567890001", { sensitive: true })] } : { reply: "Fin." },
+  });
+  await expect.poll(() => auto.mcpBodies.length).toBe(1);
+  expect(auto.mcpBodies[0]).toMatchObject({ proposalId: "a1234567890001", auto: true });
+});
+
+test("clic manual en una propuesta MCP no manda auto", async ({ page }) => {
+  const { mcpBodies } = await openChat(page, "ask", {
+    chat: (call) => call === 1 ? { reply: "Revisa.", actions: [proposal("a1234567890001")] } : { reply: "Fin." },
+  });
+  await page.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect.poll(() => mcpBodies.length).toBe(1);
+  expect(mcpBodies[0]).toEqual({ proposalId: "a1234567890001", conversationId: expect.any(String) });
+});
+
+test("el servidor rechaza la auto-ejecución (409 needs_confirmation): la propuesta no corre y el clic manual la ejecuta", async ({ page }) => {
+  const { mcpBodies, chatCalls } = await openChat(page, "danger", {
+    chat: (call) => call === 1 ? { reply: "Voy.", actions: [proposal("a1234567890001", { sensitive: true })] } : { reply: "Fin." },
+    mcpConfirm: (route) => {
+      const body = route.request().postDataJSON() as { auto?: boolean };
+      return body.auto ? route.fulfill({ status: 409, json: { error: "needs_confirmation" } }) : route.fulfill({ status: 200, json: { result: "ok", isError: false } });
+    },
+  });
+  const card = cards(page);
+  await expect(card.getByRole("alert")).toBeVisible();
+  expect(mcpBodies).toHaveLength(1);
+  expect(mcpBodies[0].auto).toBe(true);
+  await page.waitForTimeout(500);
+  expect(chatCalls).toHaveLength(1);
+  await card.getByRole("button", { name: "Reintentar" }).click();
+  await expect(card.getByText("El servidor respondió")).toBeVisible();
+  expect(mcpBodies).toHaveLength(2);
+  expect(mcpBodies[1].auto).toBeUndefined();
 });

@@ -1550,7 +1550,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   }
 
   /** Confirms one external MCP proposal. Resolves with the header/body to feed back to the model, or null if it did not run. */
-  async function runCustomMcp(action: McpProposal, messageId: number): Promise<{ header: string; body: string } | null> {
+  async function runCustomMcp(action: McpProposal, messageId: number, auto = false): Promise<{ header: string; body: string } | null> {
     const key = action.proposalId;
     setCards((current) => ({ ...current, [key]: "busy" }));
     setCardErrors((current) => { const next = { ...current }; delete next[key]; return next; });
@@ -1558,7 +1558,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       const response = await fetch("/api/lead-suite/chat/custom-mcp/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposalId: action.proposalId, conversationId }),
+        body: JSON.stringify({ proposalId: action.proposalId, conversationId, ...(auto ? { auto: true } : {}) }),
       });
       const payload = await response.json().catch(() => ({})) as { result?: unknown; isError?: unknown; error?: string };
       if (!response.ok || typeof payload.result !== "string") {
@@ -1613,7 +1613,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   async function autoConfirmCustomMcp(proposals: McpProposal[], messageId: number) {
     const results: { header: string; body: string }[] = [];
     for (const proposal of proposals) {
-      const result = await runCustomMcp(proposal, messageId);
+      const result = await runCustomMcp(proposal, messageId, true);
       if (result) results.push(result);
     }
     feedMcpResults(results, conversationId);

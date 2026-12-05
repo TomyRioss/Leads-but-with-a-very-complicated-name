@@ -11,7 +11,10 @@ const MAX_BODY_BYTES = 4_096;
 /** Each confirmation runs a real remote operation: per user, per instance. */
 const CONFIRM_RATE = { max: 20, windowMs: 60_000 } as const;
 
-/** User confirms one persisted proposal. No tool name, arguments or credential can be supplied here. */
+/**
+ * User confirms one persisted proposal. No tool name, arguments or credential can be supplied here.
+ * `auto: true` = the client runs it without a click: only if the server saved the proposal as auto_allowed, else 409 needs_confirmation.
+ */
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin || !sameOrigin(request) || request.headers.get("sec-fetch-site") === "cross-site") {
@@ -30,13 +33,13 @@ export async function POST(request: Request) {
     return withRefreshedSession(NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "60" } }), session.token);
   }
 
-  let body: { conversationId?: unknown; proposalId?: unknown };
+  let body: { conversationId?: unknown; proposalId?: unknown; auto?: unknown };
   try {
     const raw = await request.text();
     if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return NextResponse.json({ error: "invalid" }, { status: 413 });
     body = JSON.parse(raw);
   } catch { return NextResponse.json({ error: "invalid" }, { status: 400 }); }
-  if (!isClientId(body?.conversationId) || typeof body.proposalId !== "string" || !RECORD_ID.test(body.proposalId)) {
+  if (!isClientId(body?.conversationId) || typeof body.proposalId !== "string" || !RECORD_ID.test(body.proposalId) || (body.auto !== undefined && typeof body.auto !== "boolean")) {
     return NextResponse.json({ error: "invalid" }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 
@@ -48,11 +51,11 @@ export async function POST(request: Request) {
     if (scope.actorId !== session.user.id) {
       return withRefreshedSession(NextResponse.json({ error: "business_changed" }, { status: 409, headers: { "Cache-Control": "no-store" } }), session.token);
     }
-    const result = await confirmCustomMcpProposal({ actorId: session.user.id, conversationId: body.conversationId, businessId: scope.businessId, proposalId: body.proposalId, scope }, request.signal);
+    const result = await confirmCustomMcpProposal({ actorId: session.user.id, conversationId: body.conversationId, businessId: scope.businessId, proposalId: body.proposalId, scope, auto: body.auto === true }, request.signal);
     return withRefreshedSession(NextResponse.json({ result: result.text, isError: result.isError }, { headers: { "Cache-Control": "no-store" } }), session.token);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "unavailable";
-    const status = code === "already_used" ? 409 : code === "invalid" ? 400 : code === "not_found" ? 404 : code === "expired" ? 410 : code === "disconnected" ? 409 : code === "forbidden" ? 403 : code === "unknown_outcome" ? 502 : 503;
+    const status = code === "already_used" || code === "needs_confirmation" ? 409 : code === "invalid" ? 400 : code === "not_found" ? 404 : code === "expired" ? 410 : code === "disconnected" ? 409 : code === "forbidden" ? 403 : code === "unknown_outcome" ? 502 : 503;
     return withRefreshedSession(NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } }), session.token);
   }
 }
