@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { getRun, parseProposalEdits, saveProposalEdits, updateRun } from "@/lib/server/explore/store";
 import { canonicalCountry } from "@/lib/server/explore/research";
-import { editRateLimited, stepRateLimited } from "@/lib/server/explore/guard";
+import { editLimitReached, editRateLimited, stepRateLimited, withEditCounted, withoutEditCount } from "@/lib/server/explore/guard";
 import { hasSession } from "@/lib/server/explore/viewer";
 import { maskRun } from "@/lib/explore/mask";
 
@@ -58,13 +58,15 @@ export async function PATCH(request: NextRequest) {
   try {
     const run = await getRun(token);
     if (!run?.product) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    if (summary === run.product.summary && location === run.product.location) return NextResponse.json({ product: run.product, reset: false });
+    if (summary === run.product.summary && location === run.product.location) return NextResponse.json({ product: withoutEditCount(run.product), reset: false });
+    // Tope persistente por corrida (el rate limit en memoria no frena entre instancias ni reinicios).
+    if (editLimitReached(run.product)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
     if (editRateLimited(request)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
     // Si la ubicación nueva no resuelve a un país, se conserva el país anterior para la búsqueda de leads.
     const country = location === run.product.location ? run.product.country : (await canonicalCountry(location)) || run.product.country;
-    const product = { ...run.product, summary, location, country };
+    const product = withEditCounted({ ...run.product, summary, location, country });
     await updateRun(token, { product, competitors: null, campaigns: null, leads: null, proposals: null, campaignId: "" });
-    return NextResponse.json({ product, reset: true }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ product: withoutEditCount(product), reset: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Explore edit failed:", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ error: "unavailable" }, { status: 503 });

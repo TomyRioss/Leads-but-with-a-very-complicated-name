@@ -31,6 +31,8 @@ const MAX_AHEAD_MS = 90 * 24 * 60 * 60_000;
 const EMAIL_BODY_MAX = 5000;
 const SUBJECT_MAX = 200;
 const DUE_BATCH = 50;
+// Pages of due rows read per tick while looking for DUE_BATCH eligible ones (an account with many due emails fills whole pages).
+const DUE_MAX_PAGES = 20;
 // A row left in "sending" this long was interrupted mid-send: shown as failed so the user decides (it may have gone out).
 const STALE_SENDING_MS = 10 * 60_000;
 
@@ -262,19 +264,27 @@ async function getOwnRow(userId: string, id: string, actor?: BusinessScope) {
 export async function updateScheduled(userId: string, id: string, input: { action?: unknown; sendAt?: unknown; subject?: unknown; body?: unknown }, actor?: BusinessScope): Promise<ScheduledMessage> {
   const row = await getOwnRow(userId, id, actor);
   if (row.status !== "scheduled" && row.status !== "failed") throw new ScheduleError("not_editable");
-  if (input.action === "cancel") {
+  const cancelling = input.action === "cancel";
+  const sendAt = cancelling ? "" : parseSendAt(input.sendAt);
+  const body = cancelling ? "" : cleanText(input.body, row.channel === "email" ? EMAIL_BODY_MAX : WHATSAPP_TEXT_MAX);
+  const subject = cancelling || row.channel !== "email" ? "" : cleanText(input.subject, SUBJECT_MAX);
+  if (!cancelling) {
+    if (!sendAt) throw new ScheduleError("invalid_send_at");
+    if (!body || (row.channel === "email" && !subject)) throw new ScheduleError("invalid");
+  }
+  // Conditional write: PocketBase cannot PATCH "only if status = ..." so the state is re-read right before writing.
+  // The dispatcher also re-reads before claiming a row, so an edit that wins this window is what gets sent.
+  // (ponytail: not a DB-level compare-and-set; the remaining window is the gap between this read and the PATCH.)
+  const fresh = await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`).catch(() => null);
+  if (!fresh || (fresh.status !== "scheduled" && fresh.status !== "failed")) throw new ScheduleError("not_editable");
+  if (cancelling) {
     const cancelled = toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }));
     if (actor) logTeamActivity(actor, "message_scheduled", { targetType: "lead", targetId: row.lead_id, meta: { channel: row.channel, scheduledId: row.id, cancelled: true } });
     return cancelled;
   }
-  const sendAt = parseSendAt(input.sendAt);
-  if (!sendAt) throw new ScheduleError("invalid_send_at");
-  const body = cleanText(input.body, row.channel === "email" ? EMAIL_BODY_MAX : WHATSAPP_TEXT_MAX);
-  const subject = row.channel === "email" ? cleanText(input.subject, SUBJECT_MAX) : "";
-  if (!body || (row.channel === "email" && !subject)) throw new ScheduleError("invalid");
   const updated = toMessage(await pocketBaseFetch<Row>(`${RECORDS}/${row.id}`, {
     method: "PATCH",
-    body: JSON.stringify({ send_at: pbDate(sendAt), subject, body, status: "scheduled", error: "" }),
+    body: JSON.stringify({ send_at: pbDate(sendAt as string), subject, body, status: "scheduled", error: "" }),
   }));
   if (actor) logTeamActivity(actor, "message_scheduled", { targetType: "lead", targetId: row.lead_id, meta: { channel: row.channel, scheduledId: row.id, rescheduled: true } });
   return updated;
@@ -357,6 +367,32 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
   }
 }
 
+const gmailAccount = (row: Pick<Row, "user" | "business">) => `${row.user}:${cleanBusinessId(row.business)}`;
+
+/**
+ * Picks up to `limit` rows to send from due-row pages (oldest first): every WhatsApp row, and the first email of each Gmail account
+ * (an account is a business of a user; later ones wait for the next tick and count as `deferred`). Stops at `limit`, a short page or `maxPages`.
+ */
+export async function collectDue<T extends Pick<Row, "user" | "business" | "channel">>(readPage: (page: number) => Promise<T[]>, limit: number, maxPages: number): Promise<{ picked: T[]; deferred: number }> {
+  const picked: T[] = [];
+  const accounts = new Set<string>();
+  let deferred = 0;
+  for (let page = 1; page <= maxPages && picked.length < limit; page++) {
+    const items = await readPage(page);
+    for (const row of items) {
+      if (picked.length >= limit) break;
+      if (row.channel === "email") {
+        const account = gmailAccount(row);
+        if (accounts.has(account)) { deferred++; continue; }
+        accounts.add(account);
+      }
+      picked.push(row);
+    }
+    if (items.length < limit) break;
+  }
+  return { picked, deferred };
+}
+
 /**
  * Sends the due rows. Runs one at a time: the worker awaits each call before scheduling the next minute
  * (ponytail: no row lock; a second concurrent dispatcher could double-send — add a claim field if that ever runs).
@@ -367,16 +403,16 @@ export async function dispatchDue(deadline: number, now = Date.now()) {
   const stale = new URLSearchParams({ filter: `status = "sending" && updated < ${quote(pbDate(new Date(now - STALE_SENDING_MS).toISOString()))}`, fields: "id", perPage: "50", skipTotal: "1" });
   for (const row of (await pocketBaseFetch<{ items: { id: string }[] }>(`${RECORDS}?${stale}`)).items) await patchRow(row.id, { status: "failed", error: "interrupted" }).catch(() => undefined);
 
-  const params = new URLSearchParams({ filter: `status = "scheduled" && send_at <= ${quote(pbDate(new Date(now).toISOString()))}`, sort: "send_at", perPage: String(DUE_BATCH), skipTotal: "1" });
-  const due = (await pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${params}`)).items;
-  // One email per Gmail account per tick: an account is a business of a user.
-  const emailedThisTick = new Set<string>();
-  const gmailAccount = (row: Row) => `${row.user}:${cleanBusinessId(row.business)}`;
+  const dueFilter = `status = "scheduled" && send_at <= ${quote(pbDate(new Date(now).toISOString()))}`;
   const counts = { sent: 0, queued: 0, failed: 0, retry: 0, deferred: 0 };
-  for (const row of due) {
+  // Pages until DUE_BATCH eligible rows: an account with many due emails (one per tick) must not fill the page and hold back the others.
+  const { picked, deferred } = await collectDue(async (page) => (await pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${new URLSearchParams({ filter: dueFilter, sort: "send_at", page: String(page), perPage: String(DUE_BATCH), skipTotal: "1" })}`)).items, DUE_BATCH, DUE_MAX_PAGES);
+  counts.deferred = deferred;
+  for (const listed of picked) {
     if (Date.now() > deadline) break;
-    if (row.channel === "email" && emailedThisTick.has(gmailAccount(row))) { counts.deferred++; continue; }
-    if (row.channel === "email") emailedThisTick.add(gmailAccount(row));
+    // Re-read before claiming: an edit or cancel since the list must win over the listed copy (and its body is what goes out).
+    const row = await pocketBaseFetch<Row>(`${RECORDS}/${listed.id}`).catch(() => null);
+    if (!row || row.status !== "scheduled" || new Date(row.send_at.replace(" ", "T")).getTime() > now) continue;
     await patchRow(row.id, { status: "sending" });
     try {
       counts[await sendRow(row)]++;

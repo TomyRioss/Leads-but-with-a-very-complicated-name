@@ -89,6 +89,32 @@ export function editRateLimited(request: Request) {
   return rateLimited(`explore-edit:${clientIp(request)}`, EDIT_RATE.max, EDIT_RATE.windowMs);
 }
 
+/** Máximo de ediciones del paso 1 por corrida (cada una regenera pasos 2-5: IA + Apify). Persistente, a diferencia del rate limit. */
+export const EXPLORE_MAX_EDITS_PER_RUN = 3;
+
+// El contador vive dentro del JSON `product` de landing_runs (sin migración); la corrida nueva o la regeneración del paso 1 lo reinician.
+type EditCounted = { editCount?: unknown };
+
+/** Ediciones del paso 1 ya usadas en la corrida (0 si no hay contador o es inválido). */
+export function editsUsed(product: object | null | undefined): number {
+  const count = (product as EditCounted | null | undefined)?.editCount;
+  return typeof count === "number" && Number.isInteger(count) && count > 0 ? count : 0;
+}
+
+export const editLimitReached = (product: object | null | undefined) => editsUsed(product) >= EXPLORE_MAX_EDITS_PER_RUN;
+
+/** Producto con el contador sumado en uno, para guardarlo junto con la edición. */
+export function withEditCounted<T extends object>(product: T): T & { editCount: number } {
+  return { ...product, editCount: editsUsed(product) + 1 };
+}
+
+/** Producto sin el contador interno, para responder al navegador. */
+export function withoutEditCount<T extends object>(product: T): Omit<T, "editCount"> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { editCount: _editCount, ...visible } = product as T & EditCounted;
+  return visible as Omit<T, "editCount">;
+}
+
 const inFlight = new Map<string, Promise<unknown>>();
 
 /** Runs `task` once per key on this instance: a duplicate call while it runs awaits the same result (no double Apify/AI spend). */
