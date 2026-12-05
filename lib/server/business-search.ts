@@ -606,8 +606,14 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
           const remaining = searchTarget - leads.size;
           if (remaining <= 0) break;
 
+          // Deadline global: sin tiempo suficiente no se arranca la llamada; se guarda y liquida lo que haya.
+          const timeoutMs = remainingCallTimeoutMs(Date.now() - startedAt);
+          if (timeoutMs === 0) {
+            actorError ||= uiError(t("searchApifyFailed"), t("generic"));
+            break;
+          }
           try {
-            const places = await actorSearch(token, keyword, location, remaining, monitorName, filters);
+            const places = await actorSearch(token, keyword, location, remaining, monitorName, filters, timeoutMs);
             asked.set(keyword, Math.max(asked.get(keyword) ?? 0, remaining));
             await loadOwned(places);
             addPlaces(places, expectedCountryCode(target.country));
@@ -625,8 +631,10 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
             if (remaining <= 0) break;
             const limit = retryPlaceLimit({ asked: asked.get(keyword) ?? 0, remaining, filtered, skippedOwned: skippedOwned.size });
             if (limit <= 0) continue;
+            const timeoutMs = remainingCallTimeoutMs(Date.now() - startedAt);
+            if (timeoutMs === 0) break; // ya hay resultados de la primera pasada: se entrega lo que haya
             try {
-              const places = await actorSearch(token, keyword, location, limit, monitorName, filters);
+              const places = await actorSearch(token, keyword, location, limit, monitorName, filters, timeoutMs);
               await loadOwned(places);
               addPlaces(places, expectedCountryCode(target.country));
             } catch (error) {

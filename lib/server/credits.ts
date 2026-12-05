@@ -6,6 +6,25 @@ export const CREDITS_PER_LEAD = 2;
 // El análisis de dolores es gratis: no se reservan ni cobran créditos.
 export const CREDITS_PER_PAIN_ANALYSIS = 0;
 const staleLockMilliseconds = 15 * 60 * 1000;
+// credit_locks puede no tener `created` (colecciones anteriores a la migración credit_locks_created): se recuerda
+// cuándo esta instancia vio por primera vez cada lock sin fecha, para que uno huérfano igual venza.
+const undatedLocksSeen = new Map<string, number>();
+const MAX_UNDATED_SEEN = 500;
+
+function lockAgeMilliseconds(lock: CreditLockRecord, now: number) {
+  const createdAt = Date.parse((lock.created || "").replace(" ", "T"));
+  if (Number.isFinite(createdAt) && createdAt > 0) {
+    undatedLocksSeen.delete(lock.id);
+    return now - createdAt;
+  }
+  const seen = undatedLocksSeen.get(lock.id);
+  if (seen === undefined) {
+    if (undatedLocksSeen.size >= MAX_UNDATED_SEEN) undatedLocksSeen.delete(undatedLocksSeen.keys().next().value!);
+    undatedLocksSeen.set(lock.id, now);
+    return 0;
+  }
+  return now - seen;
+}
 
 const LOW_CREDITS_THRESHOLD = 15;
 
@@ -70,10 +89,10 @@ async function acquireLock(userId: string) {
   } catch {
     const existing = await findUserLock(userId).catch(() => null);
     if (!existing) throw new Error("Couldn't reserve the credit operation.");
-    const createdAt = Date.parse(existing.created || "");
-    if (!Number.isFinite(createdAt) || Date.now() - createdAt < staleLockMilliseconds) {
+    if (lockAgeMilliseconds(existing, Date.now()) < staleLockMilliseconds) {
       throw new CreditOperationBusyError();
     }
+    undatedLocksSeen.delete(existing.id);
 
     await pocketBaseFetch(`/api/collections/credit_locks/records/${existing.id}`, { method: "DELETE" });
     try {
