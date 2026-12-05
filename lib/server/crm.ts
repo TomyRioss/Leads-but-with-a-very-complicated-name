@@ -1,5 +1,5 @@
 import "server-only";
-import { canUnifyCrm, CRM_GENERAL_LIST, CRM_LISTS_MAX, CRM_MOVE_MAX, CRM_PAGE_SIZE, crmMineClause, readCrmFields, stageToStatus, type CrmContact, type CrmCustomField, type CrmDetail, type CrmList, type CrmMode, type CrmNote, type CrmPage, type CrmStage } from "@/lib/crm";
+import { canUnifyCrm, CRM_GENERAL_LIST, CRM_STAGES, CRM_LISTS_MAX, CRM_MOVE_MAX, CRM_PAGE_SIZE, crmMineClause, readCrmFields, stageToStatus, type CrmBoard, type CrmBoardColumn, type CrmContact, type CrmCustomField, type CrmDetail, type CrmList, type CrmMode, type CrmNote, type CrmPage, type CrmStage } from "@/lib/crm";
 import { fromPbDate, isContactStatus, normalizeChannel, normalizeLeadStatus, type LeadContactStatus } from "@/lib/lead-suite";
 import { getUserLead, listLeadContacts, withArchiveFilter } from "@/lib/server/lead-suite";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -113,16 +113,13 @@ export async function getCrmMeta(scope: BusinessScope, mode: CrmMode): Promise<P
 
 export type CrmQuery = { mode: CrmMode; list?: string; stage?: CrmStage; q?: string; page?: number };
 
-/** Contactos del CRM: paginados (por lista, etapa o nombre/teléfono). */
-export async function listCrmContacts(scope: BusinessScope, query: CrmQuery): Promise<CrmPage> {
-  const access = resolveCrmAccess(scope, query.mode);
-  const lists = await listCrmLists(scope, access.mode);
-  const empty: CrmPage = { ...access, items: [], page: 1, totalPages: 1, totalItems: 0, lists };
-  if (!scope.businessId) return empty;
-  if (query.list && query.list !== CRM_GENERAL_LIST && !lists.some((item) => item.id === query.list)) return empty;
-
+/**
+ * Una página de leads del alcance del actor (modo, lista, etapa, búsqueda). null = la lista pedida todavía no existe (sin la migración del CRM).
+ * No valida la lista contra las del actor: quien llama la cruza con `listCrmLists` (se pide en paralelo) antes de usar el resultado.
+ */
+async function fetchLeadsPage(scope: BusinessScope, mode: CrmMode, query: Omit<CrmQuery, "mode">): Promise<List<LeadRow> | null> {
   const extra: string[] = [];
-  if (access.mode === "mine") { const clause = crmMineClause(scope); if (clause) extra.push(clause); }
+  if (mode === "mine") { const clause = crmMineClause(scope); if (clause) extra.push(clause); }
   if (query.stage) extra.push(`contact_status = ${quote(stageToStatus(query.stage))}`);
   const term = query.q?.trim().slice(0, 120);
   if (term) extra.push(`(name ~ ${quote(term)} || phone ~ ${quote(term)})`);
@@ -137,15 +134,24 @@ export async function listCrmContacts(scope: BusinessScope, query: CrmQuery): Pr
     expand: "batch",
     fields: LEAD_FIELDS,
   }))));
-  let result: List<LeadRow>;
   try {
-    result = await run(true);
+    return await run(true);
   } catch (error) {
     // Sin la migración del CRM (leads.crm_list) PocketBase responde 400 al filtrar por lista: "General" = todos, una lista concreta no existe todavía.
     if (!listClause || !(error instanceof PocketBaseRequestError) || error.status !== 400) throw error;
-    if (query.list !== CRM_GENERAL_LIST) return empty;
-    result = await run(false);
+    return query.list === CRM_GENERAL_LIST ? run(false) : null;
   }
+}
+
+const listIsUsable = (lists: CrmList[], list: string | undefined) => !list || list === CRM_GENERAL_LIST || lists.some((item) => item.id === list);
+
+/** Contactos del CRM: paginados (por lista, etapa o nombre/teléfono). Las listas y los leads se piden en paralelo. */
+export async function listCrmContacts(scope: BusinessScope, query: CrmQuery): Promise<CrmPage> {
+  const access = resolveCrmAccess(scope, query.mode);
+  if (!scope.businessId) return { ...access, items: [], page: 1, totalPages: 1, totalItems: 0, lists: [] };
+  const [lists, result] = await Promise.all([listCrmLists(scope, access.mode), fetchLeadsPage(scope, access.mode, query)]);
+  const empty: CrmPage = { ...access, items: [], page: 1, totalPages: 1, totalItems: 0, lists };
+  if (!result || !listIsUsable(lists, query.list)) return empty;
   const ids = result.items.map((row) => row.id);
   const [activity, sellers] = await Promise.all([
     summarizeActivity(scope, ids),
@@ -159,6 +165,28 @@ export async function listCrmContacts(scope: BusinessScope, query: CrmQuery): Pr
     totalItems: result.totalItems ?? result.items.length,
     lists,
   };
+}
+
+/**
+ * Tablero kanban en un solo caso de uso: listas + la primera página de cada etapa, todo en paralelo (una sesión, un alcance, una consulta de listas).
+ * La tarjeta no muestra el resumen de actividad (cantidad/canal), así que no se consulta lead_contacts.
+ */
+export async function getCrmBoard(scope: BusinessScope, query: Pick<CrmQuery, "mode" | "list" | "q">): Promise<CrmBoard> {
+  const access = resolveCrmAccess(scope, query.mode);
+  const blank = (): CrmBoardColumn => ({ items: [], page: 1, totalPages: 1, totalItems: 0 });
+  const emptyColumns = () => Object.fromEntries(CRM_STAGES.map((stage) => [stage, blank()])) as Record<CrmStage, CrmBoardColumn>;
+  if (!scope.businessId) return { ...access, lists: [], columns: emptyColumns() };
+  const [lists, ...pages] = await Promise.all([listCrmLists(scope, access.mode), ...CRM_STAGES.map((stage) => fetchLeadsPage(scope, access.mode, { ...query, stage }))]);
+  if (!listIsUsable(lists, query.list)) return { ...access, lists, columns: emptyColumns() };
+  const rows = pages.flatMap((page) => page?.items ?? []);
+  const sellers = access.mode === "unified" ? await userNames(rows.map((row) => row.expand?.batch?.created_by ?? "")) : new Map<string, string>();
+  const columns = emptyColumns();
+  CRM_STAGES.forEach((stage, index) => {
+    const page = pages[index];
+    if (!page) return;
+    columns[stage] = { items: page.items.map((row) => toContact(row, undefined, sellers)), page: page.page, totalPages: page.totalPages, totalItems: page.totalItems ?? page.items.length };
+  });
+  return { ...access, lists, columns };
 }
 
 const NOTE_FIELDS = "id,body,author,created,expand.author.name,expand.author.email";

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, Copy, MessageCircle, Phone, Plus, Trash2, X } from "lucide-react";
 import { CRM_FIELDS_MAX, CRM_GENERAL_LIST, CRM_NOTE_MAX, CRM_STAGES, parseCrmFields, type CrmCustomField, type CrmDetail, type CrmList, type CrmNote } from "@/lib/crm";
 import { getWhatsAppNumber } from "@/app/whatsapp-contact";
+import { useSwr } from "@/lib/client/use-swr";
 import { PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
+import { crmDetailQuery, invalidateCrmDetail } from "./crm-queries";
 import { Avatar, FIELD_CLASS, GHOST_BUTTON, ICON_BUTTON, StageBadge, TAB_FOCUS, formatDateTime } from "./crm-parts";
 
 type Tab = "info" | "activity" | "notes";
@@ -30,27 +32,14 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
   const stages = useTranslations("Crm.stages");
   const locale = useLocale();
   const baseId = useId();
-  const [detail, setDetail] = useState<CrmDetail | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  // Ficha cacheada (SWR): reabrir un contacto ya visto se pinta al instante y se revalida en segundo plano.
+  const query = useMemo(() => crmDetailQuery(leadId, "error"), [leadId]);
+  const { data: detail, error: loadError } = useSwr(query);
+  const state = detail ? "ready" : loadError ? "error" : "loading";
   const [tab, setTab] = useState<Tab>("info");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
-
-  const load = useCallback(async () => {
-    const result = await requestJson<CrmDetail>(`/api/crm/${encodeURIComponent(leadId)}`);
-    if (result.ok) { setDetail(result.data); setState("ready"); } else setState("error");
-  }, [leadId]);
-
-  // El padre monta la ficha con key={leadId}: cada contacto empieza con estado limpio.
-  useEffect(() => {
-    let current = true;
-    void requestJson<CrmDetail>(`/api/crm/${encodeURIComponent(leadId)}`).then((result) => {
-      if (!current) return;
-      if (result.ok) { setDetail(result.data); setState("ready"); } else setState("error");
-    });
-    return () => { current = false; };
-  }, [leadId]);
 
   useEffect(() => { closeRef.current?.focus({ preventScroll: true }); }, [leadId]);
 
@@ -58,7 +47,7 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
     setError("");
     const result = await requestJson<{ ok: boolean }>(`/api/crm/${encodeURIComponent(leadId)}`, { method: "PATCH", body: JSON.stringify(body) });
     if (!result.ok) { setError(root("errSave")); return false; }
-    await load();
+    invalidateCrmDetail();
     onChanged();
     return true;
   }
@@ -130,7 +119,7 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
           <div className="min-h-0 flex-1 overflow-y-auto p-4" role="tabpanel" id={tabIds(tab).panel} aria-labelledby={tabIds(tab).tab}>
             {tab === "info" ? <InfoTab detail={detail} lists={lists} showSeller={showSeller} locale={locale} patch={patch} /> : null}
             {tab === "activity" ? <ActivityTab detail={detail} locale={locale} /> : null}
-            {tab === "notes" ? <NotesTab leadId={leadId} notes={detail.notes} locale={locale} canDeleteAny={showSeller} onChanged={() => { void load(); }} /> : null}
+            {tab === "notes" ? <NotesTab leadId={leadId} notes={detail.notes} locale={locale} canDeleteAny={showSeller} onChanged={invalidateCrmDetail} /> : null}
           </div>
           <footer className="flex items-center gap-2 border-t border-(color:--line) px-4 py-2.5 text-xs text-(color:--muted)">
             <span className="min-w-0 flex-1 truncate"><span className="font-semibold">{t("id")}</span> <code data-contact-id-value="" className="font-mono">{leadId}</code></span>

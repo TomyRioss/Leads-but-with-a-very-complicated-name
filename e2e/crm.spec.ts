@@ -24,6 +24,9 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
   const listCalls: { method: string; id: string; body: Record<string, unknown> | null }[] = [];
   const moves: { ids: string[]; list: string }[] = [];
   const modes: string[] = [];
+  // Pedidos GET a /api/crm (querystring) y a la ficha, en orden: miden cuántos viajes hace la pantalla.
+  const calls: string[] = [];
+  const detailCalls: string[] = [];
   await page.addInitScript((email) => { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); localStorage.removeItem("leadta.crmView"); }, user.email);
   await page.route(/\/api\//, (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
@@ -36,12 +39,21 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
     if (path === "/api/crm" && request.method() === "GET") {
       const mode = url.searchParams.get("mode") ?? "mine";
       modes.push(mode);
+      calls.push(url.search);
       if (url.searchParams.get("meta") === "1") return route.fulfill({ json: { businessId: "b1", mode, canUnify, lists } });
       const stage = url.searchParams.get("stage");
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       const list = url.searchParams.get("list");
       const delay = delays[list ?? "general"] ?? 0;
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (url.searchParams.get("board") === "1") {
+        const inList = contacts
+          .filter((item) => !q || `${item.name} ${item.phone}`.toLowerCase().includes(q))
+          .filter((item) => !list || (list === "general" ? !item.listId : item.listId === list))
+          .map((item) => (mode === "unified" ? { ...item, sellerName: "Vendedor Uno" } : item));
+        const column = (name: string) => { const items = inList.filter((item) => item.stage === name); return { items, page: 1, totalPages: 1, totalItems: items.length }; };
+        return route.fulfill({ json: { businessId: "b1", mode, canUnify, lists, columns: Object.fromEntries(["not_contacted", "contacted", "replied", "meeting", "won", "lost"].map((name) => [name, column(name)])) } });
+      }
       const items = contacts
         .filter((item) => (!stage || item.stage === stage) && (!q || `${item.name} ${item.phone}`.toLowerCase().includes(q)))
         .filter((item) => !list || (list === "general" ? !item.listId : item.listId === list))
@@ -50,6 +62,7 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
     }
     const detail = path.match(/^\/api\/crm\/([a-z0-9]+)$/i);
     if (detail && request.method() === "GET") {
+      detailCalls.push(detail[1]);
       const contact = contacts.find((item) => item.id === detail[1]);
       if (!contact) return route.fulfill({ status: 404, json: { error: "not_found" } });
       return route.fulfill({ json: {
@@ -96,7 +109,7 @@ async function mockCrm(page: Page, { canUnify = false }: { canUnify?: boolean } 
     }
     return route.fulfill({ status: 404, json: { error: "not_found" } });
   });
-  return { patches, modes, delays, listCalls, moves };
+  return { patches, modes, delays, listCalls, moves, calls, detailCalls };
 }
 
 const VIP = "list0000000001a";

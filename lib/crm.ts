@@ -54,6 +54,10 @@ export type CrmContact = {
 export type CrmList = { id: string; name: string; /** Creada por quien consulta. */ mine: boolean };
 export type CrmNote = { id: string; body: string; authorName: string; mine: boolean; created: string };
 export type CrmPage = { mode: CrmMode; canUnify: boolean; items: CrmContact[]; page: number; totalPages: number; totalItems: number; lists: CrmList[] };
+/** Primera página de una etapa del kanban. */
+export type CrmBoardColumn = { items: CrmContact[]; page: number; totalPages: number; totalItems: number };
+/** GET /api/crm?board=1: todas las columnas del kanban en un pedido. */
+export type CrmBoard = { mode: CrmMode; canUnify: boolean; lists: CrmList[]; columns: Record<CrmStage, CrmBoardColumn> };
 export type CrmDetail = {
   contact: CrmContact & { email: string; website: string; address: string; fields: CrmCustomField[]; created: string; updated: string };
   notes: CrmNote[];

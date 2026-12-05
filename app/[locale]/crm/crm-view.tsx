@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { Columns3, Contact, LayoutList, ListFilter, Search, X } from "lucide-react";
-import { CRM_GENERAL_LIST, CRM_MOVE_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmPage, type CrmStage } from "@/lib/crm";
+import { CRM_GENERAL_LIST, CRM_MOVE_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmStage } from "@/lib/crm";
+import { invalidateLeadSuite, useSwr } from "@/lib/client/use-swr";
 import { Link } from "@/i18n/navigation";
 import { readBusinessCache, subscribeBusinesses, useActiveBusinessId } from "@/app/active-business";
 import { useTeamAccess, withMemberBusinesses } from "@/app/team-access";
 import { EmptyState, ErrorBanner, LoadingState, PageHeader, PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
-import { CrmKanban, crmUrl } from "./crm-kanban";
+import { CrmKanban } from "./crm-kanban";
+import { crmBoardQuery, crmListQuery, type CrmBoardData, type CrmPageData } from "./crm-queries";
 import { CrmDrawer } from "./crm-drawer";
 import { CrmListTabs, MoveToListMenu } from "./crm-lists";
 import { CrmPanel } from "./crm-panel";
@@ -16,18 +18,29 @@ import { CrmTable } from "./crm-table";
 import { FIELD_CLASS, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS } from "./crm-parts";
 
 type View = "list" | "kanban";
-type Meta = { businessId: string; mode: CrmMode; canUnify: boolean; lists: CrmList[] };
+/** Alcance disponible y listas (pestañas): salen de la última respuesta de la lista o del kanban (ambas las traen). */
+type Meta = { source: object; businessId: string; canUnify: boolean; lists: CrmList[] };
 const VIEW_KEY = "leadta.crmView";
 const SEARCH_DELAY_MS = 300;
-const LIST_CACHE_MAX = 30;
-type ListResult = { key: string; scope: string; data: CrmPage | null; error: boolean };
+/** Última respuesta de una consulta con el alcance (modo|lista|etapa) para el que se pidió: al teclear o paginar dentro de la misma lista se conserva mientras llega la nueva. */
+type Held<T> = { scope: string; data: T } | null;
 
 const SEGMENT = (on: boolean) => `inline-flex min-h-10 items-center gap-2 px-3.5 text-sm font-semibold ${on ? "bg-(--lime) text-(color:--ink)" : "bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`;
 
-/** Un tablero por negocio activo: al cambiarlo todo el estado (lista, búsqueda, selección, ficha) vuelve a empezar. */
+/**
+ * Un tablero por negocio activo: al pasar de un negocio a OTRO todo el estado (lista, búsqueda, selección, ficha) vuelve a empezar.
+ * Que el negocio activo pase de desconocido ("" mientras carga la lista de negocios) a conocido no reinicia nada: es el mismo negocio y
+ * la caché SWR ya reutiliza el pedido que salió antes de conocerlo.
+ */
 export function CrmView() {
   const activeBusinessId = useActiveBusinessId();
-  return <CrmBoard key={activeBusinessId} activeBusinessId={activeBusinessId} />;
+  const [previous, setPrevious] = useState(activeBusinessId);
+  const [epoch, setEpoch] = useState(0);
+  if (activeBusinessId !== previous) {
+    setPrevious(activeBusinessId);
+    if (previous) setEpoch((value) => value + 1);
+  }
+  return <CrmBoard key={epoch} activeBusinessId={activeBusinessId} />;
 }
 
 // Vista (lista o kanban) guardada en el navegador; se lee con useSyncExternalStore para no pisar el HTML del servidor.
@@ -53,74 +66,55 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<Meta | null>(null);
-  // Cada respuesta lleva la clave de su consulta: solo se muestra si coincide con la actual (o es de la misma lista mientras se teclea / pagina).
-  const [result, setResult] = useState<ListResult | null>(null);
-  const [metaFailed, setMetaFailed] = useState(false);
-  const [kanbanTotal, setKanbanTotal] = useState<{ key: string; total: number } | null>(null);
+  const [heldList, setHeldList] = useState<Held<CrmPageData>>(null);
+  const [heldBoard, setHeldBoard] = useState<Held<CrmBoardData>>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-  const [metaKey, setMetaKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [moving, setMoving] = useState(false);
   const [info, setInfo] = useState("");
-  const [cache] = useState(() => new Map<string, CrmPage>());
 
   useEffect(() => {
     const timer = setTimeout(() => { setQ(searchInput.trim()); setPage(1); }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Alcance disponible y listas (pestañas): una vez por modo, negocio o cambio de listas.
-  useEffect(() => {
-    let current = true;
-    void requestJson<Meta>(`/api/crm?mode=${mode}&meta=1`).then((result) => {
-      if (!current) return;
-      if (result.ok) {
-        setMeta(result.data);
-        if (mode === "unified" && !result.data.canUnify) setMode("mine");
-      } else if (result.status === 403) setMode("mine");
-      else setMetaFailed(true);
-    });
-    return () => { current = false; };
-  }, [mode, activeBusinessId, metaKey]);
-
-  // Clave de la consulta (modo|lista|etapa|búsqueda|página) y alcance (modo|lista|etapa): misma lista = se conserva la anterior al teclear o paginar.
+  // Clave de la consulta (modo|lista|etapa|búsqueda|página) y alcance (modo|lista|etapa). La caché SWR (lib/client/use-swr.ts) guarda cada respuesta bajo SU clave
+  // (usuario + negocio + consulta): una respuesta tardía nunca pisa a la actual y se ve al instante lo ya visto, revalidado en segundo plano.
   const scopeKey = `${mode}|${list}|${stage}`;
-  const listKey = `${scopeKey}|${q}|${page}`;
-  const kanbanKey = `${mode}|${list}|${q}`;
-  const cached = cache.get(listKey);
-  const current = result?.key === listKey ? result : cached ? { key: listKey, scope: scopeKey, data: cached, error: false } : null;
-  const shown = current ?? (result?.scope === scopeKey && !result.error ? result : null);
-  const data = shown?.data ?? null;
-  const loading = view === "list" && !current;
+  const boardScope = `${mode}|${list}`;
+  const errLoad = t("errLoad");
+  const listQuery = useMemo(() => crmListQuery({ mode, list, q, stage, page }, errLoad), [mode, list, q, stage, page, errLoad]);
+  const boardQuery = useMemo(() => crmBoardQuery({ mode, list, q }, errLoad), [mode, list, q, errLoad]);
+  // Al hidratar, `view` vale "list" (snapshot del servidor) aunque el navegador guardó "kanban": readView() evita pedir la lista que no se va a ver.
+  const stored = readView();
+  const listRes = useSwr(listQuery, { enabled: view === "list" && stored === "list" });
+  const boardRes = useSwr(boardQuery, { enabled: view === "kanban" && stored === "kanban" });
+  const active = view === "list" ? listRes : boardRes;
+  // Se guarda lo último recibido (ajuste de estado durante el render, sin efectos).
+  if (listRes.data && heldList?.data !== listRes.data) setHeldList({ scope: scopeKey, data: listRes.data });
+  if (boardRes.data && heldBoard?.data !== boardRes.data) setHeldBoard({ scope: boardScope, data: boardRes.data });
+  const fresh = (view === "list" ? listRes.data : boardRes.data) ?? null;
+  if (fresh && meta?.source !== fresh) setMeta({ source: fresh, businessId: fresh.businessId ?? "", canUnify: fresh.canUnify, lists: fresh.lists });
 
-  // Página de la vista Lista: al cambiar la consulta se cancela la anterior; una respuesta tardía nunca pisa a la actual.
-  useEffect(() => {
-    if (view !== "list") return;
-    const controller = new AbortController();
-    void requestJson<CrmPage & { businessId: string }>(crmUrl({ mode, list, q }, { page: String(page), ...(stage ? { stage } : {}) }), { signal: controller.signal }).then((response) => {
-      if (controller.signal.aborted) return;
-      if (response.ok) {
-        cache.delete(listKey);
-        cache.set(listKey, response.data);
-        if (cache.size > LIST_CACHE_MAX) cache.delete(cache.keys().next().value as string);
-        setResult({ key: listKey, scope: scopeKey, data: response.data, error: false });
-      } else setResult({ key: listKey, scope: scopeKey, data: null, error: true });
-    });
-    return () => controller.abort();
-  }, [view, mode, list, q, stage, page, reloadKey, activeBusinessId, listKey, scopeKey, cache]);
+  const data = listRes.data ?? (heldList?.scope === scopeKey ? heldList.data : null);
+  const board = boardRes.data ?? (heldBoard?.scope === boardScope ? heldBoard.data : null);
+  const loading = view === "list" && !listRes.data;
+  const loadFailed = active.error !== null;
+  const unifiedForbidden = mode === "unified" && active.error?.status === 403;
+  if (unifiedForbidden) setMode("mine"); // el servidor negó el alcance unificado (rol cambiado): vuelve a Mi CRM
 
   const onKanbanError = useCallback(() => setNotice(t("errSave")), [t]);
-  const onKanbanLoaded = useCallback((total: number) => setKanbanTotal({ key: kanbanKey, total }), [kanbanKey]);
-  const reload = useCallback(() => setReloadKey((value) => value + 1), []);
+  // Cambió algo visible (etapa, lista, notas...): todo lo cacheado queda viejo y lo que está a la vista se revalida ya.
+  const reload = useCallback(() => invalidateLeadSuite(), []);
 
   const kanbanQuery = useMemo(() => ({ mode, list, q }), [mode, list, q]);
+  const kanbanTotal = board ? CRM_STAGES.reduce((sum, item) => sum + board.columns[item].totalItems, 0) : undefined;
   const lists = meta?.lists ?? [];
   const canUnify = meta?.canUnify ?? canUnifyCrm(access.role);
   const noBusiness = meta !== null && !meta.businessId;
   const businessName = withMemberBusinesses(businessList?.businesses ?? [], access.memberships).find((item) => item.id === activeBusinessId)?.name ?? "";
-  const total = view === "list" ? data?.totalItems : kanbanTotal?.key === kanbanKey ? kanbanTotal.total : undefined;
+  const total = view === "list" ? data?.totalItems : kanbanTotal;
   const items = data?.items ?? [];
 
   function openContact(contact: CrmContact) { setActiveId(contact.id); }
@@ -135,7 +129,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-contact-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
   }
   function selectList(id: string) { setList(id); setPage(1); setSelected(new Set()); setInfo(""); }
-  function listsChanged() { cache.clear(); setMetaKey((value) => value + 1); reload(); }
+  function listsChanged() { reload(); }
 
   // Mover la selección (acotada por pedido) a una lista: un POST por tanda de hasta CRM_MOVE_MAX contactos.
   async function moveSelected(target: string) {
@@ -149,7 +143,6 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
     }
     setMoving(false);
     if (moved === 0) return;
-    cache.clear();
     setSelected(new Set());
     setInfo(t("moveDone", { count: moved, list: target === CRM_GENERAL_LIST ? t("listGeneral") : lists.find((item) => item.id === target)?.name ?? "" }));
     reload();
@@ -209,7 +202,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
       ) : null}
 
       {notice ? <div className="mt-4"><ErrorBanner message={notice} onRetry={() => { setNotice(""); reload(); }} /></div> : null}
-      {(metaFailed || (view === "list" && current?.error)) && !notice && !noBusiness ? <div className="mt-4"><ErrorBanner message={t("errLoad")} onRetry={() => { setMetaFailed(false); setResult(null); reload(); setMetaKey((value) => value + 1); }} /></div> : null}
+      {loadFailed && !notice && !noBusiness ? <div className="mt-4"><ErrorBanner message={t("errLoad")} onRetry={() => active.refresh()} /></div> : null}
 
       {showToolbar ? (
         <div className="mt-4">
@@ -223,7 +216,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
             ) : null}
             {info ? <p role="status" data-move-info="" className="mb-3 text-sm font-semibold text-(color:--ink)">{info}</p> : null}
             {view === "kanban" ? (
-              <CrmKanban queryKey={kanbanKey} query={kanbanQuery} reloadKey={reloadKey} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onLoaded={onKanbanLoaded} onMoved={reload} />
+              <CrmKanban query={kanbanQuery} board={board} mutate={boardRes.mutate} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onMoved={reload} />
             ) : loading && !data ? (
               <LoadingState label={t("loading")} />
             ) : data && items.length === 0 ? (
@@ -245,7 +238,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
           </div>
           {activeId ? (
             <CrmDrawer key={activeId} label={t("panel.label")} onClose={closePanel}>
-              <CrmPanel leadId={activeId} lists={lists} showSeller={mode === "unified"} onChanged={() => { cache.clear(); reload(); }} onClose={closePanel} />
+              <CrmPanel leadId={activeId} lists={lists} showSeller={mode === "unified"} onChanged={reload} onClose={closePanel} />
             </CrmDrawer>
           ) : null}
         </div>
