@@ -802,6 +802,28 @@
         "submit": "Programar",
         "cancel": "Cancelar"
       }
+    },
+    "recommendations": {
+      "link": "Recomendaciones",
+      "title": "Recomendaciones de envío",
+      "close": "Cerrar",
+      "intro": "Buenas prácticas para que tus mensajes lleguen y tus cuentas no se bloqueen.",
+      "whatsapp": {
+        "title": "WhatsApp",
+        "limit": "Máximo 45 mensajes por día por número.",
+        "spacing": "Espacia los envíos: Leadta ya espera entre 45 y 120 segundos entre mensajes.",
+        "personalize": "Personaliza cada mensaje con los datos reales del negocio y evita el mismo texto copiado a muchos.",
+        "warmup": "Con un número nuevo, empieza de a poco y sube el volumen gradualmente durante las primeras semanas.",
+        "reports": "Si muchos te bloquean o reportan, frena unos días."
+      },
+      "gmail": {
+        "title": "Gmail",
+        "limit": "Máximo unos 50 correos por día por cuenta. En cuentas nuevas, empieza con 20 a 30 y sube de a poco.",
+        "personalize": "Personaliza el asunto y el cuerpo; evita palabras de spam y muchos links o adjuntos.",
+        "question": "Cierra con una sola pregunta clara y no pongas precio en el primer correo.",
+        "replies": "Responde rápido a quienes contestan; revisa los rebotes y no reenvíes a direcciones inválidas.",
+        "spread": "Reparte los envíos durante el día en vez de mandar todo junto."
+      }
     }
   }
 }

@@ -802,6 +802,28 @@
         "submit": "Schedule",
         "cancel": "Cancel"
       }
+    },
+    "recommendations": {
+      "link": "Recommendations",
+      "title": "Sending recommendations",
+      "close": "Close",
+      "intro": "Best practices so your messages get delivered and your accounts stay safe.",
+      "whatsapp": {
+        "title": "WhatsApp",
+        "limit": "Send at most 45 messages per day per number.",
+        "spacing": "Space out your sends: Leadta already waits 45 to 120 seconds between messages.",
+        "personalize": "Personalize every message with the business's real data and avoid the same text copied to many.",
+        "warmup": "With a new number, start slow and raise the volume gradually over the first weeks.",
+        "reports": "If many people block or report you, pause for a few days."
+      },
+      "gmail": {
+        "title": "Gmail",
+        "limit": "Send at most about 50 emails per day per account. On new accounts, start with 20 to 30 and raise it gradually.",
+        "personalize": "Personalize the subject and body; avoid spam words and too many links or attachments.",
+        "question": "End with one clear question and leave the price out of the first email.",
+        "replies": "Reply fast to anyone who answers; check bounces and do not resend to invalid addresses.",
+        "spread": "Spread your sends across the day instead of sending everything at once."
+      }
     }
   }
 }

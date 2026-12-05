@@ -31,6 +31,7 @@ import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type Leadtit
 import { AttachIntegrations } from "./attach-integrations";
 import { SCHEDULED_EVENT, SchedulePicker, sendAtValid } from "./schedule-picker";
 import { ScheduledButton } from "./scheduled-dialog";
+import { SendRecommendations } from "./send-recommendations";
 import { BatchReview, batchReviewCount, batchReviewPayload, batchReviewReady, initialBatchReview, type BatchReviewRow, type BatchReviewState } from "./batch-review";
 import { runsWithoutAsking, useLeadtitaPermission, type LeadtitaPermission } from "./chat-permissions";
 import { LEAD_DRAG_TYPE, LeadMentionPopover, MENTION_LEAD_EVENT, readDraggedLead, requestLeadMention, type MentionLeadOption } from "./lead-mention-popover";
@@ -2375,7 +2376,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
             <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} compact /> : null}
           </div> : null}
-          <ScheduledButton><ChannelsControl salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} /></ScheduledButton>
+          <ScheduledButton><ChannelsControl salesChannel={salesChannel} onSalesChannelChange={setSalesChannel} onResumeTyping={() => inputRef.current?.focus({ preventScroll: true })} onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>
         </div>
       <div className="ls-chat__dropzone" aria-hidden="true">
         <div className="ls-chat__dropzone-inner">
