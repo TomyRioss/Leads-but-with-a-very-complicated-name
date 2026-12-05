@@ -71,7 +71,7 @@ export const inviteExpiresAt = (now: Date = new Date()) => new Date(now.getTime(
 // ---------- Actividad del equipo ----------
 
 export const TEAM_ACTIONS = [
-  "lead_search", "people_search", "lead_analysis", "leadtita_message", "lead_status_change", "lead_update", "lead_contact_note",
+  "lead_search", "lead_analysis", "leadtita_message", "lead_status_change", "lead_update", "lead_contact_note",
   "message_sent_whatsapp", "message_sent_email", "message_scheduled", "campaign_create", "proposal_create", "export_csv", "export_xlsx",
   "invite_created", "invite_revoked", "member_joined", "member_updated", "member_removed", "business_switch", "credits_refund",
 ] as const;

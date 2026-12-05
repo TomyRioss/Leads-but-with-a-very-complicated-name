@@ -22,7 +22,7 @@ type ConversationRow = { id: string; title?: string; message_count?: number; las
 type TurnRow = { id: string; result?: unknown; created: string };
 type ContactRow = { id: string; channel?: string; status?: string; message?: string; contacted_at?: string; created: string; expand?: { lead?: { name?: string } } };
 type ScheduledRow = { id: string; channel?: string; recipient?: string; lead_name?: string; subject?: string; body?: string; send_at?: string; status?: string; error?: string; created: string };
-type BatchRow = { id: string; kind?: string; keywords?: unknown; query?: string; country?: string; province?: string; district?: string; requested_count?: number; result_count?: number; status?: string; created_at?: string };
+type BatchRow = { id: string; keywords?: unknown; country?: string; province?: string; district?: string; requested_count?: number; result_count?: number; status?: string; created_at?: string };
 type GmailRow = { day?: string; used?: number };
 type AiRow = { feature?: string; prompt_tokens?: number; completion_tokens?: number; cost_usd?: number };
 
@@ -82,12 +82,12 @@ const loaders: Record<Section, (userId: string, page: number) => Promise<Page<un
   ),
   searches: async (userId, page) => pageOf(
     await listRecords<BatchRow>("lead_batches", {
-      page, perPage, filter: ownedBy(userId), sort: "-created_at",
-      fields: "id,kind,keywords,query,country,province,district,requested_count,result_count,status,created_at",
+      page, perPage, filter: `${ownedBy(userId)} && kind != "person"`, sort: "-created_at",
+      fields: "id,keywords,country,province,district,requested_count,result_count,status,created_at",
     }),
     (row) => ({
-      id: row.id, kind: row.kind === "person" ? "person" : "business",
-      query: excerpt(row.kind === "person" ? row.query : keywordsText(row.keywords) || row.query),
+      id: row.id,
+      query: excerpt(keywordsText(row.keywords)),
       area: [row.district, row.province, row.country].filter(Boolean).join(", ").slice(0, 200),
       requested: num(row.requested_count), results: num(row.result_count), status: clip(row.status, 20), date: row.created_at || "",
     }),

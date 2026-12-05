@@ -311,7 +311,6 @@
       },
       "actions": {
         "lead_search": "Lead search",
-        "people_search": "People search",
         "lead_analysis": "Lead analysis",
         "leadtita_message": "Message to Leadtita",
         "lead_status_change": "Lead status change",

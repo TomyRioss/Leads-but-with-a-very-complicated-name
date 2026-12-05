@@ -165,7 +165,7 @@ function LeadSpreadsheet({ full, leads, onEnrich, enrichingKey }: { full: boolea
 }
 
 const zoneOf = (batch: LeadBatch) => [batch.district, batch.province, batch.country].filter(Boolean).join(", ");
-const topicOf = (batch: LeadBatch) => batch.keywords?.length ? batch.keywords.join(", ") : batch.query || "";
+const topicOf = (batch: LeadBatch) => batch.keywords?.length ? batch.keywords.join(", ") : "";
 
 /** Lotes del usuario (antes en /historial). Al abrir uno se ven sus leads en hoja de cálculo y se exporta por batchId. */
 export function LeadSuiteBatches() {

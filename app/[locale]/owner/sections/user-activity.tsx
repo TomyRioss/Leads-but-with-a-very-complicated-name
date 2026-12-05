@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { useLocale, useTranslations } from "next-intl";
 import {
   AtSign, Bot, Building2, ChevronDown, FileSpreadsheet, FileText, Handshake, Mail, MessageCircle, MessageSquare, Phone, Send,
-  ShieldCheck, Sparkles, TriangleAlert, User, UserSearch, X, type LucideIcon,
+  ShieldCheck, Sparkles, TriangleAlert, User, X, type LucideIcon,
 } from "lucide-react";
 import {
   errorBox, ghostButton, hintText, iconButton, isUnauthorized, mutedText, ownerFetch, smallButton, stateBox, useFocusTrap, useOwnerFormat,
@@ -18,7 +18,7 @@ type ConversationItem = { id: string; title: string; messageCount: number; lastM
 type GeneratedItem = { id: string; key: string; leadName: string; channel: string; subject: string; excerpt: string; date: string; redacted?: "drive" };
 type ContactItem = { id: string; leadName: string; channel: string; status: string; excerpt: string; date: string };
 type ScheduledItem = { id: string; channel: string; recipient: string; leadName: string; subject: string; excerpt: string; sendAt: string; status: string; error: string };
-type SearchItem = { id: string; kind: "business" | "person"; query: string; area: string; requested: number; results: number; status: string; date: string };
+type SearchItem = { id: string; query: string; area: string; requested: number; results: number; status: string; date: string };
 type Items = { conversations: ConversationItem; generated: GeneratedItem; contacts: ContactItem; scheduled: ScheduledItem; searches: SearchItem };
 type Section = keyof Items;
 type Activity = {
@@ -277,9 +277,9 @@ export default function UserActivity({ userId, onUnauthorized, onDialogChange }:
       );
     }
     const row = item as SearchItem;
-    const kind = row.kind === "person" ? t("kindPerson") : t("kindBusiness");
+    const kind = t("kindBusiness");
     return (
-      <ActivityRow icon={row.kind === "person" ? UserSearch : Building2} iconLabel={kind} primary={row.query || "—"}
+      <ActivityRow icon={Building2} iconLabel={kind} primary={row.query || "—"}
         secondary={[kind, row.area, t("searchCounts", { requested: formatNumber(row.requested), results: formatNumber(row.results) })].filter(Boolean).join(" · ")}
         time={timeOf(row.date)} status={{ tone: row.status, label: labels.status(row.status) }} />
     );

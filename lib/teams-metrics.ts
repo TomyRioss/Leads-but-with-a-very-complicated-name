@@ -26,11 +26,11 @@ export function parseMetricsParams(params: URLSearchParams): MetricsParams | nul
 
 /** Acciones de trabajo comercial (lo que mide "actividad"). Quedan afuera gestión del equipo, exportaciones, cambio de negocio y reembolsos. */
 export const WORK_ACTIONS = [
-  "lead_search", "people_search", "lead_analysis", "leadtita_message", "lead_status_change", "lead_update", "lead_contact_note",
+  "lead_search", "lead_analysis", "leadtita_message", "lead_status_change", "lead_update", "lead_contact_note",
   "message_sent_whatsapp", "message_sent_email", "message_scheduled", "campaign_create", "proposal_create",
 ] as const;
 const WORK_SET: ReadonlySet<string> = new Set(WORK_ACTIONS);
-const SEARCH_SET: ReadonlySet<string> = new Set(["lead_search", "people_search"]);
+const SEARCH_SET: ReadonlySet<string> = new Set(["lead_search"]);
 
 // Etapas del flujo CRM de Lead Suite (leads.contact_status). "lost" es terminal y no suma progreso.
 const STAGE_RANK: Record<string, number> = { not_contacted: 0, contacted: 1, replied: 2, meeting: 3, won: 4 };

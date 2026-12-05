@@ -6,7 +6,7 @@ import { driveRedactionFlags } from "@/lib/server/owner-drive-redaction";
 // pb_migrations (lead_contacts/lead_suite_reports 1794350000, ai_usage 1794410000, lead_batches 1762471200/1794380000,
 // subscription_payments 1794092428, users 1794320000) and leadtita_conversations (ORQ-1-0170 contract).
 
-export const TRACE_TYPES = ["conversation", "email_sent", "email_system", "batch", "people_search", "ai_usage", "payment"] as const;
+export const TRACE_TYPES = ["conversation", "email_sent", "email_system", "batch", "ai_usage", "payment"] as const;
 export type TraceType = typeof TRACE_TYPES[number];
 export const TRACE_PER_PAGE = 50;
 /** ponytail: k-way merge reads page*50 rows per source; capped at 10 pages (500 events). Add cursors if owners need deeper history. */
@@ -127,21 +127,21 @@ function keywordsText(value: unknown) {
   return Array.isArray(value) ? value.map((item) => String(item)).join(", ") : typeof value === "string" ? value : "";
 }
 
-async function batches(q: TraceQuery, take: number, people: boolean): Promise<SourceResult> {
-  type Row = UserExpand & { id: string; user?: string; keywords: unknown; query?: string; country: string; province?: string; district?: string; requested_count: number; result_count?: number; status: string; created_at: string };
-  // Legacy rows have no `kind`: everything that is not "person" is a business search.
+async function batches(q: TraceQuery, take: number): Promise<SourceResult> {
+  type Row = UserExpand & { id: string; user?: string; keywords: unknown; country: string; province?: string; district?: string; requested_count: number; result_count?: number; status: string; created_at: string };
+  // Legacy rows have no `kind`; past people-search batches (kind "person") are ignored.
   const result = await list<Row>(
     "lead_batches",
-    joinFilter([people ? `kind = "person"` : `kind != "person"`, userFilter(q.user, "user"), ...rangeFilter("created_at", q.from, q.to)]),
-    "-created_at", take, `id,user,keywords,query,country,province,district,requested_count,result_count,status,created_at,${userFields}`,
+    joinFilter([`kind != "person"`, userFilter(q.user, "user"), ...rangeFilter("created_at", q.from, q.to)]),
+    "-created_at", take, `id,user,keywords,country,province,district,requested_count,result_count,status,created_at,${userFields}`,
   );
   return {
     total: result.totalItems,
     events: result.items.map((row) => {
       const place = [row.district, row.province, row.country].filter(Boolean).join(", ");
       return {
-        id: `${people ? "people_search" : "batch"}:${row.id}`, type: people ? "people_search" : "batch", at: row.created_at, userId: row.user ?? "", userEmail: emailOf(row),
-        title: text(people ? row.query || keywordsText(row.keywords) : keywordsText(row.keywords), 300), summary: place, refId: row.id,
+        id: `batch:${row.id}`, type: "batch", at: row.created_at, userId: row.user ?? "", userEmail: emailOf(row),
+        title: text(keywordsText(row.keywords), 300), summary: place, refId: row.id,
         detail: { status: row.status, requested: row.requested_count, results: row.result_count ?? 0, place },
       };
     }),
@@ -193,8 +193,7 @@ const sources: Record<TraceType, (q: TraceQuery, take: number) => Promise<Source
   conversation: conversations,
   email_sent: emailsSent,
   email_system: systemEmails,
-  batch: (q, take) => batches(q, take, false),
-  people_search: (q, take) => batches(q, take, true),
+  batch: batches,
   ai_usage: aiUsage,
   payment: payments,
 };

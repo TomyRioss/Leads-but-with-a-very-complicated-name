@@ -15,7 +15,7 @@ const live = liveCampaigns([
   { ...base, id: "c", name: "vencida", discountPercent: 90, allFeatures: true, endsAt: "2026-11-19T00:00:00Z" },
   { ...base, id: "d", name: "inactiva", discountPercent: 80, allFeatures: true, active: false },
 ], now);
-assert.deepEqual(live.discounts, { lead_search: 50, people_search: 20, pain_analysis: 20 }, "mayor descuento vigente por funcionalidad");
+assert.deepEqual(live.discounts, { lead_search: 50, pain_analysis: 20 }, "mayor descuento vigente por funcionalidad");
 assert.equal(live.banner?.message, "50 leads", "franja = campaña vigente más fuerte");
 assert.equal(liveCampaigns([], now).banner, null);
 console.log("campaigns selfcheck OK");

@@ -13,7 +13,7 @@ const excerptLength = 160;
 /** Per-source budget (superuser login + list). A slow source is dropped instead of holding the whole feed. */
 const sourceTimeoutMs = 8000;
 
-const eventTypes =["signup", "verified", "leads", "people", "chat", "generated", "contact", "scheduled"] as const;
+const eventTypes = ["signup", "verified", "leads", "chat", "generated", "contact", "scheduled"] as const;
 type EventType = (typeof eventTypes)[number];
 type Details = Record<string, string | number>;
 type OwnerEvent = { id: string; type: EventType; email: string; count: number; date: string; status?: string; excerpt?: string; details: Details };
@@ -23,8 +23,6 @@ type UserRow = { id: string; email: string; name?: string; created: string; welc
 type BatchRow = UserExpand & {
   id: string;
   user?: string;
-  kind?: string;
-  query?: string;
   keywords: unknown;
   country: string;
   province?: string;
@@ -99,12 +97,11 @@ function parsePage(value: string | null) {
 }
 
 function batchEvent(batch: BatchRow): OwnerEvent {
-  const person = batch.kind === "person";
   const zone = [batch.district, batch.province, batch.country].filter(Boolean).join(", ");
   const keywords = Array.isArray(batch.keywords) ? batch.keywords.map(String).join(", ") : typeof batch.keywords === "string" ? batch.keywords : "";
   return {
-    id: `${person ? "people" : "leads"}-${batch.id}`,
-    type: person ? "people" : "leads",
+    id: `leads-${batch.id}`,
+    type: "leads",
     email: emailOf(batch),
     count: batch.result_count ?? 0,
     date: batch.created_at,
@@ -113,7 +110,7 @@ function batchEvent(batch: BatchRow): OwnerEvent {
       batchId: batch.id,
       userId: batch.user ?? "",
       email: emailOf(batch),
-      ...(person ? { query: str(batch.query, 300) } : { keywords }),
+      keywords,
       ...(zone ? { zone } : {}),
       requestedCount: batch.requested_count,
       resultCount: batch.result_count ?? 0,
@@ -234,7 +231,6 @@ export async function GET(request: Request) {
   const wanted = (candidate: EventType) => !type || type === candidate;
   const perPage = Math.min(limit * page, maxFetch);
   const base = { perPage, skipTotal: 1 } as const;
-  const batchFilter = type === "leads" ? 'kind != "person"' : type === "people" ? 'kind = "person"' : "";
 
   // One bounded query per wanted source, all in parallel; relations come from `expand`, no per-row lookups.
   // `types` are the event types each source feeds, reported back in `failedSources` when it fails.
@@ -264,13 +260,14 @@ export async function GET(request: Request) {
       details: { userId: user.id, email: user.email, name: user.name || "" },
     })) };
   });
-  add("lead_batches", ["leads", "people"], async () => {
+  add("lead_batches", ["leads"], async () => {
     const { items } = await listSource<BatchRow>("lead_batches", {
       ...base,
       sort: "-created_at",
       expand: "user",
-      fields: `id,user,kind,query,keywords,country,province,district,requested_count,result_count,status,created_at,${userFields}`,
-      ...(batchFilter ? { filter: batchFilter } : {}),
+      fields: `id,user,keywords,country,province,district,requested_count,result_count,status,created_at,${userFields}`,
+      // Past people-search batches are ignored.
+      filter: 'kind != "person"',
     });
     return { size: items.length, events: items.map(batchEvent).filter((event) => wanted(event.type)) };
   });

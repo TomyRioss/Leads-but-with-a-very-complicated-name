@@ -121,9 +121,9 @@ export const ownerTools = [
   fn("list_searches", "Lead search batches, newest first. q filters by user email.", { ...pagingProps, status: { type: "string", enum: ["running", "completed", "partial", "failed"] } }),
   fn("list_feedback", "User feedback (comments and bug reports). q filters by email, text or identifier.", { ...pagingProps, status: { type: "string", enum: ["open", "closed"] } }),
   fn("list_audit_log", "Owner audit log, newest first. q filters by target or actor.", { ...pagingProps, action: { type: "string", enum: ["user.credits_set", "user.credits_add", "user.update", "user.delete", "subscription.assign", "subscription.status", "subscription.plan", "batch.delete"] } }),
-  fn("trace_timeline", "Per-user traceability timeline (50 per page): Leadtita conversations, emails, searches, people searches, AI usage, payments.", {
+  fn("trace_timeline", "Per-user traceability timeline (50 per page): Leadtita conversations, emails, searches, AI usage, payments.", {
     user: { type: "string", maxLength: 100, description: "User id or email fragment. Omit for everyone." },
-    types: { type: "array", items: { type: "string", enum: ["conversation", "email_sent", "email_system", "batch", "people_search", "ai_usage", "payment"] }, maxItems: 7 },
+    types: { type: "array", items: { type: "string", enum: ["conversation", "email_sent", "email_system", "batch", "ai_usage", "payment"] }, maxItems: 6 },
     from: { type: "string", maxLength: 30, description: "YYYY-MM-DD" },
     to: { type: "string", maxLength: 30, description: "YYYY-MM-DD" },
     page: { type: "integer", minimum: 1, maximum: 10 },

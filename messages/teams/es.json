@@ -311,7 +311,6 @@
       },
       "actions": {
         "lead_search": "Búsqueda de leads",
-        "people_search": "Búsqueda de personas",
         "lead_analysis": "Análisis de lead",
         "leadtita_message": "Mensaje a Leadtita",
         "lead_status_change": "Cambio de estado de lead",

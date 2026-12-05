@@ -305,7 +305,7 @@ const rowFromLead = (lead: Lead): RowLead => ({
   email: lead.email ?? "",
   socialProfiles: lead.social_profiles ?? "",
   category: lead.category ?? "",
-  address: lead.location || lead.address || "",
+  address: lead.address || "",
   // Only http(s) links are rendered (lead data is untrusted); cleanWebsite drops tracking params.
   website: cleanWebsiteUrl(lead.website),
   websiteKnown: true,

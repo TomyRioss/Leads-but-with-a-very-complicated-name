@@ -29,7 +29,7 @@ export function parseActivityFilters(params: URLSearchParams, now: Date = new Da
 export type SummaryRow = { actor: string; action: string; credits: number; created: string; leads: number };
 export type MemberSummary = { userId: string; credits: number; searches: number; leads: number; messages: number; lastActiveAt: string };
 
-const SEARCH_ACTIONS = new Set(["lead_search", "people_search"]);
+const SEARCH_ACTIONS = new Set(["lead_search"]);
 const MESSAGE_ACTIONS = new Set(["message_sent_whatsapp", "message_sent_email"]);
 
 /** Resumen por actor: créditos netos (los reembolsos restan), búsquedas, leads entregados, mensajes enviados y última actividad. */

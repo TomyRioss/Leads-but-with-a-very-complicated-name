@@ -26,7 +26,7 @@ export const ACTIVITY_MAX_PAGE = 1000;
 export const EXPORT_MAX_ROWS = 5000;
 
 const WORK_ACTIONS_STATUS = "lead_status_change";
-const SEARCH_ACTIONS = new Set(["lead_search", "people_search"]);
+const SEARCH_ACTIONS = new Set(["lead_search"]);
 
 type Unavailable = "business_members" | "team_invites" | "credit_spend" | "team_activity" | "lead_batches" | "users";
 

@@ -1,6 +1,6 @@
 // Discount campaigns: shared types and pure pricing rules (safe for client and server).
 
-export const CAMPAIGN_FEATURES = ["lead_search", "people_search", "pain_analysis"] as const;
+export const CAMPAIGN_FEATURES = ["lead_search", "pain_analysis"] as const;
 export type CampaignFeature = (typeof CAMPAIGN_FEATURES)[number];
 
 export type Campaign = {

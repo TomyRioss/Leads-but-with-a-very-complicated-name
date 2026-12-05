@@ -10,7 +10,7 @@ const allowedDays = [7, 30, 90] as const;
 const postHogTimeoutMs = 8_000;
 
 type Days = typeof allowedDays[number];
-type BatchRow = { kind?: string; result_count?: number };
+type BatchRow = { result_count?: number };
 type AiRow = { feature: string; model?: string; user?: string; cost_usd?: number; prompt_tokens?: number; completion_tokens?: number; created_at: string };
 type Feature = { id: string; count: number; units?: number; credits?: number; usd?: number };
 
@@ -159,26 +159,22 @@ export async function GET(request: Request) {
     const [traffic, ai, batches, contacts, reports, googleConnections, newUsers] = await Promise.all([
       loadTraffic(days),
       loadAi(days, since),
-      listAllRecords<BatchRow>("lead_batches", { filter: `created_at >= ${since}`, fields: "kind,result_count" }),
+      listAllRecords<BatchRow>("lead_batches", { filter: `created_at >= ${since} && kind != "person"`, fields: "result_count" }),
       optionalCount("lead_contacts", `created >= ${since}`),
       optionalCount("lead_suite_reports", `created >= ${since}`),
       optionalCount("google_connections", `created >= ${since}`),
       countRecords("users", `created >= ${since}`),
     ]);
 
-    // People search was removed; its past batches keep their historical price (4 credits per person) in the owner report.
-    const LEGACY_CREDITS_PER_PERSON = 4;
     const business = { id: "business_search", count: 0, units: 0, credits: 0 };
-    const people = { id: "people_search", count: 0, units: 0, credits: 0 };
     for (const batch of batches) {
       const delivered = Number(batch.result_count) || 0;
-      const target = batch.kind === "person" ? people : business;
-      target.count++;
-      target.units += delivered;
-      target.credits += delivered * (batch.kind === "person" ? LEGACY_CREDITS_PER_PERSON : CREDITS_PER_LEAD);
+      business.count++;
+      business.units += delivered;
+      business.credits += delivered * CREDITS_PER_LEAD;
     }
 
-    const features: Feature[] = [business, people, { id: "signups", count: newUsers }];
+    const features: Feature[] = [business, { id: "signups", count: newUsers }];
     const optional: [string, number | null][] = [["lead_contacts", contacts], ["weekly_reports", reports], ["google_connections", googleConnections]];
     for (const [id, count] of optional) if (count !== null) features.push({ id, count });
     if (ai.available) for (const row of ai.byFeature) features.push({ id: `ai.${row.feature}`, count: row.calls, usd: row.usd });
@@ -190,10 +186,9 @@ export async function GET(request: Request) {
       traffic,
       features,
       credits: {
-        total: business.credits + people.credits,
+        total: business.credits,
         byFeature: [
           { id: "business_search", credits: business.credits, units: business.units },
-          { id: "people_search", credits: people.credits, units: people.units },
         ],
       },
       ai,

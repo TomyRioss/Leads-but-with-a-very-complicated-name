@@ -10,8 +10,8 @@ export const AI_DAILY_LIMIT = 100;
 const COUNT_TIMEOUT_MS = 2_500;
 // One message = one user request. Chat turns are counted from leadtita_chat_turns (one row per turn, written
 // before any model call); a turn's many model/tool calls are never counted. From ai_usage only features with a
-// single model call per request are counted (people_planner: plan preview and each people search).
-const COUNTED_FEATURES = ["contact_ai_fill", "people_planner"] as const;
+// single model call per request are counted (contact_ai_fill).
+const COUNTED_FEATURES = ["contact_ai_fill"] as const;
 
 type LimitUser = { id: string; role?: string };
 export type AiDailyUsage = { used: number; limit: number; remaining: number; unlimited: boolean };

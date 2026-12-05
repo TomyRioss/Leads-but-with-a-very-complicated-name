@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from "re
 import { useTranslations } from "next-intl";
 import {
   ArrowLeft, ArrowRightLeft, Bot, CalendarClock, Download, FileSpreadsheet, FileText, LoaderCircle, Mail, Megaphone, MessageCircle, NotebookPen, Pencil, RefreshCw, Search, Sparkles,
-  Undo2, UserCheck, UserCog, UserMinus, UserPlus, UserSearch, UserX,
+  Undo2, UserCheck, UserCog, UserMinus, UserPlus, UserX,
 } from "lucide-react";
 import { TEAM_ACTIONS } from "@/lib/teams";
 import {
@@ -30,7 +30,7 @@ type TeamActivityPage = {
 
 type Icon = ComponentType<{ size?: number; className?: string; "aria-hidden"?: boolean }>;
 const ICONS: Record<string, Icon> = {
-  lead_search: Search, people_search: UserSearch, lead_analysis: Sparkles, leadtita_message: Bot, lead_status_change: ArrowRightLeft, lead_update: Pencil,
+  lead_search: Search, lead_analysis: Sparkles, leadtita_message: Bot, lead_status_change: ArrowRightLeft, lead_update: Pencil,
   lead_contact_note: NotebookPen, message_sent_whatsapp: MessageCircle, message_sent_email: Mail, message_scheduled: CalendarClock, campaign_create: Megaphone,
   proposal_create: FileText, export_csv: Download, export_xlsx: Download, invite_created: UserPlus, invite_revoked: UserX, member_joined: UserCheck,
   member_updated: UserCog, member_removed: UserMinus, business_switch: ArrowRightLeft, credits_refund: Undo2,

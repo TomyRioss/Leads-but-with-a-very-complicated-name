@@ -71,17 +71,11 @@ export type Lead = {
   enrichment_detail: AnalysisDetail | null;
   created_at: string;
   created: string;
-  /** Buscar Personas: vacío/ausente = negocio. */
+  /** Registros viejos de la búsqueda de personas quedaron con "person"; vacío/ausente = negocio. */
   kind?: "" | "business" | "person";
-  role?: string;
-  location?: string;
   whatsapp?: string;
   /** Número verificado en WhatsApp ("verified") o sin WhatsApp ("none"); vacío = sin analizar. */
   whatsapp_status?: "" | "verified" | "none";
-  source?: "" | "serper" | "github" | "instagram" | "facebook" | "web";
-  source_url?: string;
-  /** 0..4 (WhatsApp, email, redes, dolores). */
-  completeness?: number;
 };
 
 export type LeadBatch = {
@@ -98,9 +92,6 @@ export type LeadBatch = {
   status: "running" | "completed" | "partial" | "failed";
   created_at: string;
   created: string;
-  /** Buscar Personas: vacío/ausente = negocio. */
-  kind?: "" | "business" | "person";
-  query?: string;
 };
 
 export type LeadColumnKey = keyof Lead | `review_${1 | 2 | 3 | 4 | 5}` | `rating_${1 | 2 | 3 | 4 | 5}` | `social_${SocialNetwork}`;

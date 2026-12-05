@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { useTranslations } from "next-intl";
-import { Bot, Cpu, LoaderCircle, MailCheck, MessagesSquare, Paperclip, Receipt, RefreshCw, Search, Send, Store, UserSearch, Wrench, X } from "lucide-react";
+import { Bot, Cpu, LoaderCircle, MailCheck, MessagesSquare, Paperclip, Receipt, RefreshCw, Search, Send, Store, Wrench, X } from "lucide-react";
 import {
   controlClass, countBadge, errorBox, ghostButton, iconButton, isUnauthorized, mutedText, ownerFetch, sectionHead, sectionTitle, stateBox,
   titleDot, useFocusTrap, useOwnerFormat,
@@ -11,7 +11,7 @@ import { DetailDialog } from "./overview-detail-dialog";
 import { Pager } from "./list-controls";
 
 // Mirrors lib/server/owner-traceability.ts (kept local: that module is server-only).
-const TYPES = ["conversation", "email_sent", "email_system", "batch", "people_search", "ai_usage", "payment"] as const;
+const TYPES = ["conversation", "email_sent", "email_system", "batch", "ai_usage", "payment"] as const;
 type TraceType = typeof TYPES[number];
 type TraceEvent = { id: string; type: TraceType; at: string; userId: string; userEmail: string; title: string; summary: string; refId: string; detail?: Record<string, string | number> };
 type TracePage = { items: TraceEvent[]; page: number; totalPages: number; totalItems: number; unavailable: TraceType[] };
@@ -21,7 +21,7 @@ type TraceMessage = { role: "user" | "assistant"; content: string; redacted?: "d
 type TraceConversation = { id: string; userEmail: string; title: string; created: string; updated: string; messages: TraceMessage[] };
 
 type Icon = ComponentType<{ size?: number; className?: string; "aria-hidden"?: boolean }>;
-const ICONS: Record<TraceType, Icon> = { conversation: MessagesSquare, email_sent: Send, email_system: MailCheck, batch: Store, people_search: UserSearch, ai_usage: Cpu, payment: Receipt };
+const ICONS: Record<TraceType, Icon> = { conversation: MessagesSquare, email_sent: Send, email_system: MailCheck, batch: Store, ai_usage: Cpu, payment: Receipt };
 
 const chipClass = (on: boolean) => `inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs! font-semibold! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ash-950) ${
   on ? "border-(color:--ash-950) bg-(--ash-950) text-(color:--paper)!" : "border-(color:--ash-300) bg-(--paper) text-(color:--ash-800)! hover:bg-(--ash-50)"
@@ -108,8 +108,7 @@ export default function TraceabilitySection({ onUnauthorized }: { onUnauthorized
       case "conversation": return t("summary.messages", { count: Number(d.messages ?? 0) });
       case "email_sent": return [event.summary && t("summary.toLead", { lead: event.summary }), d.status && statusLabel(String(d.status))].filter(Boolean).join(" · ");
       case "email_system": return d.weekStart ? t("summary.week", { date: formatDate(String(d.weekStart)) }) : "";
-      case "batch":
-      case "people_search": return [event.summary, t("summary.results", { results: formatNumber(Number(d.results ?? 0)), requested: formatNumber(Number(d.requested ?? 0)) }), statusLabel(String(d.status ?? ""))].filter(Boolean).join(" · ");
+      case "batch": return [event.summary, t("summary.results", { results: formatNumber(Number(d.results ?? 0)), requested: formatNumber(Number(d.requested ?? 0)) }), statusLabel(String(d.status ?? ""))].filter(Boolean).join(" · ");
       case "ai_usage": return [t("summary.ai", { calls: Number(d.calls ?? 0), tokens: formatNumber(Number(d.tokens ?? 0)), cost: Number(d.costUsd ?? 0).toFixed(4) }), d.models].filter(Boolean).join(" · ");
       case "payment": return [t("summary.payment", { amount: formatArs(Number(d.amountArs ?? 0)), credits: formatNumber(Number(d.credits ?? 0)) }), statusLabel(String(d.status ?? ""))].join(" · ");
     }

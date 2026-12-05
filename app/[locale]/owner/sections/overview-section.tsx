@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Building2, CalendarClock, LoaderCircle, MailCheck, MessageSquare, RefreshCw, Send, Sparkles, UserPlus, Users, type LucideIcon,
+  AlertTriangle, Building2, CalendarClock, LoaderCircle, MailCheck, MessageSquare, RefreshCw, Send, Sparkles, UserPlus, type LucideIcon,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -21,22 +21,22 @@ type Overview = {
   planBreakdown: { planId: string; count: number; mrrArs: number }[];
 };
 type Activity = { id: string; actorEmail: string; action: string; targetLabel: string; created: string; targetType?: string; targetId?: string; details?: unknown; ip?: string };
-const eventTypes = ["signup", "verified", "leads", "people", "chat", "generated", "contact", "scheduled"] as const;
+const eventTypes = ["signup", "verified", "leads", "chat", "generated", "contact", "scheduled"] as const;
 type EventType = (typeof eventTypes)[number];
 type GeneralEvent = { id: string; type: EventType; email: string; count: number; date: string; status?: string; excerpt?: string; details: Record<string, string | number> };
 type EventsResponse = { items: GeneralEvent[]; hasMore: boolean; failedSources?: string[] };
 type Selected = { title: string; subtitle: string; rows: [string, string][]; chips?: DetailChip[]; excerpts?: DetailExcerpt[] };
 
 const eventIcons: Record<EventType, LucideIcon> = {
-  signup: UserPlus, verified: MailCheck, leads: Building2, people: Users, chat: MessageSquare, generated: Sparkles, contact: Send, scheduled: CalendarClock,
+  signup: UserPlus, verified: MailCheck, leads: Building2, chat: MessageSquare, generated: Sparkles, contact: Send, scheduled: CalendarClock,
 };
 const eventKeys: Record<EventType, string> = {
-  signup: "eventSignup", verified: "eventVerified", leads: "eventLeads", people: "eventPeople", chat: "eventChat", generated: "eventGenerated", contact: "eventContact", scheduled: "eventScheduled",
+  signup: "eventSignup", verified: "eventVerified", leads: "eventLeads", chat: "eventChat", generated: "eventGenerated", contact: "eventContact", scheduled: "eventScheduled",
 };
 const dateDetails = new Set(["contactedAt", "sendAt", "sentAt"]);
 /** Detail field shown after the bold action as its object (search, lead or user name). */
 const objectKeys: Partial<Record<EventType, string>> = {
-  signup: "name", verified: "name", leads: "keywords", people: "query", generated: "leadName", contact: "leadName", scheduled: "leadName",
+  signup: "name", verified: "name", leads: "keywords", generated: "leadName", contact: "leadName", scheduled: "leadName",
 };
 /** Client-side ceiling so the feed always leaves the loading state, even if the route never answers. */
 const eventsTimeoutMs = 20000;
