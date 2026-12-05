@@ -4,15 +4,21 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEv
 import { useLocale, useTranslations } from "next-intl";
 import { AtSign, ChevronRight, Copy, LayoutDashboard, LoaderCircle, Search, Star, X, Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
-import { isForActiveBusiness, useActiveBusinessId } from "@/app/active-business";
+import { useActiveBusinessId } from "@/app/active-business";
 import { getMessageModelPresets } from "@/lib/message-model-presets";
+import { getOwner, subscribe } from "@/lib/client/swr-cache";
+import { prefetch, useSwr } from "@/lib/client/use-swr";
 import { LEAD_DRAG_TYPE, requestLeadMention, type MentionLeadOption } from "@/app/[locale]/lead-suite/lead-mention-popover";
+import { invalidateSidebarLeads, messageModelsQuery, SIDEBAR_VIEWS, sidebarSearchQuery, sidebarViewQuery, type MessageModel, type SidebarView } from "./leads-sidebar-queries";
 
-type View = "saved" | "recent" | "contacted";
+type View = SidebarView;
 type SidebarTab = "leads" | "messages";
-type MessageModel = { id: string; name: string; text: string; isDefault: boolean; context?: string; scope?: string };
 type Lead = MentionLeadOption;
-const VIEWS: View[] = ["saved", "recent", "contacted"];
+const VIEWS = SIDEBAR_VIEWS;
+/** Pausa al teclear antes de buscar. */
+const SEARCH_DEBOUNCE_MS = 200;
+/** Lo cacheado del panel se revalida si tiene más de esto al volver a verse (los contactos desde el chat no avisan al panel). */
+const PANEL_FRESH_MS = 15_000;
 // Predefinidos del sistema (solo lectura, en el idioma activo): se listan siempre junto a los del usuario.
 
 // Open/closed survives reloads; starts closed (memory fallback when storage is blocked).
@@ -42,11 +48,9 @@ export function LeadsSidebar() {
   const [view, setView] = useState<View>("saved");
   const [activeTab, setActiveTab] = useState<SidebarTab>("leads");
   const [query, setQuery] = useState("");
-  // El resultado lleva la clave (sub-tab/búsqueda + negocio) con la que se pidió: solo se muestra si coincide con la actual.
-  const [result, setResult] = useState<{ key: string; items: Lead[]; error: boolean } | null>(null);
-  const [reload, setReload] = useState(0);
-  const [models, setModels] = useState<MessageModel[]>([]);
-  const [modelsStatus, setModelsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [debounced, setDebounced] = useState("");
+  // Última lista de búsqueda mostrada: al teclear se conserva mientras llega la del texto nuevo.
+  const [lastSearch, setLastSearch] = useState<Lead[]>([]);
   const [modelsAction, setModelsAction] = useState(false);
   const [expandedModel, setExpandedModel] = useState<MessageModel | null>(null);
   const [modelError, setModelError] = useState("");
@@ -58,47 +62,41 @@ export function LeadsSidebar() {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const expandedModelDialogRef = useRef<HTMLDialogElement>(null);
   const term = query.trim();
-  // Los leads son del negocio activo: al cambiar se vacía la lista del anterior (y la búsqueda) y se vuelve a pedir.
+  // Los leads son del negocio activo: al cambiar se vacía la búsqueda; las listas ya van separadas por negocio en la caché.
   const businessId = useActiveBusinessId();
+  const owner = useSyncExternalStore(subscribe, getOwner, () => null);
   const [shownBusiness, setShownBusiness] = useState(businessId);
   if (shownBusiness !== businessId) {
     setShownBusiness(businessId);
-    setResult(null);
     setQuery("");
   }
-  // Las búsquedas comparten clave: al teclear se conserva la lista previa; al cambiar de sub-tab nunca se muestra la de otra.
-  const listKey = `${businessId}|${term ? "search" : view}`;
-  const current = result?.key === listKey ? result : null;
-  const leads = current?.items ?? [];
-  const status: "loading" | "ready" | "error" = !current ? "loading" : current.error ? "error" : "ready";
-
+  if (!term && debounced) setDebounced("");
   useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const url = term ? `/api/lead-suite/leads?mention=1&limit=20&q=${encodeURIComponent(term)}` : `/api/lead-suite/leads?view=${view}`;
-        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error(String(response.status));
-        const payload = (await response.json()) as { items?: Lead[]; businessId?: string };
-        if (controller.signal.aborted || !isForActiveBusiness(businessId, payload.businessId)) return;
-        setResult({ key: listKey, items: payload.items ?? [], error: false });
-      } catch {
-        if (!controller.signal.aborted) setResult({ key: listKey, items: [], error: true });
-      }
-    }, term ? 200 : 0);
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [open, view, term, reload, businessId, listKey]);
+    if (!term) return;
+    const timer = window.setTimeout(() => setDebounced(term.toLowerCase()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [term]);
+  // Clave = usuario + negocio + (sub-tab o búsqueda): cada lista se cachea aparte y se muestra al instante al volver a ella.
+  const searching = term !== "";
+  const leadsQuery = searching ? sidebarSearchQuery(debounced) : sidebarViewQuery(view);
+  const leadsOn = open && activeTab === "leads";
+  const leadsSwr = useSwr(leadsQuery, { enabled: leadsOn && (!searching || debounced !== ""), maxAgeMs: PANEL_FRESH_MS });
+  if (searching && leadsSwr.data && leadsSwr.data.items !== lastSearch) setLastSearch(leadsSwr.data.items);
+  if (!searching && lastSearch.length) setLastSearch([]);
+  const leads = leadsSwr.data?.items ?? (searching ? lastSearch : []);
+  const status: "loading" | "ready" | "error" = leadsSwr.data ? "ready" : leadsSwr.error ? "error" : "loading";
+  const hasLeadsData = Boolean(leadsSwr.data);
 
+  const modelsSwr = useSwr(messageModelsQuery(), { enabled: open && activeTab === "messages", maxAgeMs: PANEL_FRESH_MS });
+  const models = modelsSwr.data?.items ?? [];
+  const modelsStatus: "loading" | "ready" | "error" = modelsSwr.data ? "ready" : modelsSwr.error ? "error" : "loading";
+
+  // Con la lista activa a la vista se precargan las otras dos sub-tabs y los mensajes: al tocarlas ya están (y se revalidan en segundo plano).
   useEffect(() => {
-    if (!open || activeTab !== "messages" || modelsStatus === "ready") return;
-    const controller = new AbortController();
-    fetch("/api/lead-suite/chat/message-models", { cache: "no-store", signal: controller.signal })
-      .then(async (response) => { if (!response.ok) throw new Error(); return response.json() as Promise<{ items?: MessageModel[] }>; })
-      .then((data) => { setModels(data.items ?? []); setModelsStatus("ready"); })
-      .catch(() => { if (!controller.signal.aborted) setModelsStatus("error"); });
-    return () => controller.abort();
-  }, [open, activeTab, modelsStatus]);
+    if (!owner || !leadsOn || searching || !hasLeadsData) return;
+    for (const other of VIEWS) if (other !== view) prefetch(sidebarViewQuery(other), businessId, PANEL_FRESH_MS);
+    prefetch(messageModelsQuery(), businessId, PANEL_FRESH_MS);
+  }, [owner, leadsOn, searching, hasLeadsData, view, businessId]);
 
   const close = () => { writeOpen(false); requestAnimationFrame(() => toggleRef.current?.focus()); };
 
@@ -109,14 +107,18 @@ export function LeadsSidebar() {
 
   async function toggleSaved(lead: Lead) {
     const saved = !lead.saved;
-    const apply = (value: boolean) => setResult((prev) => prev && prev.key === listKey ? { ...prev, items: prev.items.flatMap((item) => item.id !== lead.id ? [item] : !value && view === "saved" && !term ? [] : [{ ...item, saved: value }]) } : prev);
+    const { params } = leadsQuery;
+    const removesRow = view === "saved" && !searching;
+    const apply = (value: boolean) => leadsSwr.mutate((data) => ({ ...data, items: data.items.flatMap((item) => item.id !== lead.id ? [item] : !value && removesRow ? [] : [{ ...item, saved: value }]) }));
     apply(saved);
     try {
       const response = await fetch("/api/lead-suite/leads/saved", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: lead.id, saved }) });
       if (!response.ok) throw new Error(String(response.status));
+      // Las demás listas del panel (Guardados, búsquedas) cambiaron: se revalidan al mostrarse. La actual ya quedó al día.
+      invalidateSidebarLeads(params);
     } catch {
       // Unsaving from the saved tab removed the row: reload it instead of guessing its position.
-      if (!saved && view === "saved" && !term) setReload((value) => value + 1);
+      if (!saved && removesRow) leadsSwr.refresh();
       else apply(!saved);
     }
   }
@@ -130,10 +132,10 @@ export function LeadsSidebar() {
         ...(method !== "DELETE" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : {}),
       });
       if (!response.ok) throw new Error();
-      if (method === "DELETE") setModels((items) => items.filter((item) => item.id !== payload.id));
+      if (method === "DELETE") modelsSwr.mutate((data) => ({ items: data.items.filter((item) => item.id !== payload.id) }));
       else {
-        const data = await response.json() as { item: MessageModel };
-        setModels((items) => method === "POST" ? [data.item, ...items] : items.map((item) => item.id === data.item.id ? data.item : { ...item, isDefault: data.item.isDefault ? false : item.isDefault }));
+        const saved = await response.json() as { item: MessageModel };
+        modelsSwr.mutate((data) => ({ items: method === "POST" ? [saved.item, ...data.items] : data.items.map((item) => item.id === saved.item.id ? saved.item : { ...item, isDefault: saved.item.isDefault ? false : item.isDefault }) }));
       }
       return true;
     } catch { setModelError(t(errorKey)); return false; }
@@ -157,7 +159,7 @@ export function LeadsSidebar() {
   // Both stay mounted so open/close can animate; the closed side is inert (no focus, no screen reader).
   return (
     <>
-    <button ref={toggleRef} type="button" className={`leads-sidebar__tab${open ? " is-open" : ""}`} onClick={() => { if (open) { close(); return; } writeOpen(true); window.setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 50); }} aria-expanded={open} aria-controls="leads-sidebar" aria-label={t("title")} title={t("title")}>
+    <button ref={toggleRef} type="button" className={`leads-sidebar__tab${open ? " is-open" : ""}`} onPointerEnter={() => { if (!open && !searching) prefetch(sidebarViewQuery(view), businessId, PANEL_FRESH_MS); }} onFocus={() => { if (!open && !searching) prefetch(sidebarViewQuery(view), businessId, PANEL_FRESH_MS); }} onClick={() => { if (open) { close(); return; } writeOpen(true); window.setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 50); }} aria-expanded={open} aria-controls="leads-sidebar" aria-label={t("title")} title={t("title")}>
       <LayoutDashboard aria-hidden="true" size={22} strokeWidth={1.9} /><span>{t("title")}</span>
     </button>
     <aside id="leads-sidebar" className={`leads-sidebar${open ? " is-open" : ""}`} inert={!open} aria-labelledby="leads-sidebar-title" onKeyDown={(event) => { if (event.key === "Escape") close(); }}>
@@ -185,7 +187,7 @@ export function LeadsSidebar() {
       <p className="leads-sidebar__hint">{t("hint")}</p>
       <div className="leads-sidebar__list" role={term ? undefined : "tabpanel"} aria-busy={status === "loading"}>
         {status === "loading" && !leads.length ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{ts("mentionLoading")}</p>
-          : status === "error" ? <p className="leads-sidebar__state" role="alert">{t("error")} <button type="button" onClick={() => { setResult(null); setReload((value) => value + 1); }}>{ts("retry")}</button></p>
+          : status === "error" ? <p className="leads-sidebar__state" role="alert">{t("error")} <button type="button" onClick={() => leadsSwr.refresh()}>{ts("retry")}</button></p>
             : !leads.length ? <p className="leads-sidebar__state">{empty}</p>
               : (
                 <ul>
@@ -218,8 +220,8 @@ export function LeadsSidebar() {
       </div>
       <Link className="leads-sidebar__all" href="/lead-suite">{t("viewAll")}<ChevronRight aria-hidden="true" size={15} /></Link>
       </div> : <div id="leads-sidebar-panel-messages" role="tabpanel" aria-labelledby="leads-sidebar-tab-messages" className="leads-sidebar__tab-panel leads-sidebar__models">
-        {modelsStatus === "loading" || modelsStatus === "idle" ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{t("loadingModels")}</p>
-          : modelsStatus === "error" ? <p className="leads-sidebar__state" role="alert">{t("modelError")} <button type="button" onClick={() => { setModelsStatus("idle"); }}>{ts("retry")}</button></p> : null}
+        {modelsStatus === "loading" ? <p className="leads-sidebar__state" role="status"><LoaderCircle className="ls-chat__spin" aria-hidden="true" size={15} />{t("loadingModels")}</p>
+          : modelsStatus === "error" ? <p className="leads-sidebar__state" role="alert">{t("modelError")} <button type="button" onClick={() => modelsSwr.refresh()}>{ts("retry")}</button></p> : null}
         {modelError && modelsStatus === "ready" ? <p className="leads-sidebar__model-error" role="alert">{modelError}</p> : null}
         {addingModel ? <form className="leads-sidebar__model-form" onSubmit={(event) => void saveModel(event)}>
           <label>{t("modelText")}<textarea value={modelText} onChange={(event) => setModelText(event.target.value)} placeholder={t("textPlaceholder")} maxLength={4096} rows={5} required /></label>
