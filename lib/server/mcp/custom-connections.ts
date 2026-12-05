@@ -3,12 +3,13 @@ import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { CustomMcpUrlError, normalizeCustomMcpUrl } from "@/lib/server/mcp/custom-transport";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
+import { MCP_CONNECTION_LIMIT } from "@/lib/mcp-marketplace";
 
 const COLLECTION = "/api/collections/custom_mcp_connections/records";
 const OAUTH_STATES = "/api/collections/custom_mcp_oauth_states/records";
 const RECORD_ID = /^[a-z0-9]{15}$/;
 const ID_FIELDS = "id,user,business,scope,name,url,auth_mode,auth_data_enc,enabled,created";
-export const MAX_CUSTOM_MCP_CONNECTIONS = 5;
+export const MAX_CUSTOM_MCP_CONNECTIONS = MCP_CONNECTION_LIMIT;
 
 export class CustomMcpLimitError extends Error {
   constructor(message: string) { super(message); this.name = "CustomMcpLimitError"; }
@@ -16,13 +17,16 @@ export class CustomMcpLimitError extends Error {
 
 export type CustomMcpAuthMode = "none" | "token" | "oauth";
 export type CustomMcpScope = "account" | "business";
-export type CustomMcpConnection = { id: string; name: string; url: string; authMode: CustomMcpAuthMode; scope: CustomMcpScope; canManage: boolean; enabled: boolean };
+/** active: lista para usar. pending: OAuth sin completar. expired: token vencido sin refresh (hay que reconectar). */
+export type CustomMcpHealth = "active" | "pending" | "expired";
+export type CustomMcpConnection = { id: string; name: string; url: string; authMode: CustomMcpAuthMode; scope: CustomMcpScope; canManage: boolean; enabled: boolean; status?: CustomMcpHealth };
 export type CustomMcpCredentials = { id: string; name: string; url: string; token?: string };
 export type CustomMcpAuthData = {
   token?: string; clientId?: string; clientSecret?: string; oauthState?: string; oauthStateExpiresAt?: number;
   verifier?: string; discoveryState?: unknown; clientInformation?: Record<string, unknown>; tokens?: Record<string, unknown>;
   oauthActor?: string; oauthScope?: CustomMcpScope; oauthBusinessId?: string; oauthActiveBusinessId?: string;
   oauthLocale?: "es" | "en";
+  oauthReturn?: string;
 };
 export type CustomMcpRow = {
   id: string; user: string; business?: string; scope: CustomMcpScope; name: string; url: string; auth_mode: CustomMcpAuthMode;
@@ -57,6 +61,18 @@ function publicConnection(row: CustomMcpRow, canManage: boolean): CustomMcpConne
   url.search = "";
   url.hash = "";
   return { id: row.id, name: row.name, url: url.toString(), authMode: row.auth_mode, scope: row.scope, canManage, enabled: row.enabled !== false };
+}
+
+/** Estado de la credencial sin red: solo mira lo guardado (cifrado) de las conexiones OAuth. */
+function connectionHealth(row: CustomMcpRow): CustomMcpHealth {
+  if (row.auth_mode !== "oauth") return "active";
+  try {
+    const data = decryptCustomMcpData(row.auth_data_enc);
+    if (data.oauthState || typeof data.tokens?.access_token !== "string") return "pending";
+    const expires = data.tokens.expires_at_ms;
+    if (typeof expires === "number" && expires <= Date.now() && !data.tokens.refresh_token) return "expired";
+    return "active";
+  } catch { return "expired"; }
 }
 
 const queryRows = async (filter: string) => {
@@ -214,7 +230,7 @@ export async function listCustomMcpConnectionsForManagement(actorId: string, bus
     ...(businessScope && (businessPlan || businessScope.role === "owner") ? businessRows.filter((row) => row.scope === "business" && row.business === currentBusinessId && row.user === businessOwnerId) : []),
   ];
   return {
-    connections: rows.map((row) => publicConnection(row, row.scope === "account" ? true : Boolean(businessScope && businessScope.role === "owner"))),
+    connections: rows.map((row) => ({ ...publicConnection(row, row.scope === "account" ? true : Boolean(businessScope && businessScope.role === "owner")), status: connectionHealth(row) })),
     accountHasActivePlan: accountPlan,
     businessHasActivePlan: businessPlan,
     businessScope,

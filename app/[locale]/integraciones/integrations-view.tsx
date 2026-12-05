@@ -7,6 +7,7 @@ import { Blocks, Check, ChevronDown, Copy, LoaderCircle, RefreshCw, Unplug, Serv
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
 import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
+import { MCP_CONNECTIONS_EVENT } from "@/lib/client/mcp-events";
 import type { Business } from "@/lib/workspace/types";
 import { useIntegrationFlash } from "@/lib/client/integration-flash";
 import { getSession } from "@/lib/client/session";
@@ -108,6 +109,12 @@ export function CustomMcpCard({ businessId, businessName, fixedScope, collapsibl
     const refresh = () => { ++requestSeq.current; setName(""); setUrl(""); setToken(""); setClientId(""); setClientSecret(""); setScope("account"); void load(); };
     window.addEventListener(ACTIVE_BUSINESS_EVENT, refresh);
     return () => window.removeEventListener(ACTIVE_BUSINESS_EVENT, refresh);
+  }, [load]);
+  // Otra tarjeta (marketplace) conectó o desconectó un servidor: recarga la lista sin pisar el formulario.
+  useEffect(() => {
+    const reload = () => void load();
+    window.addEventListener(MCP_CONNECTIONS_EVENT, reload);
+    return () => window.removeEventListener(MCP_CONNECTIONS_EVENT, reload);
   }, [load]);
   useEffect(() => { if (confirmId) confirmRef.current?.focus(); }, [confirmId]);
   useEffect(() => {

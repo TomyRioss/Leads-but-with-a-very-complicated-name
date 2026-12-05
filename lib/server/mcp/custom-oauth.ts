@@ -5,6 +5,8 @@ import { normalizeCustomMcpUrl, safeMcpFetch, validatePublicMcpUrl, openCustomMc
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 
+/** Páginas internas a las que puede volver el callback (ruta sin "/" inicial, sin query). */
+export const RETURN_PATH = /^(integraciones|conectores(\/marketplace(\/[a-z0-9-]{1,40})?)?)$/;
 const OAUTH_TTL_MS = 10 * 60_000;
 const REFRESH_MARGIN_MS = 60_000;
 const refreshFlights = new Map<string, Promise<{ token: string; data: CustomMcpAuthData; changed: boolean } | null>>();
@@ -15,7 +17,7 @@ function stateKey() {
   return createHmac("sha256", secret).update("leadta:custom-mcp-oauth-state:v1").digest();
 }
 
-type OAuthStatePayload = { actorId: string; connectionId: string; scope: CustomMcpScope; businessId: string; activeBusinessId: string; locale: "es" | "en"; expiresAt: number };
+type OAuthStatePayload = { actorId: string; connectionId: string; scope: CustomMcpScope; businessId: string; activeBusinessId: string; locale: "es" | "en"; expiresAt: number; returnTo?: string };
 
 function makeState(payload: OAuthStatePayload) {
   const body = Buffer.from(JSON.stringify({ ...payload, n: randomBytes(18).toString("base64url") })).toString("base64url");
@@ -31,7 +33,7 @@ function readState(value: string): OAuthStatePayload | null {
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as OAuthStatePayload & { n?: unknown };
-    if (typeof parsed.actorId !== "string" || typeof parsed.connectionId !== "string" || !["account", "business"].includes(parsed.scope) || typeof parsed.businessId !== "string" || typeof parsed.activeBusinessId !== "string" || !["es", "en"].includes(parsed.locale) || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= Date.now() || typeof parsed.n !== "string") return null;
+    if (typeof parsed.actorId !== "string" || typeof parsed.connectionId !== "string" || !["account", "business"].includes(parsed.scope) || typeof parsed.businessId !== "string" || typeof parsed.activeBusinessId !== "string" || !["es", "en"].includes(parsed.locale) || typeof parsed.expiresAt !== "number" || parsed.expiresAt <= Date.now() || typeof parsed.n !== "string" || (parsed.returnTo !== undefined && (typeof parsed.returnTo !== "string" || !RETURN_PATH.test(parsed.returnTo)))) return null;
     return parsed;
   } catch { return null; }
 }
@@ -151,6 +153,7 @@ export async function startCustomMcpOAuth(row: CustomMcpRow, initial: CustomMcpA
     activeBusinessId: initial.oauthActiveBusinessId ?? "",
     locale: initial.oauthLocale ?? "es",
     expiresAt,
+    ...(initial.oauthReturn ? { returnTo: initial.oauthReturn } : {}),
   };
   const state = makeState(stateData);
   let next: CustomMcpAuthData = { ...initial, oauthState: state, oauthStateExpiresAt: expiresAt, tokens: undefined };
@@ -174,6 +177,11 @@ export async function startCustomMcpOAuth(row: CustomMcpRow, initial: CustomMcpA
 
 export function customMcpOAuthLocale(value: string): "es" | "en" {
   return readState(value)?.locale ?? "es";
+}
+
+/** Página a la que vuelve el callback: "integraciones" por defecto, o la del marketplace si el flujo nació ahí. */
+export function customMcpOAuthReturn(value: string): string {
+  return readState(value)?.returnTo ?? "integraciones";
 }
 
 export async function completeCustomMcpOAuth(input: { actorId: string; state: string; code: string; iss?: string }) {

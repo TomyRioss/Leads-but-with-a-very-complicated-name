@@ -2,9 +2,10 @@
 
 import { useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Building2, UserRound } from "lucide-react";
+import { Building2, Store, UserRound } from "lucide-react";
 import { ConnectedAppsCard, CustomMcpCard, useActiveBusiness } from "@/app/[locale]/integraciones/integrations-view";
-import { FOCUS, PageHeader } from "@/app/workspace/workspace-ui";
+import { FOCUS, PageHeader, SECONDARY_BUTTON } from "@/app/workspace/workspace-ui";
+import { MarketplaceIntroDialog } from "./marketplace-intro-dialog";
 
 type Tab = "personal" | "business";
 const TABS = ["personal", "business"] as const;
@@ -13,8 +14,10 @@ const ICONS = { personal: UserRound, business: Building2 } as const;
 /** Conectores personalizados y MCP por tabs: Personal (cuenta) y Negocio (negocio activo). Reutiliza las tarjetas de /integraciones. */
 export function ConnectorsView() {
   const t = useTranslations("Connectors");
+  const tm = useTranslations("McpMarketplace");
   const { business, generation } = useActiveBusiness();
   const [tab, setTab] = useState<Tab>("personal");
+  const [introOpen, setIntroOpen] = useState(false);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ personal: null, business: null });
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -27,7 +30,10 @@ export function ConnectorsView() {
 
   return (
     <>
-      <PageHeader id="connectors-title" title={t("title")} intro={t("intro")} />
+      <PageHeader id="connectors-title" title={t("title")} intro={t("intro")}>
+        <button type="button" onClick={() => setIntroOpen(true)} aria-haspopup="dialog" className={SECONDARY_BUTTON}><Store size={16} aria-hidden="true" />{tm("openButton")}</button>
+      </PageHeader>
+      <MarketplaceIntroDialog open={introOpen} onClose={() => setIntroOpen(false)} />
       <div role="tablist" aria-label={t("tabsLabel")} className="mb-5 inline-flex rounded-xl border border-(color:--line) bg-(--ash-50) p-1">
         {TABS.map((id) => {
           const Icon = ICONS[id];

@@ -9,5 +9,162 @@
     "businessTitle": "Negocio",
     "businessNote": "Compartidos con el equipo de {name}. Los gestiona el dueño del negocio.",
     "businessNone": "Todavía no tenés un negocio activo. Creá o elegí uno para agregar conectores de negocio."
+  },
+  "McpMarketplace": {
+    "openButton": "Explorar marketplace",
+    "introTitle": "Marketplace de herramientas",
+    "introLead": "Conectá herramientas oficiales con un click y Leadtita las usa desde el chat.",
+    "introPoints": [
+      "Autorizás en la página oficial de la herramienta: no pegás claves ni contraseñas.",
+      "Leadtita te muestra cada acción y espera tu confirmación antes de hacerla.",
+      "Podés desconectarla cuando quieras."
+    ],
+    "introCta": "Ir al marketplace",
+    "introClose": "Cerrar",
+    "back": "Volver a Conectores",
+    "backToMarketplace": "Volver al marketplace",
+    "title": "Marketplace de herramientas",
+    "intro": "Servidores MCP oficiales que se conectan con un click. Leadtita los usa en el chat y te pide confirmación antes de cada acción.",
+    "searchLabel": "Buscar herramientas",
+    "searchPlaceholder": "Buscar por nombre o uso",
+    "categoriesLabel": "Filtrar por categoría",
+    "all": "Todas",
+    "categories": {
+      "workspace": "Documentos y equipos",
+      "tasks": "Tareas y proyectos",
+      "scheduling": "Agenda",
+      "payments": "Pagos",
+      "web": "Sitios web",
+      "analytics": "Analítica"
+    },
+    "items": {
+      "notion": {
+        "description": "Páginas, notas y bases de datos de tu espacio de Notion.",
+        "capabilities": [
+          "Buscar y leer páginas y bases.",
+          "Crear y actualizar páginas, por ejemplo propuestas o notas de seguimiento.",
+          "Consultar registros de tus bases de datos."
+        ]
+      },
+      "atlassian": {
+        "description": "Jira y Confluence de tu organización.",
+        "capabilities": [
+          "Buscar y leer incidencias de Jira y páginas de Confluence.",
+          "Crear y actualizar incidencias.",
+          "Resumir el avance de proyectos y documentos."
+        ]
+      },
+      "miro": {
+        "description": "Tableros de Miro de tu equipo.",
+        "capabilities": [
+          "Leer el contenido de tus tableros.",
+          "Crear diagramas y elementos en un tablero.",
+          "Resumir tableros para preparar reuniones."
+        ]
+      },
+      "linear": {
+        "description": "Tareas y proyectos de tu equipo de producto.",
+        "capabilities": [
+          "Buscar y crear tareas.",
+          "Cambiar estados, responsables y prioridades.",
+          "Ver proyectos y ciclos en curso."
+        ]
+      },
+      "clickup": {
+        "description": "Tareas, listas y espacios de trabajo de ClickUp.",
+        "capabilities": [
+          "Buscar y crear tareas.",
+          "Actualizar estados, fechas y comentarios.",
+          "Consultar listas y espacios."
+        ]
+      },
+      "todoist": {
+        "description": "Tus tareas y proyectos personales en Todoist.",
+        "capabilities": [
+          "Crear y completar tareas.",
+          "Organizar proyectos y etiquetas.",
+          "Ver lo que vence hoy."
+        ]
+      },
+      "calendly": {
+        "description": "Tu agenda y tipos de reunión de Calendly.",
+        "capabilities": [
+          "Ver tus tipos de evento y reuniones agendadas.",
+          "Consultar disponibilidad para coordinar llamadas.",
+          "Armar enlaces para que un cliente reserve."
+        ]
+      },
+      "stripe": {
+        "description": "Clientes, cobros y suscripciones de tu cuenta de Stripe.",
+        "capabilities": [
+          "Consultar clientes, pagos y suscripciones.",
+          "Crear productos, precios y enlaces de pago.",
+          "Buscar en la documentación de Stripe."
+        ]
+      },
+      "wix": {
+        "description": "Sitios y negocios que armás con Wix.",
+        "capabilities": [
+          "Consultar y gestionar tus sitios de Wix.",
+          "Crear y publicar sitios.",
+          "Leer datos de tienda, reservas o blog."
+        ]
+      },
+      "posthog": {
+        "description": "Analítica de producto y de tu sitio en PostHog.",
+        "capabilities": [
+          "Consultar eventos, embudos y métricas.",
+          "Revisar funciones habilitadas y experimentos.",
+          "Buscar errores y sesiones."
+        ]
+      }
+    },
+    "count": "{count, plural, =0 {Sin resultados} one {# herramienta} other {# herramientas}}",
+    "emptyTitle": "No hay herramientas para esa búsqueda",
+    "emptyText": "Probá con otro nombre o quitá el filtro de categoría.",
+    "clearFilters": "Quitar filtros",
+    "usage": "{used} de {limit} conexiones en uso (cuenta)",
+    "statusConnected": "Conectado",
+    "statusPending": "Autorización sin completar",
+    "statusExpired": "Credencial vencida",
+    "statusError": "Con error",
+    "statusIdle": "Sin conectar",
+    "viewDetail": "Ver {name}",
+    "detailCapabilities": "Qué puede hacer Leadtita",
+    "detailConfirm": "Leadtita siempre te muestra la acción y espera tu confirmación antes de ejecutarla.",
+    "detailAvailable": "Dónde conectarla",
+    "scopeAccount": "Tu cuenta",
+    "scopeAccountNote": "Solo vos la usás.",
+    "scopeBusiness": "Negocio: {name}",
+    "scopeBusinessNote": "La usa todo el equipo del negocio. La gestiona el dueño.",
+    "detailAuth": "Se autoriza con tu cuenta de {name} en su página oficial. Leadta no ve tu contraseña.",
+    "source": "Documentación oficial de {name}",
+    "connect": "Conectar",
+    "connecting": "Conectando…",
+    "reconnect": "Reconectar",
+    "disconnect": "Desconectar",
+    "disconnectTitle": "Desconectar {name}",
+    "disconnectBody": "Leadtita dejará de usar {name}.",
+    "disconnectConfirm": "Sí, desconectar",
+    "disconnecting": "Desconectando…",
+    "cancel": "Cancelar",
+    "loading": "Cargando…",
+    "loadError": "No pudimos cargar tus conexiones.",
+    "retry": "Reintentar",
+    "planRequired": "Necesitás un plan activo para conectar herramientas.",
+    "businessReadOnly": "Solo el dueño puede administrar conexiones del negocio activo.",
+    "viewPlans": "Ver planes",
+    "connectedNotice": "Autorización completada. La herramienta quedó conectada.",
+    "authErrorNotice": "No pudimos completar la autorización. Podés intentarlo de nuevo.",
+    "disconnected": "Herramienta desconectada.",
+    "errors": {
+      "generic": "No pudimos conectar la herramienta. Intentá de nuevo.",
+      "limit": "Llegaste al máximo de {limit} conexiones para este alcance. Desconectá una para sumar otra.",
+      "registration": "La herramienta rechazó el registro automático.",
+      "oauth": "La herramienta no respondió al pedir la autorización.",
+      "already": "Esta herramienta ya está conectada.",
+      "business": "El negocio activo cambió. Revisá el estado y volvé a intentarlo.",
+      "remove": "No pudimos desconectar la herramienta. Probá de nuevo."
+    }
   }
 }

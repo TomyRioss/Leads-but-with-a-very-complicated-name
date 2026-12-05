@@ -9,5 +9,162 @@
     "businessTitle": "Business",
     "businessNote": "Shared with the {name} team. The business owner manages them.",
     "businessNone": "You have no active business yet. Create or pick one to add business connectors."
+  },
+  "McpMarketplace": {
+    "openButton": "Explore marketplace",
+    "introTitle": "Tool marketplace",
+    "introLead": "Connect official tools with one click and Leadtita uses them from the chat.",
+    "introPoints": [
+      "You authorize on the tool's official page: you never paste keys or passwords.",
+      "Leadtita shows each action and waits for your confirmation before doing it.",
+      "You can disconnect it whenever you want."
+    ],
+    "introCta": "Go to the marketplace",
+    "introClose": "Close",
+    "back": "Back to Connectors",
+    "backToMarketplace": "Back to the marketplace",
+    "title": "Tool marketplace",
+    "intro": "Official MCP servers that connect with one click. Leadtita uses them in chat and asks for your confirmation before every action.",
+    "searchLabel": "Search tools",
+    "searchPlaceholder": "Search by name or use",
+    "categoriesLabel": "Filter by category",
+    "all": "All",
+    "categories": {
+      "workspace": "Docs and teams",
+      "tasks": "Tasks and projects",
+      "scheduling": "Scheduling",
+      "payments": "Payments",
+      "web": "Websites",
+      "analytics": "Analytics"
+    },
+    "items": {
+      "notion": {
+        "description": "Pages, notes and databases in your Notion workspace.",
+        "capabilities": [
+          "Search and read pages and databases.",
+          "Create and update pages, such as proposals or follow-up notes.",
+          "Query records in your databases."
+        ]
+      },
+      "atlassian": {
+        "description": "Jira and Confluence for your organization.",
+        "capabilities": [
+          "Search and read Jira issues and Confluence pages.",
+          "Create and update issues.",
+          "Summarize project progress and documents."
+        ]
+      },
+      "miro": {
+        "description": "Your team's Miro boards.",
+        "capabilities": [
+          "Read the content of your boards.",
+          "Create diagrams and items on a board.",
+          "Summarize boards to prepare meetings."
+        ]
+      },
+      "linear": {
+        "description": "Tasks and projects for your product team.",
+        "capabilities": [
+          "Search and create issues.",
+          "Change statuses, assignees and priorities.",
+          "See projects and cycles in progress."
+        ]
+      },
+      "clickup": {
+        "description": "Tasks, lists and workspaces in ClickUp.",
+        "capabilities": [
+          "Search and create tasks.",
+          "Update statuses, dates and comments.",
+          "Browse lists and spaces."
+        ]
+      },
+      "todoist": {
+        "description": "Your personal tasks and projects in Todoist.",
+        "capabilities": [
+          "Create and complete tasks.",
+          "Organize projects and labels.",
+          "See what is due today."
+        ]
+      },
+      "calendly": {
+        "description": "Your schedule and event types in Calendly.",
+        "capabilities": [
+          "See your event types and scheduled meetings.",
+          "Check availability to coordinate calls.",
+          "Build links so a client can book."
+        ]
+      },
+      "stripe": {
+        "description": "Customers, payments and subscriptions in your Stripe account.",
+        "capabilities": [
+          "Read customers, payments and subscriptions.",
+          "Create products, prices and payment links.",
+          "Search the Stripe documentation."
+        ]
+      },
+      "wix": {
+        "description": "Sites and businesses you build with Wix.",
+        "capabilities": [
+          "Read and manage your Wix sites.",
+          "Create and publish sites.",
+          "Read store, booking or blog data."
+        ]
+      },
+      "posthog": {
+        "description": "Product and site analytics in PostHog.",
+        "capabilities": [
+          "Query events, funnels and metrics.",
+          "Check feature flags and experiments.",
+          "Look up errors and sessions."
+        ]
+      }
+    },
+    "count": "{count, plural, =0 {No results} one {# tool} other {# tools}}",
+    "emptyTitle": "No tools match that search",
+    "emptyText": "Try another name or clear the category filter.",
+    "clearFilters": "Clear filters",
+    "usage": "{used} of {limit} connections in use (account)",
+    "statusConnected": "Connected",
+    "statusPending": "Authorization not completed",
+    "statusExpired": "Credential expired",
+    "statusError": "Error",
+    "statusIdle": "Not connected",
+    "viewDetail": "View {name}",
+    "detailCapabilities": "What Leadtita can do",
+    "detailConfirm": "Leadtita always shows the action and waits for your confirmation before running it.",
+    "detailAvailable": "Where to connect it",
+    "scopeAccount": "Your account",
+    "scopeAccountNote": "Only you use it.",
+    "scopeBusiness": "Business: {name}",
+    "scopeBusinessNote": "The whole business team uses it. The owner manages it.",
+    "detailAuth": "You authorize with your {name} account on its official page. Leadta never sees your password.",
+    "source": "Official {name} documentation",
+    "connect": "Connect",
+    "connecting": "Connecting…",
+    "reconnect": "Reconnect",
+    "disconnect": "Disconnect",
+    "disconnectTitle": "Disconnect {name}",
+    "disconnectBody": "Leadtita will stop using {name}.",
+    "disconnectConfirm": "Yes, disconnect",
+    "disconnecting": "Disconnecting…",
+    "cancel": "Cancel",
+    "loading": "Loading…",
+    "loadError": "We could not load your connections.",
+    "retry": "Retry",
+    "planRequired": "You need an active plan to connect tools.",
+    "businessReadOnly": "Only the owner can manage connections for the active business.",
+    "viewPlans": "View plans",
+    "connectedNotice": "Authorization completed. The tool is connected.",
+    "authErrorNotice": "We could not complete the authorization. You can try again.",
+    "disconnected": "Tool disconnected.",
+    "errors": {
+      "generic": "We could not connect the tool. Try again.",
+      "limit": "You reached the maximum of {limit} connections for this scope. Disconnect one to add another.",
+      "registration": "The tool rejected the automatic registration.",
+      "oauth": "The tool did not respond to the authorization request.",
+      "already": "This tool is already connected.",
+      "business": "The active business changed. Check the status and try again.",
+      "remove": "We could not disconnect the tool. Try again."
+    }
   }
 }
