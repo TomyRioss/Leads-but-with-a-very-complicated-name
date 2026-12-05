@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ArrowUpRight, BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
+import { ArrowUpRight, BadgeDollarSign, Building2, Contact, Check, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Headset, LayoutDashboard, LogOut, Megaphone, Menu, MessageSquare, Plug, Plus, Send, ShieldCheck, Sparkles, Stars, Users, X } from "lucide-react";
 import { BrandLogo, BrandMark } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { FeedbackDialog } from "@/app/feedback-dialog";
@@ -70,7 +70,7 @@ const ACCOUNT_ICON = "shrink-0 text-(color:--ash-700) group-aria-[current=page]:
 const ACCOUNT_SEPARATOR = "my-1 h-px bg-(--ash-150)";
 
 /** Ícono del rol en un negocio ajeno: ventas (vendedor) o escudo (admin). El dueño no lleva ícono. */
-// Email en dos tramos: el usuario se recorta primero y el dominio se conserva (el nombre accesible lo da el aria-label del botón).
+// Email en dos líneas: usuario arriba (se recorta) y dominio abajo (el nombre accesible lo da el aria-label del botón).
 function EmailText({ email }: { email: string }) {
   const at = email.lastIndexOf("@");
   if (at < 1) return <span className="profile-email"><span className="profile-email-local">{email}</span></span>;
@@ -336,10 +336,12 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
           <div className="side-nav-account">
             {user ? (
               <button {...account.triggerProps} type="button" className="side-nav-account-trigger" aria-haspopup="menu" aria-label={user.email} title={user.email}>
-                <span className="connection-dot" aria-hidden="true" />
-                <span className="side-nav-avatar" aria-hidden="true">{user.email.charAt(0).toUpperCase()}</span>
+                <span className="side-nav-avatar-wrap" aria-hidden="true">
+                  <span className="side-nav-avatar">{user.email.charAt(0).toUpperCase()}</span>
+                  <span className="connection-dot" />
+                </span>
                 <EmailText email={user.email} />
-                <ChevronDown className="side-nav-account-chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
+                <ChevronsUpDown className="side-nav-account-chevron" size={14} strokeWidth={1.8} aria-hidden="true" />
               </button>
             ) : <span className="side-nav-account-trigger side-nav-skeleton" aria-hidden="true" />}
             {signOutError ? <p role="alert" className="m-0 px-2.5 pt-1.5 text-xs leading-snug text-[#b42318]">{signOutError}</p> : null}
