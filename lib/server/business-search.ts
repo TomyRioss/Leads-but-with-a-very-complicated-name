@@ -13,7 +13,7 @@ import { parseCardKey } from "@/lib/people";
 import { resolveLocation, type LocationResolution, type ResolvedLocation } from "@/lib/server/geography";
 import { isFreeTopUp, isWaReplaceAllowed, matchesLeadRules, parseLeadRules, TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 import { verifyPendingChange } from "@/lib/server/lead-suite-agent";
-import { checkWhatsAppNumbers, whatsAppDigits } from "@/lib/server/whatsapp";
+import { checkWhatsAppNumbers, whatsAppDigits, type CheckViaProvider } from "@/lib/server/whatsapp";
 import { OWNED_LOOKUP_CHUNK, OWNED_LOOKUP_CONCURRENCY, OWNED_LOOKUP_FIELDS, chunk, classifyOwned, ownedLeadsFilter, ownedProbe, ownedSavedFromRow, placeIdentity, retryPlaceLimit, type OwnedMatch, type OwnedProbe, type OwnedRow } from "@/lib/server/lead-dedupe";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { listOwnedBusinesses } from "@/lib/server/workspace/repository";
@@ -258,7 +258,7 @@ async function alreadyRegisteredIn(userId: string, businessIds: string[], count:
  * `businessId`: business that owns the new batch (campaigns pass theirs); default = the user's active business, "" = none.
  * A place the account already has in ANOTHER business is added here free of charge (registered_in_business) instead of skipped.
  */
-export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unknown, opts: { locale: Locale; startedAt?: number; businessId?: string }): Promise<ApiResult> {
+export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unknown, opts: { locale: Locale; startedAt?: number; businessId?: string; waVia?: CheckViaProvider }): Promise<ApiResult> {
   const startedAt = opts.startedAt ?? Date.now();
   const t = getTranslator(opts.locale, "Errors");
 
@@ -655,7 +655,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
         await fillLeads();
         const entries = [...leads.entries()];
         if (!entries.length) break;
-        const checked = await checkWhatsAppNumbers(entries.map(([, lead]) => whatsAppDigits(lead.phone)));
+        const checked = await checkWhatsAppNumbers(entries.map(([, lead]) => whatsAppDigits(lead.phone)), opts.waVia);
         for (const [key, lead] of entries) {
           tried.add(key);
           if (verified.size < count && checked.get(whatsAppDigits(lead.phone)) === true) verified.set(key, lead);

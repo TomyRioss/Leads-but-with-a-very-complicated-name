@@ -3,7 +3,7 @@ import { scopeActorId, type Owner, type BusinessScope } from "@/lib/business-sco
 import { getUserBatch, isSearchBatch } from "@/lib/server/lead-suite";
 import { deleteBatchLeads } from "@/lib/server/leads";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
-import { checkWhatsAppNumbers, whatsAppDigits } from "@/lib/server/whatsapp";
+import { checkWhatsAppNumbers, whatsAppDigits, type CheckViaProvider } from "@/lib/server/whatsapp";
 import { isWaReplaceAllowed, TOPUP_MAX_MISSING } from "@/lib/lead-rules";
 
 export type WhatsAppStatus = "" | "verified" | "none";
@@ -25,13 +25,13 @@ async function setStatuses(changes: { id: string; status: WhatsAppStatus }[]) {
 }
 
 /** Checks every lead of one of the user's batches. A lead with no usable number has no WhatsApp. null = batch not found. */
-export async function analyzeBatchWhatsApp(owner: Owner, batchId: string) {
+export async function analyzeBatchWhatsApp(owner: Owner, batchId: string, via?: CheckViaProvider) {
   if (!(await getUserBatch(owner, batchId))) return null;
   const rows = await listRows(batchId);
   const digits = new Map(rows.map((row) => [row.id, whatsAppDigits(row.whatsapp ?? "") || whatsAppDigits(row.phone ?? "")]));
   // Leads already verified (or marked without WhatsApp) are not looked up again.
   const pending = rows.filter((row) => !row.whatsapp_status).map((row) => digits.get(row.id) ?? "").filter(Boolean);
-  const checked = await checkWhatsAppNumbers(pending);
+  const checked = await checkWhatsAppNumbers(pending, via);
   const statuses: Record<string, WhatsAppStatus> = {};
   const changes: { id: string; status: WhatsAppStatus }[] = [];
   let unknown = 0;

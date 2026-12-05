@@ -177,12 +177,19 @@ const CHECK_SESSION_CANDIDATES_MAX = 8;
 let checkSession: { key: string; at: number } | null = null;
 
 /**
- * Staff checking session: the first of the staff's own sessions that is connected (active business first, then its other
- * businesses, then the legacy user-keyed one). The active business alone is not enough: the staff creates/switches businesses
- * (explore flow) and the new one has no linked WhatsApp, which left every check "unavailable" while a linked session existed.
+ * Fallback del check: el WhatsApp propio de quien consulta (cuenta resuelta con la misma regla que los envíos: negocio o propia del
+ * vendedor). Se resuelve de forma perezosa: solo se consulta cuando la sesión del staff no está conectada. null = no tiene cuenta usable.
  */
-async function checkSessionPath(suffix = "") {
-  const staffId = await getCheckAccountId();
+export type CheckVia = { userId: string; businessId?: string; personal?: OwnWhatsApp };
+export type CheckViaProvider = () => Promise<CheckVia | null>;
+
+/** Staff session: the first of its own sessions that is connected (active business first, then its other businesses, then the legacy user-keyed one). null = none connected. */
+async function staffCheckPath(suffix: string): Promise<string | null> {
+  const staffId = await getCheckAccountId().catch((error) => {
+    if (error instanceof WhatsAppNotConnectedError) return null; // staff account missing: same as "its session is down"
+    throw error;
+  });
+  if (!staffId) return null;
   const now = Date.now();
   if (checkSession && now - checkSession.at < CHECK_SESSION_TTL_MS) return workerSessionPath(checkSession.key, staffId, suffix);
   const active = await getActiveBusinessId(staffId).catch(() => "");
@@ -199,15 +206,34 @@ async function checkSessionPath(suffix = "") {
     }
   }
   checkSession = null;
-  throw new WhatsAppNotConnectedError();
+  return null;
+}
+
+/** The caller's own linked WhatsApp as the checking session (never cached: it depends on who asks). null = not connected. */
+async function ownCheckPath(suffix: string, via: CheckViaProvider | undefined): Promise<string | null> {
+  const account = await via?.();
+  if (!account) return null;
+  // A worker that does not answer throws (unavailable); only a session that is not "connected" means "not connected".
+  if ((await getWhatsAppSession(account.userId, account.businessId, account.personal ?? false)).status !== "connected") return null;
+  return sessionPath(account.userId, suffix, undefined, account.businessId, account.personal ?? false);
+}
+
+/**
+ * Checking session: leadta's staff session first (users don't need to connect theirs); if it is down, the caller's own linked
+ * WhatsApp. Throws WhatsAppNotConnectedError only when neither is connected; a worker that does not answer throws WhatsAppUnavailableError.
+ */
+async function checkSessionPath(suffix = "", via?: CheckViaProvider) {
+  const path = (await staffCheckPath(suffix)) ?? (await ownCheckPath(suffix, via));
+  if (!path) throw new WhatsAppNotConnectedError();
+  return path;
 }
 
 /** phone digits (see whatsAppDigits) -> registered on WhatsApp; null when the lookup failed. Throws when the staff session is down. */
-export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string, boolean | null>> {
+export async function checkWhatsAppNumbers(phones: string[], via?: CheckViaProvider): Promise<Map<string, boolean | null>> {
   const unique = [...new Set(phones)];
   const out = new Map<string, boolean | null>();
   if (!unique.length) return out;
-  const path = await checkSessionPath("/check");
+  const path = await checkSessionPath("/check", via);
   for (let offset = 0; offset < unique.length; offset += CHECK_CHUNK) {
     if (offset) await new Promise((resolve) => setTimeout(resolve, CHECK_PAUSE_MS));
     const chunk = unique.slice(offset, offset + CHECK_CHUNK);
@@ -220,15 +246,20 @@ export async function checkWhatsAppNumbers(phones: string[]): Promise<Map<string
   return out;
 }
 
-/** The checking session is linked and the worker answers. */
-export async function isWhatsAppCheckAvailable() {
-  if (!isWhatsAppConfigured()) return false;
+export type WhatsAppCheckState = "ok" | "not_connected" | "unavailable";
+
+/**
+ * Can numbers be checked now? "not_connected" = no usable linked session (staff's nor the caller's): the user can fix it by connecting
+ * WhatsApp. "unavailable" = the worker is not configured or does not answer: nothing the user can do, try later.
+ */
+export async function getWhatsAppCheckState(via?: CheckViaProvider): Promise<WhatsAppCheckState> {
+  if (!isWhatsAppConfigured()) return "unavailable";
   try {
-    await checkSessionPath();
-    return true;
+    await checkSessionPath("", via);
+    return "ok";
   } catch (error) {
-    // Not connected / worker down / staff account missing: log the reason (never the secret) so "unavailable" can be told apart.
+    // Log the reason (never the secret) so "not connected" and "worker down" can be told apart.
     console.error("WhatsApp check session unavailable:", error instanceof Error ? `${error.name}: ${error.message}` : "unknown");
-    return false;
+    return error instanceof WhatsAppNotConnectedError ? "not_connected" : "unavailable";
   }
 }
