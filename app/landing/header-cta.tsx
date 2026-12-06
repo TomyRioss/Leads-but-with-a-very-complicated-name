@@ -20,11 +20,11 @@ export function HeaderCta() {
     return () => { active = false; };
   }, []);
 
-  if (member) return <Link className="lp-btn lp-btn-lime lp-btn-sm" href="/leadtita">{tp("goToLeadta")}<ArrowRight size={16} aria-hidden="true" /></Link>;
+  if (member) return <Link className="lp-btn lp-btn-lime lp-btn-sm max-[480px]:hidden!" href="/leadtita">{tp("goToLeadta")}<ArrowRight size={16} aria-hidden="true" /></Link>;
   return (
     <>
       <Link className="lp-btn lp-btn-ghost lp-btn-sm lp-hide-sm" href="/login">{t("login")}</Link>
-      <Link className="lp-btn lp-btn-ink lp-btn-sm lp-show-sm" href="/login">{t("login")}</Link>
+      <Link className="lp-btn lp-btn-ink lp-btn-sm lp-show-sm max-[360px]:hidden!" href="/login">{t("login")}</Link>
       <Link className="lp-btn lp-btn-lime lp-btn-sm lp-hide-sm" href="/register">{t("signup")}</Link>
     </>
   );
