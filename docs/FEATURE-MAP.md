@@ -2,15 +2,16 @@ FEATURE | ROUTE
 --- | ---
 VER LANDING | "/"
 VER VIDEO CÓMO FUNCIONA | "/" > Sección "Cómo funciona" (primer bloque bajo el hero) > Video vertical sin audio, en bucle, se reproduce al entrar en pantalla (con reduced-motion: no se anima y muestra controles) + descripción (en "/en": "How it works")
+WIDGET WHATSAPP FLOTANTE | "/" y "/en" > botón verde abajo a la derecha (aparece a los 2 s; mobile <640px: solo el botón de 48 px con offset de safe-area, popup "¡Hola! Consultas…" cerrado; se oculta mientras se escribe en un campo; desktop: popup abierto con botón "Cerrar") > wa.me con mensaje prellenado · solo en la landing (no en "/login", "/register" ni en la app) · app/landing/whatsapp-float.tsx · e2e/whatsapp-float.spec.ts
 IR A PLANES DESDE LANDING | "/" > Header > Link "Precios" (en "/en": "Pricing"); navbar sin "Producto"
-IR A BLOG DESDE LANDING | "/" > Header > Link "Blog"
+MENÚ DEL HEADER EN MÓVIL | Header público < 1100px > Botón hamburguesa "Menú" > Precios (sin Blog, oculto mientras no haya artículos) y (< 560px, sin sesión) Crear cuenta > e2e/landing-header-mobile.spec.ts
 IR A BLOG DESDE LANDING | "/" > Footer > "Blog"
 IR A LOGIN DESDE LANDING | "/" > Header > Botón "Ingresar"
 IR A REGISTRO DESDE LANDING | "/" > Header > Botón "Crear cuenta"
-CAMBIAR IDIOMA | "/" > Selector de idioma > "English" ("/en")
+CAMBIAR IDIOMA | "/" > Selector de idioma > "English" ("/en"). Navegación nativa de next-intl (router.replace con locale, sin recargar el documento) que conserva la ruta y la query; en páginas legales cambia el pathname ("/en/terms" <-> "/terminos")
 MODO OSCURO | Header público, sidebar y páginas con selector de idioma > Botón luna/sol a la derecha del idioma > data-theme="dark" en <html> (localStorage "leadta-theme")
 LINKS LEGALES DEL FOOTER | "/" > Footer > "Términos y condiciones" / "Política de privacidad"
-DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") > Flecha > POST "/api/explore/start" (sin Cloudflare Turnstile; cupo diario por IP) > "/explorar"
+DESCRIBIR PRODUCTO EN LANDING | "/" > Hero > Recuadro (toggle "Texto" / "Web") > Flecha > POST "/api/explore/start" (sin Cloudflare Turnstile; cupo diario por IP) > "/explorar" · Flecha deshabilitada (punteada, gris) con hint bajo el recuadro ("Pega tu sitio completo, ej. loruppa.com" / "Escribe qué vendes (al menos 3 letras)") hasta que el dato sea válido (lima); lo escrito antes de hidratar se sincroniza al montar · e2e/explore-input-hint.spec.ts
 EXPLORAR NEGOCIO DESDE LA APP | "/campanas" (estado vacío; "Analizar en Explorar") > Mismo recuadro de la landing > POST "/api/explore/start" con sesión (corrida ligada a la cuenta; cupo diario por cuenta, sin mostrar el límite; error "Ya has analizado muchos negocios…") > "/explorar" > al terminar, POST "/api/explore/claim" > "Enviar" > "/propuestas"
 VENDO SERVICIOS | "/" > Hero > Link "Vendo servicios" > Popup 3 preguntas > "Generar mis campañas"
 AVANCE MANUAL EN /explorar (SOLO ENVIROMENT=dev) | "/explorar" > paso 1 corre solo > pasos 2, 3 y 5 esperan botón "Continuar" (el 4 espera "Buscar clientes para …")
@@ -31,11 +32,11 @@ CONFIRMAR SUSCRIPCIÓN | Checkout Mercado Pago > back_url GET "/api/subscription
 WEBHOOK DE PAGOS MERCADO PAGO | POST "/api/mercadopago/webhook"
 LEER BLOG | "/blog"
 LEER ARTÍCULO DEL BLOG | "/blog/[slug]"
-VER TÉRMINOS | "/terminos"
-VER PRIVACIDAD | "/privacidad"
+VER TÉRMINOS | "/terminos" (es), "/en/terms" (en). "/en/terminos" redirige 308 a "/en/terms"
+VER PRIVACIDAD | "/privacidad" (es), "/en/privacy" (en). "/en/privacidad" redirige 308 a "/en/privacy"
 INICIAR SESIÓN | "/login" > Formulario > POST "/api/auth/login"
 INICIAR SESIÓN CON GOOGLE | "/login" > Botón "Continuar con Google" > "/api/auth/google". Fallo: "/login?authError=google" muestra el error solo si "/api/auth/me" confirma que no hay sesión (callback duplicado con sesión ya creada: entra a la app sin error)
-REGISTRAR USUARIO | "/register" > Formulario > POST "/api/auth/register"
+REGISTRAR USUARIO | "/register" > Formulario (prefijo telefónico: +54 preseleccionado en es; en "/en/register" sin prefijo, el usuario elige país) > POST "/api/auth/register"
 VERIFICAR EMAIL | "/verificar" > POST "/api/auth/verify-email"
 RESTABLECER CONTRASEÑA | "/restablecer" > POST "/api/auth/password-reset"
 CERRAR SESIÓN | Sidebar > Menú de cuenta (email) > "Cerrar sesión" > POST "/api/auth/logout" borra la cookie de sesión y deja la marca httpOnly "leadta_signed_out" (id del usuario, 10 min): un pedido en vuelo que devuelva la sesión refrescada después del logout no la revive (getCurrentUser la ignora y /api/auth/me la borra); login, Google, teléfono y Modo Apoyo borran la marca · e2e/logout-session.spec.ts
@@ -158,3 +159,4 @@ CUPOS DE ENVÍO GMAIL / WHATSAPP | Leadtita > contadores "WhatsApp" y "Gmail" ar
 RECOMENDACIONES DE ENVÍO (WHATSAPP Y GMAIL) | Lead Suite / "/leadtita" > chat > enlace de texto "Recomendaciones" a la derecha de "Canales" (fila bajo los contadores) > modal con límites y buenas prácticas de WhatsApp (45/día por número) y Gmail (~50/día por cuenta); cierra con Esc, X o click fuera · textos i18n es/en en leadSuiteChat.recommendations · e2e/send-recommendations.spec.ts
 
 SIDEBAR LEADS CACHÉ (CARGA RÁPIDA) | "/leadtita" > Pestaña "Lead Suite" (panel lateral) > "Leads" (Guardados / Recientes / Contactados, buscador "Buscar leads", estrella) y "Mensajes" usan la caché stale-while-revalidate de "lib/client/use-swr.ts" (clave = usuario + negocio + sub-tab o búsqueda; consultas en "app/[locale]/leadtita/leads-sidebar-queries.ts") · Volver a una sub-tab o a una búsqueda ya vista se ve al instante sin pedir; con la lista a la vista se precargan las otras 2 sub-tabs y Mensajes; al recargar se muestra lo cacheado (sessionStorage, solo la misma cuenta) y se revalida en fondo; lo cacheado se revalida si tiene más de 15 s · Estrella > POST "/api/lead-suite/leads/saved" actualiza la lista actual al instante y deja viejas las demás listas del panel · Cambiar cuenta o cerrar sesión vacía la caché · e2e/leadtita-sidebar-cache.spec.ts, e2e/leadtita-sidebar-tab-switch.spec.ts
+META PIXEL (SEGUIMIENTO DE CONVERSIONES) | Todas las rutas "/[locale]/..." > "app/meta-pixel.tsx" en el layout raíz: código base oficial con next/script (afterInteractive, una sola carga) + fbq("init", id) + PageView + <noscript><img> · "app/meta-pixel-pageview.tsx" envía PageView en cada navegación cliente del App Router (omite el primer render) · ID del pixel como constante en lib/meta-pixel.ts · eventos con lib/client/meta-pixel.ts (trackMetaEvent, no hace nada sin window.fbq): CompleteRegistration al registrar con email ("/register" > "Crear cuenta" > POST "/api/auth/register" ok) y al guardar el teléfono tras el alta con Google ("/login?authStep=phone" > POST "/api/auth/phone" ok) · InitiateCheckout (value/currency ARS del plan) en "/pricing" > "Suscribirme" > POST "/api/subscriptions" ok, justo antes de ir a Mercado Pago · sin Purchase/Subscribe: la vuelta de Mercado Pago es un redirect de servidor ("/api/subscriptions/confirm") y la acreditación llega por webhook · sin CSP script-src (solo frame-ancestors/base-uri/object-src) · mención en la política de privacidad ("/privacidad" > "4. Con quién los compartimos") · e2e/meta-pixel.spec.ts

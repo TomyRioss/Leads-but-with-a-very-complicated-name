@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, LoaderCircle } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
+import { trackMetaEvent } from "@/lib/client/meta-pixel";
+import { findPlan, subscriptionPlans } from "@/lib/plans";
 import "@/app/credits-dialog.css"; // .credits-plan-keep, .danger-button are styled there
 import { resetCurrentPlan, useCurrentPlan } from "./current-plan";
 
@@ -42,7 +44,11 @@ export function SubscribeButton({ planId }: { planId: string; label?: string }) 
       const response = await fetch("/api/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId }) });
       const payload = await response.json().catch(() => ({})) as { url?: string; error?: string };
       if (response.status === 401) return router.push("/login");
-      if (response.ok && payload.url?.startsWith("https://")) return window.location.assign(payload.url); // stays busy while leaving
+      if (response.ok && payload.url?.startsWith("https://")) {
+        const plan = findPlan(subscriptionPlans, planId); // plans outside the catalog (custom) are sent without value
+        trackMetaEvent("InitiateCheckout", { content_ids: [planId], content_type: "product", ...(plan ? { value: plan.priceArs, currency: "ARS", content_name: plan.name } : {}) });
+        return window.location.assign(payload.url); // stays busy while leaving
+      }
       setError(t(ERRORS[payload.error ?? ""] ?? "errorGeneric"));
     } catch {
       setError(t("errorGeneric"));

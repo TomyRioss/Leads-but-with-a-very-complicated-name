@@ -8,6 +8,7 @@ import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import { CampaignBanner } from "@/app/campaign-banner";
 import { SupportBanner } from "@/app/support-banner";
+import { MetaPixel } from "@/app/meta-pixel";
 import { TrialGate } from "@/app/trial-gate";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "react-phone-number-input/style.css";
@@ -70,6 +71,7 @@ export default async function RootLayout({ children, params }: { children: React
           {children}
         </NextIntlClientProvider>
         <Analytics />
+        <MetaPixel />
       </body>
     </html>
   );

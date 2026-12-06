@@ -3,7 +3,7 @@ import { withBotId } from "botid/next/config";
 import createNextIntlPlugin from "next-intl/plugin";
 
 // CSP is limited to framing/base/object on purpose: a script-src/default-src would break Google Picker
-// and Vercel Analytics. withBotId appends its own (SAMEORIGIN) headers for its proxy path,
+// and Vercel Analytics. If a script-src is ever added, allow https://connect.facebook.net (script, Meta Pixel) and https://www.facebook.com (connect/img). withBotId appends its own (SAMEORIGIN) headers for its proxy path,
 // which override these because later matches win.
 const securityHeaders = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
