@@ -5,6 +5,9 @@ import { trialAccess, trialEndsAt, type TrialAccess } from "@/lib/trial";
 
 const sessionCookieName = "leadta_session";
 const sessionDurationSeconds = 60 * 60 * 24 * 30;
+const signedOutCookieName = "leadta_signed_out";
+/** Un token de PocketBase no se revoca: la marca de logout cubre las respuestas en vuelo que vuelven a emitir la cookie tras cerrar sesión. */
+const signedOutMaxAgeSeconds = 60 * 10;
 const pendingPhoneCookieName = "leadta_google_phone";
 const pendingPhoneMaxAgeSeconds = 60 * 15;
 
@@ -56,6 +59,24 @@ export function setSessionCookie(response: NextResponse, token: string) {
   });
 }
 
+/** Inicio de sesión real (login, Google, teléfono, Modo Apoyo): setea la sesión y borra la marca de logout. Los refrescos usan setSessionCookie. */
+export function startSessionCookie(response: NextResponse, token: string) {
+  setSessionCookie(response, token);
+  response.cookies.set(signedOutCookieName, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
+}
+
+/**
+ * Logout: borra la sesión y deja una marca con el id del usuario. Un pedido autenticado que seguía en vuelo devuelve su
+ * Set-Cookie refrescado después del logout y revive la sesión; con la marca, getCurrentUser ignora esa cookie (y /me la borra).
+ */
+export function signOutSession(request: Request, response: NextResponse) {
+  clearSessionCookie(response);
+  const userId = readAuthTokenClaims(getCookie(request, sessionCookieName))?.id;
+  if (typeof userId === "string" && /^[A-Za-z0-9]{1,40}$/.test(userId)) {
+    response.cookies.set(signedOutCookieName, userId, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: signedOutMaxAgeSeconds });
+  }
+}
+
 export function clearSessionCookie(response: NextResponse) {
   response.cookies.set(sessionCookieName, "", {
     httpOnly: true,
@@ -97,6 +118,7 @@ export async function getCurrentUser(request: Request, cookieName = sessionCooki
 
   try {
     const claims = readAuthTokenClaims(token);
+    if (cookieName === sessionCookieName && typeof claims?.id === "string" && claims.id === getCookie(request, signedOutCookieName)) return null;
     if (claims?.refreshable === false && typeof claims.id === "string") {
       const record = await pocketBasePublicFetch<PocketBaseUserRecord>(
         `/api/collections/users/records/${encodeURIComponent(claims.id)}`,

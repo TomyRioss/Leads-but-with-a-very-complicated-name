@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { checkBotId } from "botid/server";
 import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
 import { claimOnSignIn } from "@/lib/server/explore/store";
-import { setSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
+import { startSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
 import { acceptInvite } from "@/lib/server/teams/invites";
 import { PocketBaseRequestError, pocketBasePublicFetch } from "@/lib/server/pocketbase";
 import { findEmailUser } from "@/lib/server/email";
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       user: { id: auth.record.id, email: auth.record.email, name: auth.record.name || "", credits: auth.record.credits ?? 0, role: toUserRole(auth.record.role), kind },
       ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}),
     });
-    setSessionCookie(response, auth.token);
+    startSessionCookie(response, auth.token);
     if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {

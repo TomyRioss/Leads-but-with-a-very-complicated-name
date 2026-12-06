@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie, getCurrentUser, setSessionCookie } from "@/lib/server/auth";
+import { clearSessionCookie, getCurrentUser, setSessionCookie, startSessionCookie } from "@/lib/server/auth";
 import { errorTranslator } from "@/lib/server/locale";
 import { SUPPORT_FLAG_COOKIE, SUPPORT_OWNER_COOKIE, hasCookie, supportSecondsLeft, tokenExpiry } from "@/lib/support-mode";
 
@@ -29,7 +29,7 @@ export async function readSupportOwner(request: Request) {
 /** Deja la sesión del usuario objetivo y guarda la del owner. maxAge = lo que le queda al token de impersonación. */
 export function enterSupportCookies(response: NextResponse, targetToken: string, ownerToken: string) {
   const seconds = supportSecondsLeft(tokenExpiry(targetToken), Date.now());
-  setSessionCookie(response, targetToken);
+  startSessionCookie(response, targetToken);
   response.cookies.set(SUPPORT_OWNER_COOKIE, ownerToken, { ...cookieBase, httpOnly: true, maxAge: seconds });
   response.cookies.set(SUPPORT_FLAG_COOKIE, "1", { ...cookieBase, httpOnly: false, maxAge: seconds });
   return seconds;

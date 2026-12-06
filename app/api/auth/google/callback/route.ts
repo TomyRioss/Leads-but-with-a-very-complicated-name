@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { clearSessionCookie, setPendingPhoneCookie, setSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
+import { clearSessionCookie, setPendingPhoneCookie, startSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
 import { acceptInvite, peekInvite } from "@/lib/server/teams/invites";
 import { sendWelcomeEmail, updateEmailUser } from "@/lib/server/email";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
     const target = back && back.origin === origin ? back : new URL(destination, origin);
     if (inviteError) target.searchParams.set("inviteError", inviteError);
     const response = NextResponse.redirect(target);
-    setSessionCookie(response, auth.token);
+    startSessionCookie(response, auth.token);
     clearOauthCookies(response);
     if (clearExplore) clearExploreCookie(response);
     response.headers.set("Cache-Control", "no-store");

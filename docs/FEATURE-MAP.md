@@ -38,7 +38,7 @@ INICIAR SESIÓN CON GOOGLE | "/login" > Botón "Continuar con Google" > "/api/au
 REGISTRAR USUARIO | "/register" > Formulario > POST "/api/auth/register"
 VERIFICAR EMAIL | "/verificar" > POST "/api/auth/verify-email"
 RESTABLECER CONTRASEÑA | "/restablecer" > POST "/api/auth/password-reset"
-CERRAR SESIÓN | Sidebar > Menú de cuenta (email) > "Cerrar sesión" > POST "/api/auth/logout"
+CERRAR SESIÓN | Sidebar > Menú de cuenta (email) > "Cerrar sesión" > POST "/api/auth/logout" borra la cookie de sesión y deja la marca httpOnly "leadta_signed_out" (id del usuario, 10 min): un pedido en vuelo que devuelva la sesión refrescada después del logout no la revive (getCurrentUser la ignora y /api/auth/me la borra); login, Google, teléfono y Modo Apoyo borran la marca · e2e/logout-session.spec.ts
 CONSULTAR SESIÓN | GET "/api/auth/me"
 CRÉDITOS EN NAVBAR MOBILE | Navbar mobile (<901px) > Pill "Créditos <n>" > "/pricing"
 SCROLL ENCADENADO EN LISTAS DEL CHAT | "/leadtita" > Lista de resultados o revisión de lote > Al llegar al borde, el scroll sigue en el chat

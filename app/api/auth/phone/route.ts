@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isValidPhoneNumber, parsePhoneNumberFromString } from "libphonenumber-js/min";
-import { clearPendingPhoneCookie, getCurrentUser, getPendingPhoneUser, setSessionCookie } from "@/lib/server/auth";
+import { clearPendingPhoneCookie, getCurrentUser, getPendingPhoneUser, startSessionCookie } from "@/lib/server/auth";
 import { sendStaffAlert } from "@/lib/server/email";
 import { errorTranslator } from "@/lib/server/locale";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
       });
     }
     const response = NextResponse.json({ user: session.user });
-    setSessionCookie(response, session.token);
+    startSessionCookie(response, session.token);
     clearPendingPhoneCookie(response);
     response.headers.set("Cache-Control", "no-store");
     return response;

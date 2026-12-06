@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/server/auth";
+import { signOutSession } from "@/lib/server/auth";
 import { clearSupportOnly } from "@/lib/server/support-mode";
 
-export async function POST() {
+export async function POST(request: Request) {
   const response = NextResponse.json({ ok: true });
-  clearSessionCookie(response);
+  signOutSession(request, response);
   clearSupportOnly(response); // cerrar sesión también termina el Modo Apoyo (sin bloqueos huérfanos)
   return response;
 }
