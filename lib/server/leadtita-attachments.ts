@@ -190,7 +190,7 @@ export function driveToContext(content: { kind: "table"; name: string; rows: str
 
 // ---------- Extraction ----------
 
-const VISION_MODEL = process.env.LEADTITA_VISION_MODEL || "google/gemini-2.5-flash-lite";
+const VISION_MODEL = "deepseek/deepseek-v4.1-flash";
 const VISION_TIMEOUT_MS = 45_000;
 
 export async function describeImage(bytes: Uint8Array, mime: string, apiKey: string, signal?: AbortSignal, userId?: string, prompt?: string) {
