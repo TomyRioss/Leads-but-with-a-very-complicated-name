@@ -26,6 +26,11 @@ const emailPattern = /^\S+@\S+\.\S+$/;
 
 type ResendStatus = "idle" | "sending" | "sent" | "error";
 
+/** Spanish keeps Argentina (+54) preselected; other locales start without a prefix so the user picks one. */
+function defaultPhoneCountry(locale: string) {
+  return locale === "es" ? "AR" : undefined;
+}
+
 /** POSTs `{ email, locale }` to `endpoint` (verification or password-reset link) with a resend cooldown. */
 function useResendVerification(email: string, initialCooldown = 0, endpoint = "/api/auth/verification") {
   const locale = useLocale();
@@ -161,7 +166,7 @@ function PhoneStep({ onDone }: { onDone: (role?: string) => void }) {
           <label className="field-label" htmlFor="phone">{t("phone")}<span className="required-mark" aria-hidden="true"> *</span></label>
           <PhoneInput
             id="phone"
-            defaultCountry="AR"
+            defaultCountry={defaultPhoneCountry(locale)}
             labels={locale === "es" ? es : en}
             value={phone}
             onChange={(value) => setPhone(value || "")}
@@ -657,7 +662,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
                 <label className="field-label" htmlFor="phone">{t("phone")}<span className="required-mark" aria-hidden="true"> *</span></label>
                 <PhoneInput
                   id="phone"
-                  defaultCountry="AR"
+                  defaultCountry={defaultPhoneCountry(locale)}
                   labels={locale === "es" ? es : en}
                   value={phone}
                   onChange={(value) => setPhone(value || "")}

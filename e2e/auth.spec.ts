@@ -22,6 +22,17 @@ test("REGISTRAR USUARIO", async ({ page, request }) => {
   expect([400, 429]).toContain((await request.post("/api/auth/register", { data: {} })).status());
 });
 
+test("PREFIJO TELEFÓNICO DEL REGISTRO", async ({ page }) => {
+  await page.goto("/register");
+  await expect(page.locator("#phone")).toHaveValue("+54");
+  await page.screenshot({ path: "test-results/register-es-prefix.png" });
+  await page.goto("/en/register");
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+  await expect(page.locator("#phone")).not.toHaveValue(/\+54/);
+  await expect(page.locator("select.PhoneInputCountrySelect")).toHaveValue("ZZ");
+  await page.screenshot({ path: "test-results/register-en-no-prefix.png" });
+});
+
 test("VERIFICAR EMAIL", async ({ page }) => {
   await page.goto("/verificar");
   await expect(page.getByRole("heading", { name: "Enlace inválido o vencido" })).toBeVisible();
