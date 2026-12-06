@@ -42,6 +42,35 @@ test("META PIXEL: carga fbevents.js, init y PageView; otro PageView tras navegar
   await page.screenshot({ path: "test-results/meta-pixel-navigation.png" });
 });
 
+test("META PIXEL: Subscribe una sola vez al volver de Mercado Pago autorizado, con value/currency y eventID; limpia los params", async ({ page }) => {
+  await page.route("**://connect.facebook.net/**", (route) => route.fulfill({ status: 200, contentType: "application/javascript", body: FBEVENTS_STUB }));
+  await page.route("**://www.facebook.com/tr**", (route) => route.fulfill({ status: 204, body: "" }));
+  const calls = () => page.evaluate(() => (window as unknown as { __fbCalls?: unknown[][] }).__fbCalls ?? []);
+  const subscribes = async () => (await calls()).filter((call) => call[0] === "track" && call[1] === "Subscribe");
+  const pageViews = async () => (await calls()).filter((call) => call[0] === "track" && call[1] === "PageView");
+
+  await page.goto("/pricing?mp_subscribed=growth&mp_ref=e2e-preapproval-1");
+  await expect.poll(async () => (await subscribes()).length, { timeout: 20_000 }).toBe(1);
+  expect((await subscribes())[0]).toEqual(["track", "Subscribe", { content_ids: ["growth"], value: 75_000, currency: "ARS" }, { eventID: "e2e-preapproval-1" }]);
+  await expect(page).toHaveURL(/\/pricing$/);
+  await page.waitForTimeout(800);
+  expect(await pageViews()).toHaveLength(1); // limpiar la URL no suma otro PageView
+  expect(await subscribes()).toHaveLength(1);
+  await page.screenshot({ path: "test-results/meta-pixel-subscribe.png" });
+
+  // Mismo preapproval otra vez (recarga con los params): no se envía un segundo Subscribe.
+  await page.goto("/pricing?mp_subscribed=growth&mp_ref=e2e-preapproval-1");
+  await expect(page).toHaveURL(/\/pricing$/);
+  await expect.poll(async () => (await calls()).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(1_000);
+  expect(await subscribes()).toHaveLength(0);
+
+  // Sin params (o con ref inválido) tampoco hay Subscribe.
+  await page.goto("/pricing?mp_subscribed=growth&mp_ref=bad%20ref");
+  await page.waitForTimeout(1_000);
+  expect(await subscribes()).toHaveLength(0);
+});
+
 test("META PIXEL: la política de privacidad menciona Meta Pixel", async ({ page }) => {
   await page.goto("/privacidad");
   await expect(page.getByText("Meta Pixel").first()).toBeVisible();

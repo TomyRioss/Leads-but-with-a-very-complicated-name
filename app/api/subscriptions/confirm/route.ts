@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { withRefreshedSession } from "@/lib/server/auth";
 import { confirmSubscription } from "@/lib/server/subscriptions";
+import { subscribedRedirectPath } from "@/lib/meta-pixel";
 import { session } from "../_shared";
 import { supportBlocked } from "@/lib/server/support-mode";
 
@@ -18,8 +19,10 @@ export async function GET(request: Request) {
   if (!current) return to(current === null ? "/login" : "/pricing");
   if (!PREAPPROVAL_ID.test(preapprovalId)) return to("/pricing");
   try {
-    const status = await confirmSubscription(current.user, preapprovalId);
-    return withRefreshedSession(to(status === "canceled" ? "/pricing" : "/leadtita"), current.token);
+    const { status, planId } = await confirmSubscription(current.user, preapprovalId);
+    // Only an authorized preapproval carries the params the browser turns into one Meta Pixel Subscribe event; pending/paused do not.
+    const target = status === "canceled" ? "/pricing" : status === "authorized" ? subscribedRedirectPath("/leadtita", planId, preapprovalId) : "/leadtita";
+    return withRefreshedSession(to(target), current.token);
   } catch (error) {
     console.error("Subscription confirm failed", error instanceof Error ? error.name : "unknown");
     return to("/pricing");

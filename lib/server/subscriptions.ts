@@ -132,7 +132,7 @@ export async function confirmSubscription(user: { id: string }, preapprovalId: s
   });
   const status = toStoredStatus(remote.status);
   if (status !== row.status) await patch(row.id, { status });
-  return status;
+  return { status, planId: row.plan_id };
 }
 
 /** User-initiated cancel of every live subscription (Mercado Pago first; nothing is stored as cancelled if it refuses). */
