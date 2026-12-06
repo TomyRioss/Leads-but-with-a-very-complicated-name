@@ -335,7 +335,7 @@ async function deleteContacts(ids: string[], fallbackError: string): Promise<Del
 
 /**
  * Contactos registrados con todos sus datos. Acciones compactas por contacto (editar / eliminar con confirmación corta)
- * y selección múltiple con "Seleccionar todos" y "Eliminar (N)" con una sola confirmación, como la tabla de /buscar.
+ * y selección múltiple con "Seleccionar todos" y "Eliminar (N)" con una sola confirmación.
  */
 /** `compact`: una línea de detalle (canal · fecha · nota recortada) para listas paginadas de altura fija. */
 /** `onOpen`: la fila abre el detalle (clic en cualquier parte que no sea el checkbox, editar o eliminar; con teclado, el nombre del lead). */

@@ -20,32 +20,14 @@ const CONFIRM = 2;
 const RESULTS = 3;
 const FAILED = ["cancelled", "expired", "stale"];
 
-// ?tour=1 queda pendiente en la sesión: sobrevive a ChannelSetup y al ida y vuelta de OAuth de Gmail.
-const PENDING_KEY = "leadta:leadtita-onboarding-pending";
-const DONE_KEY = (userId: string) => `leadta:leadtita-onboarding:${userId}`;
-
-/** /buscar llama esto para un usuario sin búsquedas: true una sola vez por usuario y navegador. */
-export function claimLeadtitaTour(userId: string) {
-  try {
-    if (localStorage.getItem(DONE_KEY(userId)) !== null) return false;
-    localStorage.setItem(DONE_KEY(userId), "redirected");
-    return true;
-  } catch { return false; }
-}
-function setPending(value: boolean) {
-  try { if (value) sessionStorage.setItem(PENDING_KEY, "1"); else sessionStorage.removeItem(PENDING_KEY); } catch { /* sin storage: el tour solo abre sin desvíos */ }
-}
-function isPending() {
-  try { return sessionStorage.getItem(PENDING_KEY) === "1"; } catch { return false; }
-}
 /** Estado de la tarjeta de búsqueda más nueva: null si todavía no hay; "pending" | "busy" | "done" | ... */
 function searchState() {
   const cards = document.querySelectorAll<HTMLElement>('[data-onboarding="leadtita-search"]');
   return cards.length ? cards[cards.length - 1].dataset.state ?? "pending" : null;
 }
 
-/** `ready`: el chat ya está en pantalla (ChannelSetup resuelto). */
-export function LeadtitaOnboarding({ ready }: { ready: boolean }) {
+/** Tour de Leadtita: se abre con el botón "?" del chat (LEADTITA_TOUR_EVENT). */
+export function LeadtitaOnboarding() {
   const t = useTranslations("Onboarding.leadtita");
   const common = useTranslations("Onboarding");
   const titleId = useId();
@@ -60,24 +42,7 @@ export function LeadtitaOnboarding({ ready }: { ready: boolean }) {
   if (current === CONFIRM && search === "done") current = RESULTS;
   const config = STEPS[current];
 
-  const close = useCallback(() => { setPending(false); setOpen(false); }, []);
-
-  // ?tour=1 (redirección desde /buscar) se guarda y se limpia de la URL al montar, aunque ChannelSetup esté primero.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("tour") !== "1") return;
-    setPending(true);
-    url.searchParams.delete("tour");
-    window.history.replaceState(null, "", url);
-  }, []);
-
-  // Abre cuando el chat está visible y hay un tour pendiente.
-  useEffect(() => {
-    if (!ready || !isPending()) return;
-    writeMode("generator");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- apertura única al quedar listo el chat; depende de sessionStorage
-    setOpen(true);
-  }, [ready]);
+  const close = useCallback(() => setOpen(false), []);
 
   // Botón "Ver tutorial" del chat: reabre el tour desde el primer paso, aunque ya se haya visto.
   useEffect(() => {

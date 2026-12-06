@@ -53,7 +53,7 @@ type LeadsState = { batchId: string; leads?: Lead[]; error?: string };
 
 const exportLinkClass = "auth-secondary-button ls-button min-h-10! px-3! text-[13px]!";
 
-// Etiquetas de columnas: una sola fuente de verdad, el namespace "Search" (también lo usa /buscar).
+// Etiquetas de columnas: una sola fuente de verdad, el namespace "Search" (también lo usa el export del servidor).
 function useColumnLabel(): LeadColumnLabeler {
   const s = useTranslations("Search");
   return useCallback((key, fallback) => {
@@ -83,7 +83,7 @@ function LeadSpreadsheet({ full, leads, onEnrich, enrichingKey }: { full: boolea
     return Number.isNaN(date.getTime()) ? value : format.dateTime(date, { dateStyle: "medium" });
   };
   const allColumns = getLeadColumns(leads, [], true, columnLabel).filter((column) => column.key !== "address");
-  // Vista simple: mismas columnas esenciales que /buscar (+ WhatsApp junto al teléfono). Completa: todas.
+  // Vista simple: columnas esenciales (+ WhatsApp junto al teléfono). Completa: todas.
   const columns: { key: LeadColumnKey | "whatsapp"; label: string }[] = full ? allColumns : (["name", "phone", "whatsapp", "email", "average_rating", "pain_points"] as const).map((key) =>
     key === "whatsapp"
       ? { key, label: s("columns.whatsapp") }

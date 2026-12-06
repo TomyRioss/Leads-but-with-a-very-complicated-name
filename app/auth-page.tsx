@@ -29,7 +29,7 @@ export function afterAuthPath(locale: string) {
   return getPathname({ href: "/leadtita", locale });
 }
 
-/** /login and /register: the same AuthForm /buscar shows as its gate, with a real URL per mode. */
+/** /login and /register: AuthForm with a real URL per mode. */
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const locale = useLocale();
   const paths = { login: getPathname({ href: "/login", locale }), register: getPathname({ href: "/register", locale }) };
@@ -48,6 +48,6 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     void getSession().then(async (session) => { if (session.user) window.location.replace(await home()); });
   }, [home, locale]);
 
-  // Full navigation (like /buscar's reload) so the app starts from the new session cookie.
+  // Full navigation so the app starts from the new session cookie.
   return <AuthForm initialMode={mode} paths={paths} onAuthenticated={() => void home().then((path) => window.location.assign(path))} />;
 }

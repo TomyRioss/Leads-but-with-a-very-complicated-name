@@ -17,7 +17,7 @@ const OWNER_PATH = /^\/(?:[a-z]{2}\/)?owner(?:\/|$)/;
 
 // One request per page load, shared by the banner and every price display.
 let liveRequest: Promise<LiveCampaigns | null> | null = null;
-export function loadLiveCampaigns() {
+function loadLiveCampaigns() {
   liveRequest ??= fetch("/api/campaigns/live")
     .then((response) => (response.ok ? (response.json() as Promise<LiveCampaigns>) : null))
     .catch(() => null);

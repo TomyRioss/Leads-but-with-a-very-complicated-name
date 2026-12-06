@@ -364,11 +364,6 @@
     "direct": "WhatsApp directo",
     "invalidNumber": "El número no tiene un formato internacional válido."
   },
-  "CellDetails": {
-    "close": "Cerrar detalle",
-    "empty": "Sin información disponible.",
-    "openLink": "Abrir enlace"
-  },
   "LanguageSwitcher": {
     "label": "Cambiar idioma a inglés",
     "title": "English",

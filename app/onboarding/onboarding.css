@@ -1,13 +1,4 @@
-.onboarding-aside { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-@media (min-width: 640px) { .onboarding-aside { align-items: flex-end; } }
-
 [data-onboarding] { scroll-margin-block: 80px 280px; }
-
-.onboarding-launch {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 2px;
-  border: 0; border-radius: 6px; background: none; color: var(--ink-muted); font-size: 12px; cursor: pointer;
-}
-.onboarding-launch:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 
 .onboarding-spotlight {
   position: fixed; z-index: 60; border-radius: 14px; pointer-events: none;
@@ -55,7 +46,6 @@
   .onboarding-card { top: auto; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; width: auto; }
   .onboarding-button { min-height: 44px; flex: 1; }
   .onboarding-skip { min-height: 44px; padding: 0 8px; }
-  .onboarding-launch { min-height: 44px; }
   /* Deja espacio para poder desplazar el último paso por encima de la tarjeta inferior. */
   body:has(.onboarding-card) { padding-bottom: 300px; }
 }

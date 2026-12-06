@@ -392,7 +392,7 @@ Before the final response, run one reporting pass. If candidates remain, from th
 
 ## Proyecto
 
-Leadta: buscador de leads de Google Maps (Apify) con asistente IA (Leadtita), Lead Suite (CRM liviano), búsqueda de personas, integraciones Google/WhatsApp, servidor MCP y suscripciones Mercado Pago.
+Leadta: buscador de leads de Google Maps (Apify) con asistente IA (Leadtita), Lead Suite (CRM liviano), integraciones Google/WhatsApp, servidor MCP y suscripciones Mercado Pago.
 
 ### Comandos
 
@@ -403,8 +403,8 @@ Leadta: buscador de leads de Google Maps (Apify) con asistente IA (Leadtita), Le
 
 ### Estructura
 
-- `app/[locale]/`: páginas (next-intl; `es` default sin prefijo, `en`). Rutas: `/`, `pricing`, `blog`, `login`, `register`, `verificar`, `restablecer`, `leadtita`, `lead-suite`, `buscar`, `personas`, `historial`, `integraciones`, `oauth/authorize`, `owner`, `terminos`, `privacidad`.
-- `app/api/`: route handlers delgados (auth, search, export, lead-suite, leadtita, people, owner, integrations, oauth, mcp, mercadopago, subscriptions, scheduled).
+- `app/[locale]/`: páginas (next-intl; `es` default sin prefijo, `en`). Rutas: `/`, `pricing`, `blog`, `login`, `register`, `verificar`, `restablecer`, `leadtita`, `lead-suite`, `historial`, `integraciones`, `oauth/authorize`, `owner`, `terminos`, `privacidad`.
+- `app/api/`: route handlers delgados (auth, search, export, lead-suite, leadtita, owner, integrations, oauth, mcp, mercadopago, subscriptions, scheduled).
 - `lib/`: dominio compartido; `lib/server/`: casos de uso y adaptadores (PocketBase, Apify, Google, WhatsApp, Mercado Pago, email).
 - `messages/`: traducciones por área (`<area>/es.json`, `en.json`).
 - `pb_migrations/`: migraciones PocketBase (se aplican al reiniciar en el VPS). `deploy/`: docker compose del VPS. `services/whatsapp-worker`: worker Baileys.
@@ -413,7 +413,7 @@ Leadta: buscador de leads de Google Maps (Apify) con asistente IA (Leadtita), Le
 ### Convenciones
 
 - Límites y constantes en código, no en `.env`.
-- Shells estáticos (lead-suite, personas) resuelven la sesión en cliente vía `/api/auth/me`.
+- Shells estáticos (lead-suite) resuelven la sesión en cliente vía `/api/auth/me`.
 - Rate limit en memoria por instancia (`lib/server/rate-limit.ts`).
 - Deploy: app por Vercel CLI; PocketBase y worker en `hermes-vps`.
 - Mapa de funcionalidades: `docs/FEATURE-MAP.md` (gitignoreado con `/docs/`).

@@ -30,7 +30,7 @@ export function LeadtitaChat() {
       {setup?.needed
         ? <ChannelSetup channels={setup} onDone={() => setSetup({ ...setup, needed: false })} />
         : setup ? <><LeadSuiteChat variant="page" /><LeadsSidebar /></> : null}
-      <LeadtitaOnboarding ready={Boolean(setup && !setup.needed)} />
+      <LeadtitaOnboarding />
     </>
   );
 }

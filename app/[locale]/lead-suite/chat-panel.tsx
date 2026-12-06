@@ -271,7 +271,7 @@ function cleanWebsite(raw: string): { href: string; label: string } | null {
 }
 
 /** One lead row in the result card and the batch modal (from the confirm preview or the full /api/leads list). */
-/** enriched: the email/social enrichment already ran on this lead (same rule as /buscar). analyzed: the pain analysis ran, even if it found nothing. */
+/** enriched: the email/social enrichment already ran on this lead. analyzed: the pain analysis ran, even if it found nothing. */
 type RowLead = { id: string; name: string; phone: string; whatsapp: string; email: string; socialProfiles: string; category: string; address: string; website: string; websiteKnown: boolean; pains: Pain[]; proposals: Proposal[]; enriched: boolean; analyzed: boolean; saved: boolean; whatsappStatus: "" | "verified" | "none" };
 const rowFromPreview = (lead: LeadPreview): RowLead => ({ ...lead, category: "", address: "", website: "", websiteKnown: false, pains: [], proposals: [], enriched: false, analyzed: false, saved: false, whatsappStatus: "" });
 /** Lead rows: the container (@container on the list) decides the layout, not the viewport. >= 40rem: dense table-like row with a fixed action column; below: stacked card with a full-width, touch-sized action bar. */
@@ -286,7 +286,7 @@ const LEGACY_WEB_TEXT = new Set([
 ]);
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 
-/** Pains (with their sources: label, real quote, link) and proposals of an analyzed lead; same data /buscar shows. */
+/** Pains (with their sources: label, real quote, link) and proposals of an analyzed lead. */
 function painsOf(lead: Pick<Lead, "pain_points" | "pain_points_detail">): { pains: Pain[]; proposals: Proposal[] } {
   const detail = lead.pain_points_detail;
   const tags = detail?.tags?.length ? detail.tags : (lead.pain_points ?? "").split(";").map((tag) => tag.trim()).filter(Boolean);

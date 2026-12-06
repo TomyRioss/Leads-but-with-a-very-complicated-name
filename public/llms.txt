@@ -43,7 +43,7 @@ Available in Spanish (default, no URL prefix) and English (under `/en`).
 - Scopes:
   - `read`: read leads, batches, contacts, message models, stats and account.
   - `write`: create and edit leads, contacts, message models and the commercial profile; delete records.
-  - `credits`: actions that spend credits (business and people searches, batch filters, paid pain analysis).
+  - `credits`: actions that spend credits (business searches, batch filters, paid pain analysis).
   - `send`: send emails and WhatsApp messages and create meetings.
 - Rate limit: 60 calls per minute per connection.
 - Tokens: access token valid 1 hour; refresh token valid 30 days.

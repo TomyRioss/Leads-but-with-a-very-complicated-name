@@ -1,46 +1,10 @@
 {
   "Onboarding": {
-    "launch": "Ver tutorial",
-    "launchLabel": "Ver el tutorial de la primera búsqueda",
     "skip": "Omitir tutorial",
     "back": "Atrás",
     "next": "Siguiente",
     "finish": "Finalizar",
     "stepCounter": "Paso {current} de {total}",
-    "steps": {
-      "lead": {
-        "title": "Qué es un lead",
-        "body": "Un negocio con sus datos de contacto. Busca tu primero en 5 pasos.",
-        "bodyRepeat": "Repasa la búsqueda en 5 pasos, con un lote de 5 leads."
-      },
-      "keywords": {
-        "title": "Elige qué buscar",
-        "body": "Escribe el rubro, por ejemplo «estudios contables».",
-        "hint": "Escribe al menos una keyword."
-      },
-      "location": {
-        "title": "Elige dónde buscar",
-        "body": "Elige el país. Provincia y ciudad son opcionales.",
-        "hint": "Elige un país."
-      },
-      "count": {
-        "title": "Cantidad: 1",
-        "body": "Tu primera búsqueda trae 1 lead por 2 créditos.",
-        "titleRepeat": "Cantidad: 5",
-        "bodyRepeat": "Lote mínimo de 5 leads: {credits} créditos."
-      },
-      "launch": {
-        "title": "Lanza la búsqueda",
-        "body": "Toca «Buscar leads».",
-        "searching": "Buscando tu lead…",
-        "failed": "Sin resultados. Cambia la keyword o la zona."
-      },
-      "results": {
-        "title": "Tu resultado",
-        "body": "Tu lead está en la tabla. Exportalo o analizalo.",
-        "bodyRepeat": "Tus leads están en la tabla. Exportalos o analizalos."
-      }
-    },
     "leadtita": {
       "intro": {
         "title": "Conoce a Leadtita",
