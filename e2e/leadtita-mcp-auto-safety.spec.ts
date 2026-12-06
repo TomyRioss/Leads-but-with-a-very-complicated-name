@@ -129,22 +129,38 @@ test("PELIGRO: varias propuestas MCP corren en serie y mandan un solo seguimient
   expect(last.hidden).toBe(true);
   for (const id of ids) expect(last.content).toContain(`[Resultado de Demo MCP.op_${id}]`);
   expect(last.content.endsWith("\n\nInterpretá este resultado para el usuario y seguí con su tarea.")).toBe(true);
-  expect(last.content.length).toBeLessThanOrEqual(2000);
+  expect(last.content.length).toBeLessThanOrEqual(500_000);
   // Used operations stay collapsed: three rows, no raw answers in the chat.
   await expect(cards(page).getByRole("button", { expanded: false })).toHaveCount(3);
   await expect(cards(page).getByText("Datos que se enviarán")).toHaveCount(0);
 });
 
-test("el resultado MCP se recorta a ~1500 caracteres y el seguimiento va oculto", async ({ page }) => {
+test("un resultado MCP grande pasa entero y el seguimiento va oculto", async ({ page }) => {
   const { chatCalls } = await openChat(page, "ask", {
     chat: (call) => call === 1 ? { reply: "Revisa la operación.", actions: [proposal("a1234567890001")] } : { reply: "Listo." },
-    mcpConfirm: (route) => route.fulfill({ status: 200, json: { result: "Z".repeat(5000), isError: false } }),
+    mcpConfirm: (route) => route.fulfill({ status: 200, json: { result: "Z".repeat(200_000), isError: false } }),
   });
   await page.getByRole("button", { name: "Enviar y ejecutar" }).click();
   await expect.poll(() => chatCalls.length).toBe(2);
   const last = chatCalls[1].messages.at(-1)!;
   expect(last.hidden).toBe(true);
-  expect(last.content.match(/Z/g)?.length).toBe(1500);
+  expect(last.content.match(/Z/g)?.length).toBe(200_000);
+  expect(last.content).not.toContain("[truncated");
+});
+
+test("un resultado MCP sobre el tope se corta con un aviso explícito para el modelo", async ({ page }) => {
+  const { chatCalls } = await openChat(page, "ask", {
+    chat: (call) => call === 1 ? { reply: "Revisa la operación.", actions: [proposal("a1234567890001")] } : { reply: "Listo." },
+    mcpConfirm: (route) => route.fulfill({ status: 200, json: { result: "Z".repeat(700_000), isError: false } }),
+  });
+  await page.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect.poll(() => chatCalls.length).toBe(2);
+  const last = chatCalls[1].messages.at(-1)!;
+  expect(last.hidden).toBe(true);
+  expect(last.content.length).toBeLessThanOrEqual(500_000);
+  expect(last.content.match(/Z/g)!.length).toBeGreaterThan(240_000);
+  expect(last.content).toMatch(/\[truncated: showing the first \d+ of 700000 characters\./);
+  expect(last.content.endsWith("\n\nInterpretá este resultado para el usuario y seguí con su tarea.")).toBe(true);
 });
 
 test("unknown_outcome: avisa que puede haberse aplicado, sin reintento ni seguimiento", async ({ page }) => {

@@ -7,14 +7,15 @@ import { errorTranslator, resolveLocale } from "@/lib/server/locale";
 import { CustomMcpSchemaError, DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
 import { isMessageModelPresetId } from "@/lib/message-model-presets";
 import { ChatTurnResultError, claimChatTurn, finishChatTurn, type ChatTurnOutcome } from "@/lib/server/leadtita-chat-turns";
+import { CHAT_MAX_BODY_BYTES } from "@/lib/leadtita-limits";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 
 // Vercel's maximum (Pro/Enterprise, Fluid Compute); the turn budget (lib/leadtita-limits.ts) ends 15 s earlier.
 export const maxDuration = 800;
-// Attachment contexts (CSV rows up to 2,000 per file) travel with the conversation.
-const MAX_BODY_BYTES = 3_000_000;
+// Attachment contexts (CSV rows up to 2,000 per file) and MCP results travel with the conversation. The cap is in UTF-8 bytes and stays under Vercel's 4.5 MB function payload limit.
+const MAX_BODY_BYTES = CHAT_MAX_BODY_BYTES;
 const CONTEXT_FULL = "context_full";
 // OpenRouter/provider wording when the prompt exceeds the model's context window.
 const CONTEXT_ERROR = /context (?:length|window)|maximum context|too many tokens|prompt is too long|reduce the length/i;
@@ -43,8 +44,10 @@ export async function POST(request: Request) {
 
   let body: { conversationId?: unknown; turnId?: unknown; messages?: unknown; timeZone?: unknown; mode?: unknown; salesChannel?: unknown; permission?: unknown; messageModelId?: unknown; messageModelChoiceMade?: unknown };
   try {
+    // Declared size first (no read of a huge body), then the real UTF-8 size.
+    if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return NextResponse.json({ error: t("invalidRequestBody"), code: CONTEXT_FULL }, { status: 413 });
     const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) return NextResponse.json({ error: t("invalidRequestBody"), code: CONTEXT_FULL }, { status: 413 });
+    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return NextResponse.json({ error: t("invalidRequestBody"), code: CONTEXT_FULL }, { status: 413 });
     body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: t("invalidRequestBody"), code: "invalid_request" }, { status: 400 });

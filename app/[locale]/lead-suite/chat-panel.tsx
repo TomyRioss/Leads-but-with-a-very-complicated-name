@@ -29,6 +29,7 @@ import { useTeamAccess } from "@/app/team-access";
 import { Link } from "@/i18n/navigation";
 import { humanizeOperation } from "@/lib/mcp-display";
 import { MCP_CHAIN_LIMIT, MCP_RESULT_FOOTER } from "@/lib/leadtita-trust";
+import { MAX_MCP_FOLLOWUP_CHARS, MAX_MCP_RESULT_CHARS, truncateWithMarker } from "@/lib/leadtita-limits";
 import { McpArguments, McpUsageCard } from "./mcp-view";
 
 import { ChannelsControl, ChatControls, OPEN_CHANNEL_CONNECT_EVENT, type LeadtitaMode, type LeadtitaSalesChannel } from "./chat-controls";
@@ -452,14 +453,12 @@ function withRecentAttachments(history: ChatMessage[]) {
   }).reverse();
 }
 const MAX_CHARS = 2000;
-/** Per external MCP result fed back to the model; the whole follow-up also fits in one chat message (MAX_CHARS). */
-const MCP_RESULT_MAX_CHARS = 1500;
 
-/** One hidden user turn with every MCP result of a batch: header + trimmed body each, a single footer, <= MAX_CHARS. */
+/** One hidden user turn with every MCP result of a batch: header + body each (cut with a marker over its share), a single footer, <= MAX_MCP_FOLLOWUP_CHARS (what the server accepts for MCP results). */
 function mcpFollowUpContent(results: { header: string; body: string }[]) {
   const fixed = results.reduce((total, item) => total + item.header.length, 0) + (results.length - 1) * 2 + MCP_RESULT_FOOTER.length;
-  const budget = Math.max(0, Math.min(MCP_RESULT_MAX_CHARS, Math.floor((MAX_CHARS - fixed) / results.length)));
-  return results.map((item) => item.header + item.body.slice(0, budget)).join("\n\n") + MCP_RESULT_FOOTER;
+  const budget = Math.max(0, Math.min(MAX_MCP_RESULT_CHARS, Math.floor((MAX_MCP_FOLLOWUP_CHARS - fixed) / results.length)));
+  return results.map((item) => item.header + truncateWithMarker(item.body, budget)).join("\n\n") + MCP_RESULT_FOOTER;
 }
 
 

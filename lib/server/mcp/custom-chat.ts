@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
+import { MAX_MCP_RESULT_CHARS, truncateWithMarker } from "@/lib/leadtita-limits";
 import type { McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
 import type { BusinessScope } from "@/lib/business-scope";
 import { getCustomMcpCredentials, loadCustomMcpDiscovery, RECORD_ID, type CustomMcpConnection, type CustomMcpCredentials } from "@/lib/server/mcp/custom-connections";
@@ -23,8 +24,6 @@ const MAX_TOOLS_BUDGET_BYTES = 40_000;
 const MAX_SCHEMA_DEPTH = 24;
 const PROPOSAL_TTL_MS = 10 * 60_000;
 const MAX_ARGUMENT_BYTES = 10_000;
-/** Text returned to the chat after a confirmed call. */
-const MAX_RESULT_CHARS = 1_500;
 const quote = (value: string) => JSON.stringify(value);
 
 export type CustomMcpProposalAction = {
@@ -357,6 +356,8 @@ export async function confirmCustomMcpProposal(input: { actorId: string; convers
       .replace(/\b(authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret)\s*([:=])\s*[^\s,;]+/gi, "$1$2 [redacted]")
       .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]")
       .replace(secret ? new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g") : /(?!) /g, "[redacted]"))
-    .join("\n").trim().slice(0, MAX_RESULT_CHARS);
-  return { text: result || (record.isError === true ? "The MCP server reported an error." : "The MCP tool completed without a text result."), isError: record.isError === true };
+    .join("\n").trim();
+  // Text returned to the chat after a confirmed call: over the cap it ends with a marker that tells the model the output is incomplete.
+  const text = truncateWithMarker(result, MAX_MCP_RESULT_CHARS);
+  return { text: text || (record.isError === true ? "The MCP server reported an error." : "The MCP tool completed without a text result."), isError: record.isError === true };
 }

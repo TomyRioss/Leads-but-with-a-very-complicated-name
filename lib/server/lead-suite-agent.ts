@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { hasTimeForAnotherAttempt, isChatContentWithinLimit, MODEL_CALL_MAX_ATTEMPTS, modelCallTimeoutMs } from "@/lib/leadtita-limits";
+import { completionTokenCap, isChatContentWithinLimit, MAX_TOOL_RESULT_CHARS, modelCallTimeoutMs, truncateWithMarker } from "@/lib/leadtita-limits";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
@@ -118,9 +118,6 @@ export type ConfirmedChange = {
 export const MAX_CHAT_MESSAGES = 25;
 export const DEFAULT_TIME_ZONE = "America/Argentina/Buenos_Aires";
 const MODEL = "deepseek/deepseek-v4.1-flash-1017";
-const MAX_CONTEXT_TOKENS = 256_000;
-const MAX_COMPLETION_TOKENS = 100_000;
-const CONTEXT_OVERHEAD_RESERVE = 4_096;
 const MAX_TOOL_CALLS_PER_TURN = 100;
 const MAX_TOOL_ITERATIONS = MAX_TOOL_CALLS_PER_TURN;
 const MAX_TOOL_CALLS_PER_RESPONSE = 5;
@@ -664,10 +661,10 @@ export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessSc
 
 /** `noTools`: the turn's tool budget is spent, so the model must answer in text (tool_choice "none"). */
 async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false, conversationId?: string, turnStartedAt = Date.now()) {
-  // UTF-8 bytes provide a conservative upper bound on text tokens; reserve space for provider chat wrappers.
+  // Token budget (lib/leadtita-limits.ts): prompt tokens estimated from the UTF-8 size of the request, the rest of the 1M context is the completion cap.
   const promptBytes = Buffer.byteLength(JSON.stringify({ messages, tools }), "utf8");
-  const availableCompletionTokens = MAX_CONTEXT_TOKENS - promptBytes - CONTEXT_OVERHEAD_RESERVE;
-  if (availableCompletionTokens < 16) throw new Error("context_full");
+  const maxTokens = completionTokenCap(promptBytes);
+  if (maxTokens === null) throw new Error("context_full");
   const body = JSON.stringify({
     model: MODEL,
     // No provider sort/order (they bypass sticky routing); stable session_id keeps the conversation on the provider with the warm cache.
@@ -677,21 +674,12 @@ async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFun
     messages,
     // Reasoning tokens count against max_tokens: with 600 an analytical turn could spend it all thinking and return no text.
     reasoning: { effort: "low" },
-    // Keep input and the completion cap inside the configured 256k context budget.
-    max_tokens: Math.min(MAX_COMPLETION_TOKENS, availableCompletionTokens),
+    max_tokens: maxTokens,
     temperature: 0.2,
   });
-  // Not streamed: a long answer takes minutes. Exponential timeouts: an attempt that hits its own timer is retried with double the time (20, 40, 80 ... s) until the turn budget is spent.
-  for (let attempt = 0; ; attempt += 1) {
-    const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now(), attempt));
-    try {
-      return await requestModel(apiKey, body, signal ? AbortSignal.any([signal, timeout]) : timeout, userId);
-    } catch (error) {
-      // Only our own timer retries: never a user abort (signal) nor an HTTP/model error.
-      const timedOut = timeout.aborted && !signal?.aborted;
-      if (!timedOut || attempt + 1 >= MODEL_CALL_MAX_ATTEMPTS || !hasTimeForAnotherAttempt(turnStartedAt, Date.now())) throw error;
-    }
-  }
+  // Not streamed (a long answer takes minutes) and never retried: one call whose timeout is what is left of the 785 s turn.
+  const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now()));
+  return requestModel(apiKey, body, signal ? AbortSignal.any([signal, timeout]) : timeout, userId);
 }
 
 async function requestModel(apiKey: string, body: string, signal: AbortSignal, userId?: string) {
@@ -735,7 +723,8 @@ class RemoteToolsUnavailable extends Error {
 
 /** Tool results that carry third-party text go to the model inside a delimited untrusted-data block. */
 const toolMessage = (name: string, result: unknown) => {
-  const json = JSON.stringify(result).slice(0, 12_000);
+  // Over the cap the model gets an explicit truncation marker instead of a silent cut.
+  const json = truncateWithMarker(JSON.stringify(result), MAX_TOOL_RESULT_CHARS);
   return isUntrustedSourceTool(name) ? untrustedBlock(name, json) : json;
 };
 
@@ -1109,12 +1098,13 @@ export function parseChatMessages(value: unknown): ChatMessage[] | null {
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const { role, content, attachments: rawAttachments } = item as { role?: unknown; content?: unknown; attachments?: unknown };
-    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !isChatContentWithinLimit(role, content) || (role === "user" && !content.trim())) return null;
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string") return null;
+    // `hidden` (or the client's MCP-result header) marks external MCP output fed back as a user turn: untrusted data, allowed a larger size.
+    const hidden = role === "user" && (item as { hidden?: unknown }).hidden === true;
+    if (!isChatContentWithinLimit(role, content, role === "user" && isMcpResultMessage({ role, content, hidden })) || (role === "user" && !content.trim())) return null;
     const attachments = role === "user" ? parseAttachmentContexts(rawAttachments) : rawAttachments === undefined ? [] : null;
     if (!attachments) return null;
     // Action-only assistant turns (like the message-model picker) have no text to send back to the model.
-    // `hidden` (or the client's MCP-result header) marks external MCP output fed back as a user turn: untrusted data.
-    const hidden = role === "user" && (item as { hidden?: unknown }).hidden === true;
     if (content.trim()) out.push({ role, content, ...(attachments.length ? { attachments } : {}), ...(hidden ? { hidden: true as const } : {}) });
   }
   // At most 5 files across the whole conversation (the client keeps the most recent ones).
