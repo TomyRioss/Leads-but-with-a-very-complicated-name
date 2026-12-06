@@ -14,10 +14,11 @@ export const crmUrl = (query: CrmQueryState, extra: Record<string, string>) => {
   return `/api/crm?${params}`;
 };
 
-export const crmListQuery = (query: CrmQueryState & { stage: string; page: number }, fallback: string): Query<CrmPageData> => ({
+/** `stage` es una etapa (General y tableros viejos) o, con `byColumn`, el id de una columna del tablero. */
+export const crmListQuery = (query: CrmQueryState & { stage: string; page: number; byColumn?: boolean }, fallback: string): Query<CrmPageData> => ({
   name: "crm-list",
   params: `${query.mode}|${query.list}|${query.stage}|${query.q}|${query.page}`,
-  fetcher: () => fetchJson<CrmPageData>(crmUrl(query, { page: String(query.page), ...(query.stage ? { stage: query.stage } : {}) }), { validate: (body) => Array.isArray(body.items), fallback }),
+  fetcher: () => fetchJson<CrmPageData>(crmUrl(query, { page: String(query.page), ...(query.stage ? { [query.byColumn ? "column" : "stage"]: query.stage } : {}) }), { validate: (body) => Array.isArray(body.items), fallback }),
 });
 
 /** Kanban: la primera página de las seis etapas en un solo pedido (?board=1). */

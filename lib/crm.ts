@@ -10,6 +10,83 @@ export const isCrmStage = (value: unknown): value is CrmStage => typeof value ==
 /** Valor de leads.contact_status para una etapa (PocketBase guarda "Nuevo" como vacío). */
 export const stageToStatus = (stage: CrmStage): "" | ContactStatus => (stage === "not_contacted" ? "" : stage);
 
+/**
+ * Columnas por tablero (crm_lists.stages, JSON ordenado). Las 4 por defecto de un tablero nuevo llevan `status` y siguen atadas a leads.contact_status (Lead Suite sincroniza);
+ * las que crea el usuario no tienen `status`: la posición del contacto se guarda en leads.crm_column y no toca contact_status. `label` "" = nombre por defecto (traducido).
+ * stages null (tableros viejos) y "General" = las 6 etapas fijas de CRM_STAGES.
+ */
+export const CRM_COLUMN_STATUSES = ["contacted", "replied", "meeting", "won"] as const satisfies readonly ContactStatus[];
+export type CrmColumnStatus = (typeof CRM_COLUMN_STATUSES)[number];
+export const CRM_COLUMNS_MAX = 12;
+export const CRM_COLUMN_LABEL_MAX = 40;
+export type CrmColumn = { id: string; label: string; status?: CrmColumnStatus };
+export const isCrmColumnId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]{1,32}$/.test(value);
+export const defaultCrmColumns = (): CrmColumn[] => CRM_COLUMN_STATUSES.map((status) => ({ id: status, label: "", status }));
+const isColumnStatus = (value: unknown): value is CrmColumnStatus => typeof value === "string" && (CRM_COLUMN_STATUSES as readonly string[]).includes(value);
+
+/**
+ * Valida las columnas que envía el cliente contra las actuales. Las existentes conservan id y status (no se remapean); las nuevas (sin id) son
+ * personalizadas (sin status) y reciben id de `newId`. Máx 12; etiqueta de 1 a 40 (una columna con status puede dejarla vacía = nombre por defecto). null = inválido.
+ */
+export function parseCrmColumns(raw: unknown, current: readonly CrmColumn[], newId: () => string): CrmColumn[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > CRM_COLUMNS_MAX) return null;
+  const out: CrmColumn[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return null;
+    const { id, label, status } = item as Record<string, unknown>;
+    if (typeof label !== "string") return null;
+    const text = label.replace(/\s+/g, " ").trim();
+    if (text.length > CRM_COLUMN_LABEL_MAX) return null;
+    if (id === undefined) {
+      if (status !== undefined || !text) return null;
+      let fresh = newId();
+      while (seen.has(fresh) || current.some((column) => column.id === fresh)) fresh = newId();
+      seen.add(fresh);
+      out.push({ id: fresh, label: text });
+      continue;
+    }
+    const known = current.find((column) => column.id === id);
+    if (!known || seen.has(known.id) || (status ?? undefined) !== known.status) return null;
+    if (!known.status && !text) return null;
+    seen.add(known.id);
+    out.push(known.status ? { id: known.id, label: text, status: known.status } : { id: known.id, label: text });
+  }
+  return out;
+}
+
+/** crm_lists.stages guardado → columnas o null (sin el campo, vacío o roto = tablero viejo con las 6 etapas fijas). */
+export function readCrmColumns(raw: unknown): CrmColumn[] | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > CRM_COLUMNS_MAX) return null;
+  const out: CrmColumn[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return null;
+    const { id, label, status } = item as Record<string, unknown>;
+    if (!isCrmColumnId(id) || typeof label !== "string" || out.some((column) => column.id === id)) return null;
+    if (status === undefined || status === null || status === "") out.push({ id, label });
+    else if (isColumnStatus(status)) out.push({ id, label, status });
+    else return null;
+  }
+  return out;
+}
+
+/**
+ * Filtro de PocketBase con los leads de una columna del tablero (null si la columna no existe).
+ * Con columnas personalizadas, una columna con status solo toma los leads sin crm_column. La primera columna además agrupa (solo para mostrar, sin tocar datos)
+ * a los leads cuyo status no tiene columna ("Nuevo", o el de una columna borrada) o que no están en una columna propia; "Perdido" no se muestra.
+ */
+export function crmColumnClause(columns: readonly CrmColumn[], columnId: string): string | null {
+  const index = columns.findIndex((column) => column.id === columnId);
+  if (index < 0) return null;
+  const column = columns[index];
+  const custom = columns.some((item) => !item.status);
+  const q = (value: string) => JSON.stringify(value);
+  const own = column.status ? (custom ? `(contact_status = ${q(column.status)} && crm_column = "")` : `contact_status = ${q(column.status)}`) : `crm_column = ${q(column.id)}`;
+  if (index > 0) return own;
+  const orphan = [custom ? `crm_column = ""` : "", `contact_status != "lost"`, ...columns.flatMap((item) => (item.status ? [`contact_status != ${q(item.status)}`] : []))].filter(Boolean).join(" && ");
+  return `(${own} || (${orphan}))`;
+}
+
 /** "mine" = Mi CRM (lo que cargó el actor); "unified" = CRM unificado (todo el negocio activo), solo para quien ve todos los leads. */
 export const CRM_MODES = ["mine", "unified"] as const;
 export type CrmMode = (typeof CRM_MODES)[number];
@@ -38,6 +115,8 @@ export type CrmContact = {
   phone: string;
   category: string;
   stage: CrmStage;
+  /** Columna propia del tablero (leads.crm_column); "" = la que corresponde a su etapa. */
+  columnId: string;
   /** "" = General. */
   listId: string;
   /** Último contacto registrado (leads.last_contacted_at). */
@@ -51,13 +130,14 @@ export type CrmContact = {
   sellerId: string;
   sellerName: string;
 };
-export type CrmList = { id: string; name: string; /** Creada por quien consulta. */ mine: boolean };
+/** columns null = tablero viejo (6 etapas fijas). */
+export type CrmList = { id: string; name: string; /** Creada por quien consulta. */ mine: boolean; columns: CrmColumn[] | null };
 export type CrmNote = { id: string; body: string; authorName: string; mine: boolean; created: string };
 export type CrmPage = { mode: CrmMode; canUnify: boolean; items: CrmContact[]; page: number; totalPages: number; totalItems: number; lists: CrmList[] };
 /** Primera página de una etapa del kanban. */
 export type CrmBoardColumn = { items: CrmContact[]; page: number; totalPages: number; totalItems: number };
 /** GET /api/crm?board=1: todas las columnas del kanban en un pedido. */
-export type CrmBoard = { mode: CrmMode; canUnify: boolean; lists: CrmList[]; columns: Record<CrmStage, CrmBoardColumn> };
+export type CrmBoard = { mode: CrmMode; canUnify: boolean; lists: CrmList[]; /** Una entrada por columna del tablero: etapa (tablero viejo/General) o id de columna. */ columns: Record<string, CrmBoardColumn> };
 export type CrmDetail = {
   contact: CrmContact & { email: string; website: string; address: string; fields: CrmCustomField[]; created: string; updated: string };
   notes: CrmNote[];

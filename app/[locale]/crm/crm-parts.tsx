@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { CrmStage } from "@/lib/crm";
+import type { CrmColumn, CrmStage } from "@/lib/crm";
 
 export const TAB_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(color:--ink)";
 export const FIELD_CLASS = `min-h-10 w-full rounded-lg border border-(color:--line) bg-(--paper) px-3 text-sm text-(color:--ink) placeholder:text-(color:--ash-500) ${TAB_FOCUS}`;
@@ -21,10 +21,20 @@ export const STAGE_DOT: Record<CrmStage, string> = {
   not_contacted: "bg-(--ash-400)", contacted: "bg-(--ash-600)", replied: "bg-(--ash-500)", meeting: "bg-(--lime)", won: "bg-(--lime-dark)", lost: "bg-(--ash-300)",
 };
 
-export function StageBadge({ stage }: { stage: CrmStage }) {
+/** `label` reemplaza al nombre de la etapa cuando el tablero tiene columnas propias. */
+export function StageBadge({ stage, label }: { stage: CrmStage; label?: string }) {
   const t = useTranslations("Crm.stages");
-  return <span data-stage={stage} className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STAGE_STYLE[stage]}`}>{t(stage)}</span>;
+  return <span data-stage={stage} className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STAGE_STYLE[stage]}`}>{label ?? t(stage)}</span>;
 }
+
+/** Nombre de una columna de tablero: el que le puso el usuario o, si es una de las 4 por defecto sin renombrar, el traducido. */
+export function useColumnLabel() {
+  const t = useTranslations("Crm.columns");
+  return (column: CrmColumn) => column.label || (column.status ? t(column.status) : "");
+}
+
+/** Punto de color de una columna: el de su etapa o, si es propia, neutro. */
+export const columnDot = (column: CrmColumn) => (column.status ? STAGE_DOT[column.status] : "bg-(--ash-400)");
 
 /** Inicial del contacto en un círculo lima (teléfono si no tiene nombre). */
 export function Avatar({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {

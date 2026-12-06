@@ -2,15 +2,24 @@
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CRM_STAGES, type CrmBoardColumn, type CrmContact, type CrmPage, type CrmStage } from "@/lib/crm";
+import { Settings2 } from "lucide-react";
+import type { CrmBoardColumn, CrmContact, CrmPage, CrmStage } from "@/lib/crm";
 import { requestJson } from "@/app/workspace/workspace-ui";
-import { Avatar, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS, formatRelative } from "./crm-parts";
+import { Avatar, GHOST_BUTTON, TAB_FOCUS, formatRelative } from "./crm-parts";
 import { crmUrl, type CrmBoardData, type CrmQueryState } from "./crm-queries";
 
 const BLANK: CrmBoardColumn = { items: [], page: 1, totalPages: 1, totalItems: 0 };
 
+/** Columna a mostrar: `id` = etapa (General y tableros viejos) o id de columna del tablero. */
+export type KanbanColumn = { id: string; label: string; dot: string };
+
 type Props = {
   query: CrmQueryState;
+  columns: KanbanColumn[];
+  /** Tablero con columnas propias: mover manda { column } y "Cargar más" pide ?column= (en vez de la etapa). */
+  byColumn: boolean;
+  /** Abre "Gestionar columnas" (solo tableros con columnas y con permiso). */
+  onManage?: () => void;
   /** Tablero a mostrar (de la caché SWR del padre); null = todavía sin datos de esta lista. */
   board: CrmBoardData | null;
   /** Cambia el tablero cacheado al instante (arrastre optimista, "Cargar más"); la revalidación lo reconcilia. */
@@ -24,19 +33,18 @@ type Props = {
 };
 
 /** Una columna por etapa; arrastrar una tarjeta a otra columna cambia su etapa (PATCH /api/crm/[id]). */
-export function CrmKanban({ query, board, mutate, activeId, showSeller, onOpen, onError, onMoved }: Props) {
+export function CrmKanban({ query, columns, byColumn, onManage, board, mutate, activeId, showSeller, onOpen, onError, onMoved }: Props) {
   const t = useTranslations("Crm");
-  const stagesT = useTranslations("Crm.stages");
   const locale = useLocale();
-  const [dragging, setDragging] = useState<{ id: string; from: CrmStage } | null>(null);
-  const [over, setOver] = useState<CrmStage | null>(null);
-  const [loadingMore, setLoadingMore] = useState<ReadonlySet<CrmStage>>(new Set());
+  const [dragging, setDragging] = useState<{ id: string; from: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<ReadonlySet<string>>(new Set());
   const loading = board === null;
-  const columnOf = (stage: CrmStage): CrmBoardColumn => board?.columns[stage] ?? BLANK;
+  const columnOf = (key: string): CrmBoardColumn => board?.columns[key] ?? BLANK;
 
-  async function loadMore(stage: CrmStage) {
+  async function loadMore(stage: string) {
     setLoadingMore((current) => new Set(current).add(stage));
-    const result = await requestJson<CrmPage>(crmUrl(query, { stage, page: String(columnOf(stage).page + 1) }));
+    const result = await requestJson<CrmPage>(crmUrl(query, { [byColumn ? "column" : "stage"]: stage, page: String(columnOf(stage).page + 1) }));
     setLoadingMore((current) => { const next = new Set(current); next.delete(stage); return next; });
     if (!result.ok) { onError(); return; }
     mutate((prev) => {
@@ -46,7 +54,7 @@ export function CrmKanban({ query, board, mutate, activeId, showSeller, onOpen, 
     });
   }
 
-  async function drop(to: CrmStage) {
+  async function drop(to: string) {
     const drag = dragging;
     setDragging(null);
     setOver(null);
@@ -59,19 +67,22 @@ export function CrmKanban({ query, board, mutate, activeId, showSeller, onOpen, 
       columns: {
         ...prev.columns,
         [drag.from]: { ...prev.columns[drag.from], items: prev.columns[drag.from].items.filter((item) => item.id !== drag.id), totalItems: Math.max(0, prev.columns[drag.from].totalItems - 1) },
-        [to]: { ...prev.columns[to], items: [{ ...card, stage: to }, ...prev.columns[to].items], totalItems: prev.columns[to].totalItems + 1 },
+        [to]: { ...prev.columns[to], items: [{ ...card, stage: byColumn ? card.stage : (to as CrmStage) }, ...prev.columns[to].items], totalItems: prev.columns[to].totalItems + 1 },
       },
     }));
-    const result = await requestJson<{ ok: boolean }>(`/api/crm/${encodeURIComponent(drag.id)}`, { method: "PATCH", body: JSON.stringify({ stage: to }) });
+    const result = await requestJson<{ ok: boolean }>(`/api/crm/${encodeURIComponent(drag.id)}`, { method: "PATCH", body: JSON.stringify(byColumn ? { column: to } : { stage: to }) });
     if (!result.ok) onError();
     onMoved();
   }
 
   return (
     <div>
-      <p className="mb-2 text-xs text-(color:--muted)">{t("dragHint")}</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-(color:--muted)">{t("dragHint")}</p>
+        {onManage ? <button type="button" data-manage-columns="" className={`${GHOST_BUTTON} min-h-9! px-2.5! text-xs!`} onClick={onManage}><Settings2 size={14} aria-hidden="true" />{t("columnsManage")}</button> : null}
+      </div>
       <div className="flex gap-3 overflow-x-auto pb-3" role="list" aria-label={t("viewKanban")}>
-        {CRM_STAGES.map((stage) => {
+        {columns.map(({ id: stage, label, dot }) => {
           const column = columnOf(stage);
           const isOver = over === stage && dragging !== null && dragging.from !== stage;
           return (
@@ -79,15 +90,15 @@ export function CrmKanban({ query, board, mutate, activeId, showSeller, onOpen, 
               key={stage}
               role="listitem"
               data-stage-column={stage}
-              aria-label={`${stagesT(stage)} (${column.totalItems})`}
+              aria-label={`${label} (${column.totalItems})`}
               onDragOver={(event) => { if (dragging) { event.preventDefault(); setOver(stage); } }}
               onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver((current) => (current === stage ? null : current)); }}
               onDrop={(event) => { event.preventDefault(); void drop(stage); }}
               className={`flex max-h-[calc(100dvh-18rem)] min-h-64 w-64 shrink-0 flex-col rounded-xl border bg-(--ash-50) ${isOver ? "border-(color:--lime-dark) bg-(--lime)/15" : "border-(color:--line)"}`}
             >
               <header className="flex items-center gap-2 px-3 py-2.5">
-                <span aria-hidden="true" className={`size-2.5 rounded-full ${STAGE_DOT[stage]}`} />
-                <h3 className="min-w-0 flex-1 truncate text-sm font-bold text-(color:--ink)">{stagesT(stage)}</h3>
+                <span aria-hidden="true" className={`size-2.5 rounded-full ${dot}`} />
+                <h3 className="min-w-0 flex-1 truncate text-sm font-bold text-(color:--ink)">{label}</h3>
                 <span className="rounded-full bg-(--ash-200) px-2 py-0.5 text-xs font-semibold text-(color:--ash-700)" data-column-count="">{column.totalItems}</span>
               </header>
               <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
@@ -119,7 +130,7 @@ export function CrmKanban({ query, board, mutate, activeId, showSeller, onOpen, 
                 })}
                 {!column.items.length ? (
                   <li className="grid flex-1 place-items-center rounded-lg border border-dashed border-(color:--ash-300) px-2 py-6 text-center text-xs text-(color:--muted)">
-                    {loading ? t("loading") : isOver ? t("columnDrop", { stage: stagesT(stage) }) : t("columnEmpty")}
+                    {loading ? t("loading") : isOver ? t("columnDrop", { stage: label }) : t("columnEmpty")}
                   </li>
                 ) : null}
                 {column.page < column.totalPages ? (

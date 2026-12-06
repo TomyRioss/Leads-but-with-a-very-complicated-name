@@ -140,6 +140,31 @@
     "listShared": "De otro vendedor",
     "listNew": "Nueva lista",
     "listRenameAria": "Renombrar la lista {name}",
-    "listDeleteAria": "Eliminar la lista {name}"
+    "listDeleteAria": "Eliminar la lista {name}",
+    "columns": {
+      "contacted": "Contactado",
+      "replied": "Respondido",
+      "meeting": "Seguimiento",
+      "won": "Ganado"
+    },
+    "columnsManage": "Gestionar columnas",
+    "columnsTitle": "Columnas del tablero",
+    "columnsHint": "{count} de {max} columnas. Las de color son las etapas de Lead Suite; las que agregues no cambian la etapa del contacto.",
+    "columnsClose": "Cerrar",
+    "columnAdd": "Agregar columna",
+    "columnNew": "Nueva columna",
+    "columnName": "Nombre de la columna",
+    "columnSave": "Guardar",
+    "columnCancel": "Cancelar",
+    "columnRenameAria": "Renombrar la columna {name}",
+    "columnUpAria": "Subir la columna {name}",
+    "columnDownAria": "Bajar la columna {name}",
+    "columnDeleteAria": "Eliminar la columna {name}",
+    "columnRenameField": "Nuevo nombre de {name}",
+    "columnErrorName": "Escribí un nombre de hasta 40 caracteres.",
+    "columnErrorLimit": "Llegaste al máximo de columnas.",
+    "columnErrorNotEmpty": "No se puede eliminar \"{name}\": tiene contactos. Movelos a otra columna primero.",
+    "columnErrorLast": "El tablero necesita al menos una columna.",
+    "columnErrorGeneric": "No pudimos guardar las columnas. Probá de nuevo."
   }
 }

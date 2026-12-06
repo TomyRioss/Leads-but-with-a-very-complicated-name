@@ -8,7 +8,7 @@ import { getWhatsAppNumber } from "@/app/whatsapp-contact";
 import { useSwr } from "@/lib/client/use-swr";
 import { PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { crmDetailQuery, invalidateCrmDetail } from "./crm-queries";
-import { Avatar, FIELD_CLASS, GHOST_BUTTON, ICON_BUTTON, StageBadge, TAB_FOCUS, formatDateTime } from "./crm-parts";
+import { Avatar, FIELD_CLASS, GHOST_BUTTON, ICON_BUTTON, StageBadge, TAB_FOCUS, formatDateTime, useColumnLabel } from "./crm-parts";
 
 type Tab = "info" | "activity" | "notes";
 const TABS: Tab[] = ["info", "activity", "notes"];
@@ -30,6 +30,7 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
   const t = useTranslations("Crm.panel");
   const root = useTranslations("Crm");
   const stages = useTranslations("Crm.stages");
+  const columnLabel = useColumnLabel();
   const locale = useLocale();
   const baseId = useId();
   // Ficha cacheada (SWR): reabrir un contacto ya visto se pinta al instante y se revalida en segundo plano.
@@ -57,6 +58,9 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
   }
 
   const contact = detail?.contact;
+  // Tablero con columnas propias: la etapa se elige entre ellas (la actual es la columna propia, la de su etapa o, si ninguna, la primera: igual que el kanban).
+  const columns = contact ? lists.find((item) => item.id === contact.listId)?.columns ?? null : null;
+  const column = contact && columns ? columns.find((item) => item.id === contact.columnId) ?? columns.find((item) => item.status === contact.stage) ?? columns[0] : null;
   const title = contact ? contact.name || contact.phone || root("noName") : "";
   const whatsapp = contact ? getWhatsAppNumber(contact.phone) : null;
   const tabIds = (tabName: Tab) => ({ tab: `${baseId}-tab-${tabName}`, panel: `${baseId}-panel-${tabName}` });
@@ -70,10 +74,10 @@ export function CrmPanel({ leadId, lists, showSeller, onChanged, onClose }: Prop
             <>
               <h2 className="truncate text-lg font-bold tracking-tight text-(color:--ink)">{title}</h2>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <StageBadge stage={contact.stage} />
+                <StageBadge stage={column?.status ?? contact.stage} label={column ? columnLabel(column) : undefined} />
                 <label className="sr-only" htmlFor={`${baseId}-stage`}>{t("stage")}</label>
-                <select id={`${baseId}-stage`} value={contact.stage} onChange={(event) => void patch({ stage: event.target.value })} className={`min-h-8 rounded-md border border-(color:--line) bg-(--paper) px-1.5 text-xs font-semibold text-(color:--ink) ${TAB_FOCUS}`}>
-                  {CRM_STAGES.map((stage) => <option key={stage} value={stage}>{stages(stage)}</option>)}
+                <select id={`${baseId}-stage`} value={column?.id ?? contact.stage} onChange={(event) => void patch(columns ? { column: event.target.value } : { stage: event.target.value })} className={`min-h-8 rounded-md border border-(color:--line) bg-(--paper) px-1.5 text-xs font-semibold text-(color:--ink) ${TAB_FOCUS}`}>
+                  {columns ? columns.map((item) => <option key={item.id} value={item.id}>{columnLabel(item)}</option>) : CRM_STAGES.map((stage) => <option key={stage} value={stage}>{stages(stage)}</option>)}
                 </select>
               </div>
               {contact.phone ? <p className="mt-1 truncate text-sm text-(color:--muted)">{contact.phone}</p> : null}

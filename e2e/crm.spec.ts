@@ -133,6 +133,8 @@ test.describe("CRM sin sesión", () => {
     expect((await request.delete("/api/crm/notes/abcdefghijklmno")).status()).toBe(401);
     expect((await request.post("/api/crm/lists", { data: { name: "VIP" } })).status()).toBe(401);
     expect((await request.patch("/api/crm/lists/abcdefghijklmno", { data: { name: "VIP" } })).status()).toBe(401);
+    expect((await request.patch("/api/crm/lists/abcdefghijklmno", { data: { stages: [{ label: "Demo" }] } })).status()).toBe(401);
+    expect((await request.patch("/api/crm/abcdefghijklmno", { data: { column: "cdemo" } })).status()).toBe(401);
     expect((await request.delete("/api/crm/lists/abcdefghijklmno")).status()).toBe(401);
     expect((await request.post("/api/crm/move", { data: { ids: ["abcdefghijklmno"], list: "general" } })).status()).toBe(401);
   });

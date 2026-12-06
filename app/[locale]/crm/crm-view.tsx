@@ -3,19 +3,20 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import { Columns3, Contact, LayoutList, ListFilter, Search, X } from "lucide-react";
-import { CRM_GENERAL_LIST, CRM_MOVE_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode, type CrmStage } from "@/lib/crm";
+import { CRM_GENERAL_LIST, CRM_MOVE_MAX, CRM_STAGES, canUnifyCrm, type CrmContact, type CrmList, type CrmMode } from "@/lib/crm";
 import { invalidateLeadSuite, useSwr } from "@/lib/client/use-swr";
 import { Link } from "@/i18n/navigation";
 import { readBusinessCache, subscribeBusinesses, useActiveBusinessId } from "@/app/active-business";
 import { useTeamAccess, withMemberBusinesses } from "@/app/team-access";
 import { EmptyState, ErrorBanner, LoadingState, PageHeader, PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
-import { CrmKanban } from "./crm-kanban";
+import { CrmColumnsDrawer } from "./crm-columns";
+import { CrmKanban, type KanbanColumn } from "./crm-kanban";
 import { crmBoardQuery, crmListQuery, type CrmBoardData, type CrmPageData } from "./crm-queries";
 import { CrmDrawer } from "./crm-drawer";
 import { CrmListTabs, MoveToListMenu } from "./crm-lists";
 import { CrmPanel } from "./crm-panel";
 import { CrmTable } from "./crm-table";
-import { FIELD_CLASS, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS } from "./crm-parts";
+import { FIELD_CLASS, GHOST_BUTTON, STAGE_DOT, TAB_FOCUS, columnDot, useColumnLabel } from "./crm-parts";
 
 type View = "list" | "kanban";
 /** Alcance disponible y listas (pestañas): salen de la última respuesta de la lista o del kanban (ambas las traen). */
@@ -55,6 +56,7 @@ function writeView(next: View) {
 function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const t = useTranslations("Crm");
   const stages = useTranslations("Crm.stages");
+  const columnLabel = useColumnLabel();
   const businessList = useSyncExternalStore(subscribeBusinesses, readBusinessCache, () => null);
   const access = useTeamAccess();
   const [mode, setMode] = useState<CrmMode>("mine");
@@ -62,7 +64,8 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const [list, setList] = useState(CRM_GENERAL_LIST);
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
-  const [stage, setStage] = useState<"" | CrmStage>("");
+  const [stage, setStage] = useState("");
+  const [managingColumns, setManagingColumns] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -81,10 +84,14 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
 
   // Clave de la consulta (modo|lista|etapa|búsqueda|página) y alcance (modo|lista|etapa). La caché SWR (lib/client/use-swr.ts) guarda cada respuesta bajo SU clave
   // (usuario + negocio + consulta): una respuesta tardía nunca pisa a la actual y se ve al instante lo ya visto, revalidado en segundo plano.
+  const lists = meta?.lists ?? [];
   const scopeKey = `${mode}|${list}|${stage}`;
   const boardScope = `${mode}|${list}`;
   const errLoad = t("errLoad");
-  const listQuery = useMemo(() => crmListQuery({ mode, list, q, stage, page }, errLoad), [mode, list, q, stage, page, errLoad]);
+  // Tablero con columnas propias (lista con crm_lists.stages): sus columnas reemplazan a las 6 etapas. General y los tableros viejos siguen con CRM_STAGES.
+  const activeList = lists.find((item) => item.id === list);
+  const activeColumns = activeList?.columns ?? null;
+  const listQuery = useMemo(() => crmListQuery({ mode, list, q, stage, page, byColumn: Boolean(activeColumns) }, errLoad), [mode, list, q, stage, page, activeColumns, errLoad]);
   const boardQuery = useMemo(() => crmBoardQuery({ mode, list, q }, errLoad), [mode, list, q, errLoad]);
   // Al hidratar, `view` vale "list" (snapshot del servidor) aunque el navegador guardó "kanban": readView() evita pedir la lista que no se va a ver.
   const stored = readView();
@@ -109,8 +116,10 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
   const reload = useCallback(() => invalidateLeadSuite(), []);
 
   const kanbanQuery = useMemo(() => ({ mode, list, q }), [mode, list, q]);
-  const kanbanTotal = board ? CRM_STAGES.reduce((sum, item) => sum + board.columns[item].totalItems, 0) : undefined;
-  const lists = meta?.lists ?? [];
+  const kanbanColumns: KanbanColumn[] = activeColumns
+    ? activeColumns.map((column) => ({ id: column.id, label: columnLabel(column), dot: columnDot(column) }))
+    : CRM_STAGES.map((item) => ({ id: item, label: stages(item), dot: STAGE_DOT[item] }));
+  const kanbanTotal = board ? kanbanColumns.reduce((sum, item) => sum + (board.columns[item.id]?.totalItems ?? 0), 0) : undefined;
   const canUnify = meta?.canUnify ?? canUnifyCrm(access.role);
   const noBusiness = meta !== null && !meta.businessId;
   const businessName = withMemberBusinesses(businessList?.businesses ?? [], access.memberships).find((item) => item.id === activeBusinessId)?.name ?? "";
@@ -128,7 +137,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
     setActiveId("");
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-contact-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
   }
-  function selectList(id: string) { setList(id); setPage(1); setSelected(new Set()); setInfo(""); }
+  function selectList(id: string) { setList(id); if (activeColumns || lists.find((item) => item.id === id)?.columns) setStage(""); setPage(1); setSelected(new Set()); setInfo(""); }
   function listsChanged() { reload(); }
 
   // Mover la selección (acotada por pedido) a una lista: un POST por tanda de hasta CRM_MOVE_MAX contactos.
@@ -180,7 +189,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
           </div>
           {view === "list" ? (
             <button type="button" aria-expanded={filterOpen} aria-controls="crm-filter" className={`${GHOST_BUTTON} ${stage ? "border-(color:--lime-dark)! bg-(--lime)! text-(color:--ink)!" : ""}`} onClick={() => setFilterOpen((open) => !open)}>
-              <ListFilter size={16} aria-hidden="true" />{t("filter")}{stage ? `: ${stages(stage)}` : ""}
+              <ListFilter size={16} aria-hidden="true" />{t("filter")}{stage ? `: ${kanbanColumns.find((item) => item.id === stage)?.label ?? ""}` : ""}
             </button>
           ) : null}
         </div>
@@ -189,9 +198,9 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
       {showToolbar && view === "list" && filterOpen ? (
         <div id="crm-filter" role="group" aria-label={t("filterStage")} className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-(color:--muted)">{t("filterStage")}</span>
-          {(["", ...CRM_STAGES] as const).map((value) => (
+          {[{ id: "", label: t("filterAll"), dot: "" }, ...kanbanColumns].map(({ id: value, label, dot }) => (
             <button key={value || "all"} type="button" aria-pressed={stage === value} onClick={() => { setStage(value); setPage(1); }} className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-semibold ${stage === value ? "border-(color:--lime-dark) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-700) hover:bg-(--ash-50)"} ${TAB_FOCUS}`}>
-              {value ? <span aria-hidden="true" className={`size-2 rounded-full ${STAGE_DOT[value]}`} /> : null}{value ? stages(value) : t("filterAll")}
+              {value ? <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} /> : null}{label}
             </button>
           ))}
         </div>
@@ -216,7 +225,7 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
             ) : null}
             {info ? <p role="status" data-move-info="" className="mb-3 text-sm font-semibold text-(color:--ink)">{info}</p> : null}
             {view === "kanban" ? (
-              <CrmKanban query={kanbanQuery} board={board} mutate={boardRes.mutate} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onMoved={reload} />
+              <CrmKanban query={kanbanQuery} columns={kanbanColumns} byColumn={Boolean(activeColumns)} onManage={activeColumns && activeList && (activeList.mine || canUnify) ? () => setManagingColumns(true) : undefined} board={board} mutate={boardRes.mutate} activeId={activeId} showSeller={mode === "unified"} onOpen={openContact} onError={onKanbanError} onMoved={reload} />
             ) : loading && !data ? (
               <LoadingState label={t("loading")} />
             ) : data && items.length === 0 ? (
@@ -236,6 +245,9 @@ function CrmBoard({ activeBusinessId }: { activeBusinessId: string }) {
               </>
             ) : null}
           </div>
+          {managingColumns && activeList?.columns ? (
+            <CrmColumnsDrawer list={activeList} onClose={() => setManagingColumns(false)} onChanged={reload} />
+          ) : null}
           {activeId ? (
             <CrmDrawer key={activeId} label={t("panel.label")} onClose={closePanel}>
               <CrmPanel leadId={activeId} lists={lists} showSeller={mode === "unified"} onChanged={reload} onClose={closePanel} />

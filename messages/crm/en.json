@@ -140,6 +140,31 @@
     "listShared": "From another seller",
     "listNew": "New list",
     "listRenameAria": "Rename list {name}",
-    "listDeleteAria": "Delete list {name}"
+    "listDeleteAria": "Delete list {name}",
+    "columns": {
+      "contacted": "Contacted",
+      "replied": "Replied",
+      "meeting": "Follow-up",
+      "won": "Won"
+    },
+    "columnsManage": "Manage columns",
+    "columnsTitle": "Board columns",
+    "columnsHint": "{count} of {max} columns. The colored ones are Lead Suite stages; columns you add do not change a contact's stage.",
+    "columnsClose": "Close",
+    "columnAdd": "Add column",
+    "columnNew": "New column",
+    "columnName": "Column name",
+    "columnSave": "Save",
+    "columnCancel": "Cancel",
+    "columnRenameAria": "Rename column {name}",
+    "columnUpAria": "Move column {name} up",
+    "columnDownAria": "Move column {name} down",
+    "columnDeleteAria": "Delete column {name}",
+    "columnRenameField": "New name for {name}",
+    "columnErrorName": "Enter a name of up to 40 characters.",
+    "columnErrorLimit": "You reached the maximum number of columns.",
+    "columnErrorNotEmpty": "Cannot delete \"{name}\": it has contacts. Move them to another column first.",
+    "columnErrorLast": "The board needs at least one column.",
+    "columnErrorGeneric": "We could not save the columns. Try again."
   }
 }
