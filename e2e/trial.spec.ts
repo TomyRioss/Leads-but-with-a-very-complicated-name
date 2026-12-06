@@ -40,7 +40,7 @@ test("EXPLORAR PROPUESTAS: aviso de 7 días en la vista y en el popup de envío"
     };
   });
   await page.goto("/explorar");
-  const trial = "7 Días de Prueba con $10 USD de uso GRATIS.";
+  const trial = "7 días de prueba con 50 créditos gratis.";
   const view = page.getByRole("region", { name: "Propuestas listas para enviar" });
   await expect(view.getByText("Probá Leadta 7 días gratis")).toBeVisible();
   await expect(view.getByRole("button", { name: "Empezar gratis" })).toBeVisible();
