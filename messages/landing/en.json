@@ -15,12 +15,13 @@
       "aria": "Main navigation",
       "plans": "Pricing",
       "blog": "Blog",
+      "menu": "Menu",
       "login": "Sign in",
       "signup": "Create account"
     },
     "hero": {
       "title": "<green>25 potential clients</green> in 24 hours, <lime>FREE</lime>.",
-      "badges": ["$10 USD in free credits.", "No payment information required."],
+      "badges": ["50 free credits.", "No payment information required."],
       "explore": {
         "modeLabel": "Input type",
         "modeText": "Text",
@@ -30,6 +31,8 @@
         "webLabel": "Your website",
         "webPlaceholder": "Paste your website, e.g. loruppa.com",
         "submit": "Start",
+        "hintWeb": "Paste your full website, e.g. loruppa.com",
+        "hintText": "Tell us what you sell (at least 3 letters)",
         "research": "Run AI research",
         "services": "I sell services",
         "quota": "You reached today's trial limit. <link>Create an account</link> to continue.",
@@ -89,7 +92,7 @@
         }
       ]
     },
-    "closing": {"title": "This one actually works.", "button": "Get US$10 in credits to try it"},
+    "closing": {"title": "This one actually works.", "button": "Get 50 free credits to try it"},
     "footer": {
       "aria": "Leadta links",
       "tagline": "Find. Organize. Move forward.",

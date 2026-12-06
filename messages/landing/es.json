@@ -15,12 +15,13 @@
       "aria": "Navegación principal",
       "plans": "Precios",
       "blog": "Blog",
+      "menu": "Menú",
       "login": "Ingresar",
       "signup": "Crear cuenta"
     },
     "hero": {
       "title": "<green>25 clientes potenciales</green> en 24 horas, <lime>GRATIS</lime>.",
-      "badges": ["$10 USD en créditos gratis.", "Sin información de pago requerida."],
+      "badges": ["50 créditos gratis.", "Sin información de pago requerida."],
       "explore": {
         "modeLabel": "Tipo de entrada",
         "modeText": "Texto",
@@ -30,6 +31,8 @@
         "webLabel": "Tu sitio web",
         "webPlaceholder": "Pega tu web, ej. loruppa.com",
         "submit": "Empezar",
+        "hintWeb": "Pega tu sitio completo, ej. loruppa.com",
+        "hintText": "Escribe qué vendes (al menos 3 letras)",
         "research": "Investigar con IA",
         "services": "Vendo servicios",
         "quota": "Llegaste al límite de pruebas de hoy. <link>Crea una cuenta</link> para seguir.",
@@ -89,7 +92,7 @@
         }
       ]
     },
-    "closing": {"title": "Este sí funciona.", "button": "Obtén US$10 en créditos para probarlo"},
+    "closing": {"title": "Este sí funciona.", "button": "Obtén 50 créditos gratis para probarlo"},
     "footer": {
       "aria": "Enlaces de Leadta",
       "tagline": "Encuentra. Organiza. Avanza.",

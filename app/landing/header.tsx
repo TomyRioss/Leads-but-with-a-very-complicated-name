@@ -3,6 +3,7 @@ import { Link } from "@/i18n/navigation";
 import { BrandLogo } from "@/app/brand-logo";
 import { LanguageSwitcher } from "@/app/language-switcher";
 import { HeaderCta } from "./header-cta";
+import { HeaderMenu } from "./header-menu";
 
 type Current = "home" | "blog" | "pricing" | "other";
 
@@ -20,6 +21,7 @@ export async function LandingHeader({ current = "home" }: { current?: Current })
         <div className="lp-header-actions">
           <LanguageSwitcher />
           <HeaderCta />
+          <HeaderMenu current={current} />
         </div>
       </nav>
     </header>
