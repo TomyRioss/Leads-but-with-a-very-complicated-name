@@ -1,4 +1,4 @@
-import { conversationJson as json, deactivateConversations, getConversation, isClientId, sameOrigin, sessionUserId } from "@/lib/server/leadtita-conversations";
+import { conversationJson as json, conversationJsonStreamed, deactivateConversations, getConversation, isClientId, sameOrigin, sessionUserId } from "@/lib/server/leadtita-conversations";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -10,7 +10,7 @@ export async function GET(request: Request, { params }: Context) {
   if (typeof userId !== "string") return userId;
   try {
     const conversation = await getConversation(userId, id);
-    return conversation ? json({ conversation }) : json({ error: "not_found" }, 404);
+    return conversation ? conversationJsonStreamed({ conversation }) : json({ error: "not_found" }, 404);
   } catch (error) {
     console.error("Leadtita conversation read failed", error instanceof Error ? error.name : "unknown");
     return json({ error: "read_failed" }, 503);

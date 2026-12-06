@@ -2,51 +2,19 @@
 // Every query is scoped to the session user id passed by the route; ids from the request body are never trusted as owner.
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/auth";
+import { ConversationTooLargeError, MAX_STORED_MESSAGES, MAX_TITLE_LENGTH, cleanConversation, isClientId, type StoredServerConversation } from "@/lib/leadtita-conversation-shape";
 import { PocketBaseRequestError, isPocketBaseConfigured, pocketBaseFetch } from "@/lib/server/pocketbase";
+
+// Pure validation lives in lib/leadtita-conversation-shape.ts (re-exported here for the routes).
+export { ConversationTooLargeError, MAX_STORED_MESSAGES, MAX_TITLE_LENGTH, cleanConversation, isClientId };
+export type { StoredServerConversation };
 
 const COLLECTION = "leadtita_conversations";
 export const MAX_LISTED_CONVERSATIONS = 30;
-export const MAX_STORED_MESSAGES = 200;
-export const MAX_TITLE_LENGTH = 200;
-// Collection json maxSize (bytes).
-const MAX_MESSAGES_BYTES = 2_000_000;
-const MAX_EXTRA_BYTES = 500_000;
-const CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export type ConversationSummary = { id: string; title: string; updatedAt: number; messageCount: number };
-export type StoredServerConversation = { id: string; title: string; updatedAt: number; messages: unknown[]; extra?: unknown };
 
 type Row = { id: string; client_id: string; is_active?: boolean; title?: string; messages?: unknown; extra?: unknown; message_count?: number; last_message_at?: string; updated?: string };
-
-export class ConversationTooLargeError extends Error {
-  constructor() {
-    super("Conversation state is too large.");
-    this.name = "ConversationTooLargeError";
-  }
-}
-
-export const isClientId = (value: unknown): value is string => typeof value === "string" && CLIENT_ID.test(value);
-
-const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value ?? null), "utf8");
-
-/**
- * Validates an incoming conversation: keeps the last 200 messages and drops the oldest until they fit the 2 MB column.
- * Returns null when the shape is wrong; throws ConversationTooLargeError when `extra` exceeds its 500 KB column.
- */
-export function cleanConversation(input: unknown, now = Date.now()): StoredServerConversation | null {
-  if (!input || typeof input !== "object") return null;
-  const value = input as Record<string, unknown>;
-  if (!isClientId(value.id) || !Array.isArray(value.messages)) return null;
-  const messages = value.messages.slice(-MAX_STORED_MESSAGES);
-  let size = bytes(messages);
-  while (size > MAX_MESSAGES_BYTES && messages.length) size -= bytes(messages.shift()) + 1;
-  if (!messages.length) return null;
-  const extra = value.extra && typeof value.extra === "object" && !Array.isArray(value.extra) ? value.extra : {};
-  if (bytes(extra) > MAX_EXTRA_BYTES) throw new ConversationTooLargeError();
-  const updatedAt = typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt) ? Math.min(value.updatedAt, now) : now;
-  const title = typeof value.title === "string" ? value.title.trim().slice(0, MAX_TITLE_LENGTH) : "";
-  return { id: value.id, title, updatedAt, messages, extra };
-}
 
 const quote = (value: string) => JSON.stringify(value);
 const pbDate = (ms: number) => new Date(ms).toISOString().replace("T", " ");
@@ -141,6 +109,30 @@ export async function deactivateConversations(userId: string, clientIds: string[
 // ---------- Route helpers (shared by /api/leadtita/conversations and /[id]) ----------
 
 export const conversationJson = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+// Vercel rejects non-streamed responses over 4.5 MB (FUNCTION_PAYLOAD_TOO_LARGE); streamed bodies are not subject to that limit.
+const STREAM_OVER_CHARS = 3_000_000;
+const STREAM_CHUNK_CHARS = 256 * 1024;
+
+/** Like conversationJson, but bodies over ~3 MB are sent as a chunked stream so a huge stored conversation can still be loaded. */
+export function conversationJsonStreamed(body: unknown, status = 200) {
+  const text = JSON.stringify(body);
+  if (text.length <= STREAM_OVER_CHARS) return new NextResponse(text, { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  const encoder = new TextEncoder();
+  let offset = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= text.length) return controller.close();
+      let end = Math.min(offset + STREAM_CHUNK_CHARS, text.length);
+      // Never split a UTF-16 surrogate pair across chunks.
+      const last = text.charCodeAt(end - 1);
+      if (end < text.length && last >= 0xd800 && last <= 0xdbff) end += 1;
+      controller.enqueue(encoder.encode(text.slice(offset, end)));
+      offset = end;
+    },
+  });
+  return new NextResponse(stream, { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
 
 /** Session user id, or a ready error response. */
 export async function sessionUserId(request: Request): Promise<string | NextResponse> {

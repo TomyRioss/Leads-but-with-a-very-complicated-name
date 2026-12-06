@@ -5,8 +5,10 @@
 // Every storage access is guarded; when storage is unavailable or full, a per-tab memory copy keeps the session working.
 // Network errors never break the chat: the conversation stays local and the next save retries.
 
+import { MAX_COMPRESSED_BODY_BYTES, MAX_STORED_MESSAGES } from "@/lib/leadtita-conversation-shape";
+
 export const MAX_CONVERSATIONS = 30;
-export const MAX_STORED_MESSAGES = 200;
+export { MAX_STORED_MESSAGES };
 const PREFIX = "leadta:leadtita-history:";
 
 export type StoredConversation<Message = unknown, Extra = unknown> = {
@@ -45,7 +47,7 @@ export function newConversationId() {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Newest first, capped to 30 conversations of 200 messages; malformed data reads as empty. */
+/** Newest first, capped to 30 conversations of 1000 messages; malformed data reads as empty. */
 export function loadHistory<Message, Extra>(userId: string): LeadtitaHistory<Message, Extra> {
   try {
     const parsed = JSON.parse(read(keyFor(userId)) ?? "null") as LeadtitaHistory<Message, Extra> | null;
@@ -90,6 +92,8 @@ const API = "/api/leadtita/conversations";
 const SAVE_DELAY_MS = 1500;
 // Browsers cap keepalive bodies at 64 KB; bigger saves go as a normal request.
 const KEEPALIVE_MAX_BYTES = 60_000;
+// Vercel rejects request bodies over 4.5 MB, so saves above this size are gzip-compressed (the route detects gzip by magic bytes).
+const GZIP_MIN_CHARS = 100_000;
 
 export type ConversationSummary = { id: string; title: string; updatedAt: number };
 /** History list entry: local and/or server copy; `serverUpdatedAt` is set when the server has it. */
@@ -127,18 +131,54 @@ let pending: { userId: string; conversation: StoredConversation } | null = null;
 let timer: number | undefined;
 let listening = false;
 
+/** gzip of a string via CompressionStream; null when the browser can't (the caller then sends plain JSON). */
+async function gzip(text: string): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === "undefined") return null;
+  try {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+// Conversations the server can't take even compressed (id -> JSON length when it failed). They stay local; the save is not
+// retried until the conversation is smaller than that, so a huge chat never re-compresses and re-uploads on every message.
+const oversized = new Map<string, number>();
+
 async function push(userId: string, conversation: StoredConversation, keepalive = false): Promise<boolean> {
   // The tab switched accounts since this save was scheduled: never write one user's chat into another account.
   if (read(OWNER_KEY) !== userId) return false;
   const hash = contentHash(conversation);
   if (readSync(userId).hashes[conversation.id] === hash) return true;
-  const body = JSON.stringify({ conversation: { ...conversation, messages: conversation.messages.slice(-MAX_STORED_MESSAGES) } });
+  const text = JSON.stringify({ conversation: { ...conversation, messages: conversation.messages.slice(-MAX_STORED_MESSAGES) } });
+  // Known-too-big conversation: kept locally; report "handled" so migration doesn't loop on it.
+  if (text.length >= (oversized.get(conversation.id) ?? Infinity)) return true;
+  let body: string | Uint8Array = text;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (text.length > GZIP_MIN_CHARS) {
+    const packed = await gzip(text);
+    if (read(OWNER_KEY) !== userId) return false;
+    if (packed) {
+      if (packed.byteLength > MAX_COMPRESSED_BODY_BYTES) {
+        oversized.set(conversation.id, text.length);
+        return true;
+      }
+      body = packed;
+      headers["Content-Type"] = "application/gzip";
+    }
+  }
   try {
-    const response = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: keepalive && body.length < KEEPALIVE_MAX_BYTES });
+    const response = await fetch(API, { method: "POST", headers, body: body as BodyInit, keepalive: keepalive && (typeof body === "string" ? body.length : body.byteLength) < KEEPALIVE_MAX_BYTES });
+    if (response.status === 413) {
+      oversized.set(conversation.id, text.length);
+      return true;
+    }
     if (!response.ok) return false;
   } catch {
     return false;
   }
+  oversized.delete(conversation.id);
   updateSync(userId, (state) => { state.hashes[conversation.id] = hash; });
   return true;
 }

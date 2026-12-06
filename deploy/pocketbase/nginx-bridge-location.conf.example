@@ -3,7 +3,7 @@ location ^~ /leadta-pocketbase/ {
         return 404;
     }
 
-    client_max_body_size 10m;
+    client_max_body_size 25m;
     proxy_buffering off;
     proxy_pass http://127.0.0.1:18098/;
     proxy_http_version 1.1;

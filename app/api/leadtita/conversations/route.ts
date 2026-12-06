@@ -1,7 +1,10 @@
+import { MAX_COMPRESSED_BODY_BYTES, MAX_EXTRA_BYTES, MAX_MESSAGES_BYTES } from "@/lib/leadtita-conversation-shape";
+import { BodyTooLargeError, readTextBody } from "@/lib/server/gzip-body";
 import { ConversationTooLargeError, cleanConversation, conversationJson as json, deactivateConversations, listConversations, sameOrigin, sessionUserId, upsertConversation } from "@/lib/server/leadtita-conversations";
 
-// Room for 2 MB of messages + 500 KB of card state + JSON envelope.
-const MAX_BODY_BYTES = 2_600_000;
+// Room for 20 MB of messages + 500 KB of card state + JSON envelope, measured after decompression. Vercel rejects request bodies over
+// 4.5 MB before this runs, so the client sends big saves gzip-compressed (detected by magic bytes; plain JSON still works).
+const MAX_BODY_BYTES = MAX_MESSAGES_BYTES + MAX_EXTRA_BYTES + 100_000;
 
 /** Conversations of the session user, newest first, without messages. `?scope=staff` = the owner assistant's chats. */
 export async function GET(request: Request) {
@@ -24,11 +27,10 @@ export async function POST(request: Request) {
 
   let conversation;
   try {
-    const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) return json({ error: "too_large" }, 413);
+    const raw = await readTextBody(request, { maxRawBytes: MAX_BODY_BYTES, maxCompressedBytes: MAX_COMPRESSED_BODY_BYTES });
     conversation = cleanConversation((JSON.parse(raw) as { conversation?: unknown } | null)?.conversation);
   } catch (error) {
-    if (error instanceof ConversationTooLargeError) return json({ error: "too_large" }, 413);
+    if (error instanceof ConversationTooLargeError || error instanceof BodyTooLargeError) return json({ error: "too_large" }, 413);
     return json({ error: "invalid_body" }, 400);
   }
   if (!conversation) return json({ error: "invalid_body" }, 400);
