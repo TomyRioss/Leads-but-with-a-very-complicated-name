@@ -61,8 +61,6 @@
       "viewAll": "Ver todos en Lead Suite"
     },
     "modeLabel": "Modo",
-    "modeTitle": "Elige cómo ayudarte",
-    "modeHelp": "Elige el enfoque para esta conversación.",
     "salesLabel": "Canales",
     "modes": { "seller": "Vendedor", "generator": "Generador", "planner": "Planificador" },
     "modeHints": {
@@ -222,7 +220,6 @@
     "pageTitle": "Leadtita",
     "greeting": "Hola {name}, ¿cómo te ayudo?",
     "greetingAnonymous": "Hola, ¿cómo te ayudo?",
-    "pageIntroTitle": "¿En qué te ayudo hoy?",
     "creditsMax": "Hasta {count} créditos",
     "free": "Gratis",
     "chargedOnlyDelivered": "Solo se cobran los resultados entregados.",
@@ -542,7 +539,6 @@
       "waConnect": "Conectar WhatsApp",
       "waError": "No se pudo verificar WhatsApp. Prueba de nuevo en un rato.",
       "pains": "Dolores detectados",
-      "noPains": "Sin dolores con evidencia.",
       "viewMore": "Ver más",
       "actions": "Acciones",
       "openInHistory": "Ver el lote en historial",

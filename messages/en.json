@@ -3,7 +3,6 @@
     "continueWithGoogle": "Continue with Google",
     "orContinueWithEmail": "or continue with email",
     "googleLoginFailed": "Google sign-in couldn't be completed. Please try again.",
-    "pricing": "Plans and pricing",
     "registerTitle": "Create your account",
     "loginTitle": "Sign in to Leadta",
     "registerIntro": "Create an account and get 50 free credits. ",
@@ -104,15 +103,8 @@
     "backToLeadta": "Back to Leadta"
   },
   "Pricing": {
-    "session": "Sign in",
     "goToLeadta": "Go to Leadta",
     "call": "Schedule a call",
-    "from": "FROM",
-    "monthly": "scaled to your search volume.",
-    "noSetup": "No setup fees",
-    "noSeatPrice": "No per-user pricing",
-    "monthlyPlan": "A plan for your monthly volume",
-    "supportNote": "// Every plan includes search, analysis, and CSV and XLSX export. Direct support.",
     "vibeTitle": "Start Vibeselling.",
     "vibeLeads": "Automated lead generation and qualification",
     "vibeWhatsapp": "Automated WhatsApp messages",
@@ -122,7 +114,6 @@
     "planPrice": "${price} {currency}",
     "perMonth": "/month",
     "featuredBadge": "Recommended",
-    "popularBadge": "Popular",
     "planCredits": "{credits} credits per month",
     "planLeads": "~{leads} leads per month",
     "planWhatsapp": "{count} WhatsApps per month",
@@ -143,12 +134,7 @@
     "subscribing": "Opening checkout…",
     "errorAlreadySubscribed": "You already have an active plan. Cancel it from your account before switching plans.",
     "errorNotConfigured": "Payments are not available right now. Message us on WhatsApp.",
-    "errorGeneric": "We could not open checkout. Try again in a moment.",
-    "checkoutTitle": "Subscribe",
-    "checkoutClose": "Close",
-    "checkoutLinkError": "Your payment went through, but we could not link it to your account right away. Credits are still added; if you do not see them in a few minutes, contact us.",
-    "abroadCta": "Contact us",
-    "abroadMessage": "Hi, I'm outside Argentina and I'd like a quote for a personalized Leadta plan."
+    "errorGeneric": "We could not open checkout. Try again in a moment."
   },
   "UI": {
     "t_ab880f2011": "Date and time",
@@ -374,33 +360,11 @@
     "label": "Current promotional campaign"
   },
   "CreditsPlans": {
-    "title": "Leadta plans",
-    "close": "Close",
-    "from": "From",
-    "price": "$15 USD",
-    "priceArgentina": "$25,000 ARS",
-    "priceInternational": "$15 USD",
-    "text": "We build your plan around the leads and credits you need. Message us and we will set it up today.",
-    "textArgentina": "We build your plan around the leads and credits you need. Message us and we will set it up today.",
-    "textInternational": "Plans cannot be purchased online outside Argentina. Contact us for a personalized quote.",
-    "cta": "Talk on WhatsApp",
-    "ctaInternational": "Get a custom plan quote",
-    "phone": "or call us at +54 11 3408-3140",
-    "whatsappMessage": "Hi, I am interested in a Leadta plan.",
-    "whatsappMessageArgentina": "Hi, I'm interested in a Leadta plan.",
-    "whatsappMessageInternational": "Hi, I'm outside Argentina and would like a quote for a personalized Leadta plan.",
-    "currentPlan": "Your plan: {plan}",
-    "status": {
-      "authorized": "Active",
-      "paused": "Paused",
-      "pending": "Payment pending"
-    },
     "cancel": "Cancel subscription",
     "cancelConfirm": "The subscription is cancelled: you stop receiving monthly credits and lose the plan's quotas. Credits you already have stay. Are you sure?",
     "cancelYes": "Yes, cancel",
     "cancelNo": "No, keep it",
     "cancelling": "Cancelling…",
-    "cancelled": "Your subscription is cancelled.",
     "cancelError": "We couldn't cancel it. Try again or message us on WhatsApp."
   }
 }

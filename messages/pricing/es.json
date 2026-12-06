@@ -3,13 +3,9 @@
     "ended": "Tu prueba de 7 días terminó. Elegí un plan para seguir usando Leadta."
   },
   "Pricing": {
-    "price": "$25.000 ARS",
     "callMessage": "Hola, quiero agendar una llamada para conocer los planes de Leadta.",
-    "heroPitch": "Pagas por los leads que realmente buscas. Ajustamos el plan a tu volumen mensual.",
     "pageTitle": "Planes y precios | Leadta",
     "metaDescription": "Desde $25.000 ARS/mes, escalado a tu volumen de búsquedas.",
-    "navLabel": "Navegación principal",
-    "conditionsLabel": "Condiciones",
     "usdApprox": "aprox. ${price} USD",
     "flowTitle": "Del lead al contacto, 100% automatizado por IA.",
     "flowText": "Leadtita, nuestro agente IA, hace cada paso por ti: busca, analiza y contacta.",

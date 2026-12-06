@@ -18,14 +18,6 @@
 .gdrive-secondary:hover:not(:disabled) { background: var(--ash-50); }
 .gdrive-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
-.gdrive-files { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.gdrive-files li { display: flex; min-height: 44px; align-items: center; gap: 10px; padding: 0 6px 0 12px; border: 1px solid var(--ash-150); border-radius: 10px; background: var(--ash-50); font-size: 13px; }
-.gdrive-files li svg { flex: none; color: var(--ash-700); }
-.gdrive-files a, .gdrive-files span { min-width: 0; flex: 1; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
-.gdrive-files a:hover { text-decoration: underline; text-decoration-color: var(--lime-dark); text-underline-offset: 3px; }
-.gdrive-icon-button { display: inline-grid; width: 32px; height: 32px; flex: none; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ash-700); cursor: pointer; }
-.gdrive-icon-button:hover:not(:disabled) { background: var(--ash-150); color: var(--ink); }
-
 .gdrive-link { display: inline-flex; min-height: 40px; align-items: center; gap: 6px; margin-block: -6px; padding: 4px 0; border: 0; background: transparent; color: var(--ash-700); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .gdrive-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .gdrive-disconnect { justify-self: start; }

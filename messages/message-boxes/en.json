@@ -45,7 +45,6 @@
       "title": "Outbox",
       "sentListAria": "Sent messages",
       "sentLoading": "Loading your sent messages…",
-      "sentErrLoad": "We could not load your sent messages.",
       "sentEmptyTitle": "You have not sent any messages yet",
       "sentEmptyText": "Messages you send by WhatsApp or Gmail show up here so you can review them.",
       "sentEmptyFilteredTitle": "No messages match these filters",

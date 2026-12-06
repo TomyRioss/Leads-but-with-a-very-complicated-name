@@ -10,12 +10,6 @@
 /* Íconos de "Incluido" en chip oscuro con acento lime. */
 .price-included svg { box-sizing: content-box; padding: 10px; border-radius: 10px; background: var(--ash-950); color: var(--lime); }
 
-/* Números de pasos y créditos destacados. */
-.price-steps span { display: inline-grid; min-width: 34px; height: 26px; place-items: center; border-radius: 999px; background: var(--lime); color: var(--ash-950); letter-spacing: 0; }
-.price-band .price-examples dt strong { font-weight: 680; letter-spacing: -0.04em; }
-
-.price-faq details[open] summary svg { color: var(--ink); }
-
 /* Planes: Starter y Growth desde lib/plans.ts, más Custom. Growth destacado en lime. */
 .price-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 24px); margin: clamp(32px, 5vw, 56px) 0 0; padding: 0; list-style: none; }
 .price-plan { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: clamp(22px, 2.6vw, 32px); border: 1px solid var(--line); border-radius: 16px; background: var(--ash-50); }

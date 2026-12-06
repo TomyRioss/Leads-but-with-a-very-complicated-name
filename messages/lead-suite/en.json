@@ -110,7 +110,6 @@
     "exportXlsx": "Export Excel",
     "backToBatches": "Back to batches",
     "hourLabel": "{hour}:00",
-    "barLabel": "{label}: {count}",
     "channels": {
       "whatsapp": "WhatsApp",
       "email": "Email",
@@ -169,7 +168,6 @@
       "communityTitle": "How the community did",
       "communityHint": "Leadta users per rank for the week of {date}. Only weeks with activity count.",
       "communityEmpty": "There is no community data for that week yet.",
-      "communityRow": "{rank}: {count, plural, one {# user} other {# users}}",
       "yourRank": "Your rank",
       "sameRank": "You and {count, plural, one {# other person} other {# other people}} got {rank}.",
       "onlyYou": "You are the only person who got {rank} that week.",

@@ -45,7 +45,6 @@
       "title": "Outbox",
       "sentListAria": "Mensajes enviados",
       "sentLoading": "Cargando tus mensajes enviados…",
-      "sentErrLoad": "No pudimos cargar tus mensajes enviados.",
       "sentEmptyTitle": "Todavía no enviaste mensajes",
       "sentEmptyText": "Los mensajes que envíes por WhatsApp o Gmail aparecen acá para que los revises.",
       "sentEmptyFilteredTitle": "No hay mensajes con estos filtros",

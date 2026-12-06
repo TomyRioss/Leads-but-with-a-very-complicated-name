@@ -110,7 +110,6 @@
     "exportXlsx": "Exportar Excel",
     "backToBatches": "Volver a lotes",
     "hourLabel": "{hour} h",
-    "barLabel": "{label}: {count}",
     "channels": {
       "whatsapp": "WhatsApp",
       "email": "Email",
@@ -169,7 +168,6 @@
       "communityTitle": "Cómo le fue a la comunidad",
       "communityHint": "Usuarios de Leadta por rango en la semana del {date}. Solo cuentan las semanas con actividad.",
       "communityEmpty": "Todavía no hay datos de la comunidad para esa semana.",
-      "communityRow": "{rank}: {count, plural, one {# usuario} other {# usuarios}}",
       "yourRank": "Tu rango",
       "sameRank": "Tú y {count, plural, one {# persona más obtuvieron} other {# personas más obtuvieron}} {rank}.",
       "onlyYou": "Eres la única persona que obtuvo {rank} esa semana.",

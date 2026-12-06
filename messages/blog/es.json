@@ -11,7 +11,6 @@
     "filterLabel": "Filtrar por tema",
     "taggedWith": "Artículos sobre «{tag}»",
     "readingMinutes": "{minutes, plural, one {# min de lectura} other {# min de lectura}}",
-    "readPost": "Leer artículo",
     "pagination": "Paginación",
     "previous": "Anterior",
     "next": "Siguiente",

@@ -14,8 +14,6 @@
     "delete": "Eliminar",
     "deleteNamed": "Eliminar {name}",
     "noOwn": "Todavía no creaste plantillas propias. Duplicá una predefinida o creá una nueva.",
-    "ownHeading": "Tus plantillas",
-    "presetsHeading": "Predefinidas",
     "presetBadge": "Predefinido",
     "presetContext": "Cómo usarlo",
     "duplicate": "Duplicar",

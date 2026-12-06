@@ -61,8 +61,6 @@
       "viewAll": "View all in Lead Suite"
     },
     "modeLabel": "Mode",
-    "modeTitle": "Choose how I can help",
-    "modeHelp": "Choose the focus for this conversation.",
     "salesLabel": "Channels",
     "modes": { "seller": "Seller", "generator": "Generator", "planner": "Planner" },
     "modeHints": {
@@ -222,7 +220,6 @@
     "pageTitle": "Leadtita",
     "greeting": "Hi {name}, how can I help?",
     "greetingAnonymous": "Hi, how can I help?",
-    "pageIntroTitle": "How can I help today?",
     "creditsMax": "Up to {count} credits",
     "free": "Free",
     "chargedOnlyDelivered": "Only delivered results are charged.",
@@ -542,7 +539,6 @@
       "waConnect": "Connect WhatsApp",
       "waError": "Could not verify WhatsApp. Try again in a while.",
       "pains": "Pains found",
-      "noPains": "No pains with evidence.",
       "viewMore": "See more",
       "actions": "Actions",
       "openInHistory": "Open the batch in history",

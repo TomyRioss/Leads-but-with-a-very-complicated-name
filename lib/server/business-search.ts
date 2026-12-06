@@ -386,7 +386,7 @@ export async function runBusinessSearch(user: Pick<AppUser, "id">, rawBody: unkn
     return { status: 400, body: { error: t("searchFilters") } };
   }
 
-  // Ubicación validada contra el dataset de /api/geography (nombres o códigos): a Apify solo llegan nombres canónicos,
+  // Ubicación validada contra el dataset de @countrystatecity/countries (nombres o códigos): a Apify solo llegan nombres canónicos,
   // nunca texto libre que el actor ignore y termine buscando en cualquier país.
   const countryCodeByName = new Map<string, string>();
   let target: Omit<ResolvedLocation, "countryCode"> = { country, province, district };

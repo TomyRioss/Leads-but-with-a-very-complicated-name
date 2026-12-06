@@ -70,7 +70,6 @@
       "emptyTitle": "No active invitations",
       "emptyText": "The ones you create show up here until they are used, expire or you revoke them.",
       "kindLink": "Link",
-      "kindEmail": "Email",
       "expires": "Expires on {date}",
       "uses": "{count, plural, one {# use} other {# uses}}",
       "urlLabel": "Invitation link",
@@ -267,8 +266,7 @@
         "to": "To",
         "clear": "Clear filters",
         "export": "Export CSV",
-        "exportXlsx": "Export Excel",
-        "exporting": "Exporting…"
+        "exportXlsx": "Export Excel"
       },
       "table": {
         "when": "When",
@@ -280,7 +278,6 @@
       },
       "loading": "Loading the activity…",
       "errLoad": "We could not load the activity.",
-      "errExport": "We could not export the activity.",
       "emptyTitle": "No activity for these filters",
       "emptyText": "Try another member, another action or a wider date range.",
       "pagination": {

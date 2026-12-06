@@ -3,13 +3,9 @@
     "ended": "Your 7-day trial has ended. Choose a plan to keep using Leadta."
   },
   "Pricing": {
-    "price": "$15 USD/month",
     "callMessage": "Hello, I'd like to schedule a call to learn about Leadta plans.",
-    "heroPitch": "Pay for the leads you actually search for. We tailor the plan to your monthly volume.",
     "pageTitle": "Plans and pricing | Leadta",
     "metaDescription": "From $15 USD/month, scaled to your search volume.",
-    "navLabel": "Main navigation",
-    "conditionsLabel": "Terms",
     "usdApprox": "approx. ${price} USD",
     "flowTitle": "From lead to contact, 100% AI-automated.",
     "flowText": "Leadtita, our AI agent, runs every step for you: it finds, analyzes and reaches out.",

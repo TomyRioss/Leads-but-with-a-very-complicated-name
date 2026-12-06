@@ -3,7 +3,6 @@
 .auth-panel h1:focus { outline: 0; }
 .auth-verify-email { color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
 .auth-verify-hint { margin: 14px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.auth-notice { margin: 16px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--ash-50); color: var(--ink); font-size: 13px; line-height: 1.45; }
 .auth-verify-actions { display: grid; gap: 12px; margin-top: 24px; }
 .auth-feedback { min-height: 18px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; text-align: center; }
 .auth-feedback[data-tone="error"] { color: var(--error); }

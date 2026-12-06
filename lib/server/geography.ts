@@ -1,6 +1,6 @@
 import { getCitiesOfState, getCountries, getStatesOfCountry } from "@countrystatecity/countries";
 
-// Resolución server-side de ubicaciones contra el dataset que expone /api/geography.
+// Resolución server-side de ubicaciones contra el dataset de @countrystatecity/countries.
 // Los nombres canónicos son los mismos que ve el cliente, así el texto enviado a Apify
 // (y el monitor de "ya vistos" que se deriva de él) no cambia para búsquedas válidas.
 
@@ -13,12 +13,12 @@ const displayNamesEs = new Intl.DisplayNames(["es"], { type: "region" });
 const displayNamesEn = new Intl.DisplayNames(["en"], { type: "region" });
 const MAX_CACHED_CITY_INDEXES = 128;
 
-/** Nombre de país que muestra /api/geography. */
+/** Nombre canónico de país. */
 export function countryDisplayName(iso2: string, fallback: string): string {
   return displayNamesEs.of(iso2) || fallback;
 }
 
-/** Nombre de provincia que muestra /api/geography. */
+/** Nombre canónico de provincia. */
 export function stateDisplayName(state: Pick<State, "name" | "native" | "translations">): string {
   return state.translations?.es || state.native || state.name;
 }

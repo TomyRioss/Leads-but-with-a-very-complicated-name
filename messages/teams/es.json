@@ -70,7 +70,6 @@
       "emptyTitle": "No hay invitaciones activas",
       "emptyText": "Las que crees aparecen acá hasta que se usen, venzan o las revoques.",
       "kindLink": "Link",
-      "kindEmail": "Mail",
       "expires": "Vence el {date}",
       "uses": "{count, plural, one {# uso} other {# usos}}",
       "urlLabel": "Link de invitación",
@@ -267,8 +266,7 @@
         "to": "Hasta",
         "clear": "Limpiar filtros",
         "export": "Exportar CSV",
-        "exportXlsx": "Exportar Excel",
-        "exporting": "Exportando…"
+        "exportXlsx": "Exportar Excel"
       },
       "table": {
         "when": "Cuándo",
@@ -280,7 +278,6 @@
       },
       "loading": "Cargando la actividad…",
       "errLoad": "No pudimos cargar la actividad.",
-      "errExport": "No pudimos exportar la actividad.",
       "emptyTitle": "Sin actividad para estos filtros",
       "emptyText": "Probá con otro miembro, otra acción o un rango de fechas más amplio.",
       "pagination": {

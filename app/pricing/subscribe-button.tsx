@@ -6,7 +6,6 @@ import { Check, LoaderCircle } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
 import { trackMetaEvent } from "@/lib/client/meta-pixel";
 import { findPlan, subscriptionPlans } from "@/lib/plans";
-import "@/app/credits-dialog.css"; // .credits-plan-keep, .danger-button are styled there
 import { resetCurrentPlan, useCurrentPlan } from "./current-plan";
 
 const ERRORS: Record<string, string> = {
@@ -17,7 +16,7 @@ const ERRORS: Record<string, string> = {
 /** Sends the browser to the Mercado Pago checkout for `planId` (back_url returns to /api/subscriptions/confirm). Signed-out visitors go to login. */
 export function SubscribeButton({ planId }: { planId: string; label?: string }) {
   const t = useTranslations("Pricing");
-  const tc = useTranslations("CreditsPlans"); // cancel texts are shared with the credits dialog
+  const tc = useTranslations("CreditsPlans");
   const router = useRouter();
   const currentPlan = useCurrentPlan();
   const [confirming, setConfirming] = useState(false);
@@ -66,7 +65,7 @@ export function SubscribeButton({ planId }: { planId: string; label?: string }) 
               <p className="m-0 text-sm leading-normal text-(color:--ink)">{tc("cancelConfirm")}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="danger-button" onClick={cancel} disabled={cancelling}>{cancelling ? tc("cancelling") : tc("cancelYes")}</button>
-                <button type="button" className="credits-plan-keep" onClick={() => setConfirming(false)} disabled={cancelling}>{tc("cancelNo")}</button>
+                <button type="button" className="min-h-11 cursor-pointer justify-self-start rounded-[10px] border border-(color:--line) bg-(--paper) px-3.5 font-[inherit] font-semibold text-(color:--ink) hover:not-disabled:bg-(--ash-100) focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--lime)_45%,transparent)] focus-visible:outline-0! disabled:cursor-not-allowed disabled:opacity-55" onClick={() => setConfirming(false)} disabled={cancelling}>{tc("cancelNo")}</button>
               </div>
             </div>
           ) : (

@@ -2,7 +2,6 @@
 .oauth-panel { width: min(100%, 460px); }
 .oauth-panel h1 { overflow-wrap: anywhere; text-wrap: balance; }
 .oauth-panel h1:focus { outline: 0; }
-.oauth-host { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
 
 .oauth-state { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .oauth-state h1 { color: var(--muted); font-size: 15px; font-weight: 550; letter-spacing: 0; }

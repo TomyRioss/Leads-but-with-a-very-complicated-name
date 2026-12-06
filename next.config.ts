@@ -19,7 +19,6 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["@countrystatecity/countries", "@napi-rs/canvas"],
   outputFileTracingIncludes: {
-    "/api/geography": ["./node_modules/@countrystatecity/countries/dist/data/**/*"],
     "/api/search": ["./node_modules/@countrystatecity/countries/dist/data/**/*"],
     "/api/explore/[step]": ["./node_modules/@countrystatecity/countries/dist/data/**/*"],
   },
