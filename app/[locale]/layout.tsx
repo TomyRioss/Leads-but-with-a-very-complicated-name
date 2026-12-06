@@ -9,7 +9,7 @@ import { routing } from "@/i18n/routing";
 import { CampaignBanner } from "@/app/campaign-banner";
 import { SupportBanner } from "@/app/support-banner";
 import { TrialGate } from "@/app/trial-gate";
-import { THEME_SCRIPT } from "@/app/theme-toggle";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "react-phone-number-input/style.css";
 import "../globals.css";
 
@@ -53,9 +53,10 @@ export default async function RootLayout({ children, params }: { children: React
       <head>
         {/* Native locales own the UI text; browser translation can break React updates. */}
         <meta name="google" content="notranslate" />
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
+        {/* Anti-flash theme: a <script> element in the React tree logs an error on soft locale navigation (client-created scripts never run). Raw HTML from the server runs once on document load, before the content paints. */}
+        <div hidden dangerouslySetInnerHTML={{ __html: `<script>${THEME_SCRIPT}</script>` }} />
         <NextIntlClientProvider
           locale={locale}
           messages={messages}

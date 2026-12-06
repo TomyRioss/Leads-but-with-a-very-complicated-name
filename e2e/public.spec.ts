@@ -56,7 +56,7 @@ test("VERIFICACIÓN DE SEGURIDAD EN LOGIN", async ({ page }) => {
 test("CAMBIAR IDIOMA", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
-  await page.getByRole("option", { name: /English/ }).click();
+  await page.getByRole("option", { name: "English" }).click();
   await expect(page).toHaveURL(/\/en$/);
 });
 
@@ -83,7 +83,7 @@ test("CAMBIAR IDIOMA SIN RECARGAR EL DOCUMENTO", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Términos");
   expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
   await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
-  await page.getByRole("option", { name: /English/ }).click();
+  await page.getByRole("option", { name: "English" }).click();
   await expect(page).toHaveURL(/\/en\/terms$/);
 });
 
@@ -204,4 +204,20 @@ test("CORREGIR DATOS DEL PASO 1", async ({ request }) => {
   // Sin cookie de corrida no se escribe nada (el entorno e2e usa producción).
   const res = await request.patch("/api/explore", { data: { summary: "Prueba", location: "Argentina" } });
   expect(res.status()).toBe(404);
+});
+
+test("TEMA OSCURO SOBREVIVE AL CAMBIO DE IDIOMA", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.addInitScript(() => localStorage.setItem("leadta-theme", "dark"));
+  await page.goto("/pricing");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Cambiar idioma a inglés" }).first().click();
+  await page.getByRole("option", { name: "English" }).click();
+  await expect(page).toHaveURL(/\/en\/pricing$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(errors.filter((e) => e.includes("script tag"))).toEqual([]);
 });

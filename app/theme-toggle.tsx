@@ -1,14 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { useTranslations } from "next-intl";
+import { useEffect, useSyncExternalStore } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Moon, Sun } from "lucide-react";
+import { THEME_KEY } from "@/lib/theme";
 
-export const THEME_KEY = "leadta-theme";
 const EVENT = "leadta-theme-change";
-
-/** Inline in <head>: applies the saved theme before first paint (no flash). */
-export const THEME_SCRIPT = `try{if(localStorage.getItem("${THEME_KEY}")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}`;
 
 function subscribe(onChange: () => void) {
   window.addEventListener(EVENT, onChange);
@@ -33,6 +30,18 @@ function setTheme(dark: boolean) {
 
 export function ThemeToggle() {
   const t = useTranslations("LanguageSwitcher");
+  const locale = useLocale();
+  // The soft locale navigation replaces <html> and the head script does not rerun: reapply the saved theme.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(THEME_KEY) === "dark" && !isDark()) {
+        document.documentElement.dataset.theme = "dark";
+        window.dispatchEvent(new Event(EVENT));
+      }
+    } catch {
+      // Sin storage: no hay tema guardado que reaplicar.
+    }
+  }, [locale]);
   const dark = useSyncExternalStore(subscribe, isDark, () => false);
   const label = dark ? t("themeLight") : t("themeDark");
   return (
