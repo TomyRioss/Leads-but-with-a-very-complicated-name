@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isChatContentWithinLimit, modelCallTimeoutMs } from "@/lib/leadtita-limits";
+import { hasTimeForAnotherAttempt, isChatContentWithinLimit, MODEL_CALL_MAX_ATTEMPTS, modelCallTimeoutMs } from "@/lib/leadtita-limits";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
@@ -664,30 +664,43 @@ export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessSc
 
 /** `noTools`: the turn's tool budget is spent, so the model must answer in text (tool_choice "none"). */
 async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false, conversationId?: string, turnStartedAt = Date.now()) {
-  // Not streamed: a long answer takes minutes (the old fixed 45 s aborted it and the chat showed a generic error).
-  const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now()));
   // UTF-8 bytes provide a conservative upper bound on text tokens; reserve space for provider chat wrappers.
   const promptBytes = Buffer.byteLength(JSON.stringify({ messages, tools }), "utf8");
   const availableCompletionTokens = MAX_CONTEXT_TOKENS - promptBytes - CONTEXT_OVERHEAD_RESERVE;
   if (availableCompletionTokens < 16) throw new Error("context_full");
+  const body = JSON.stringify({
+    model: MODEL,
+    // No provider sort/order (they bypass sticky routing); stable session_id keeps the conversation on the provider with the warm cache.
+    ...chatCacheRouting({ conversationId, userId }),
+    tools,
+    ...(noTools ? { tool_choice: "none" } : {}),
+    messages,
+    // Reasoning tokens count against max_tokens: with 600 an analytical turn could spend it all thinking and return no text.
+    reasoning: { effort: "low" },
+    // Keep input and the completion cap inside the configured 256k context budget.
+    max_tokens: Math.min(MAX_COMPLETION_TOKENS, availableCompletionTokens),
+    temperature: 0.2,
+  });
+  // Not streamed: a long answer takes minutes. Exponential timeouts: an attempt that hits its own timer is retried with double the time (20, 40, 80 ... s) until the turn budget is spent.
+  for (let attempt = 0; ; attempt += 1) {
+    const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now(), attempt));
+    try {
+      return await requestModel(apiKey, body, signal ? AbortSignal.any([signal, timeout]) : timeout, userId);
+    } catch (error) {
+      // Only our own timer retries: never a user abort (signal) nor an HTTP/model error.
+      const timedOut = timeout.aborted && !signal?.aborted;
+      if (!timedOut || attempt + 1 >= MODEL_CALL_MAX_ATTEMPTS || !hasTimeForAnotherAttempt(turnStartedAt, Date.now())) throw error;
+    }
+  }
+}
+
+async function requestModel(apiKey: string, body: string, signal: AbortSignal, userId?: string) {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL,
-      // No provider sort/order (they bypass sticky routing); stable session_id keeps the conversation on the provider with the warm cache.
-      ...chatCacheRouting({ conversationId, userId }),
-      tools,
-      ...(noTools ? { tool_choice: "none" } : {}),
-      messages,
-      // Reasoning tokens count against max_tokens: with 600 an analytical turn could spend it all thinking and return no text.
-      reasoning: { effort: "low" },
-      // Keep input and the completion cap inside the configured 256k context budget.
-      max_tokens: Math.min(MAX_COMPLETION_TOKENS, availableCompletionTokens),
-      temperature: 0.2,
-    }),
+    body,
     cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal,
   });
   if (!response.ok) throw new Error(`OpenRouter responded ${response.status}: ${(await response.text()).slice(0, 220)}`);
   const payload = await response.json() as { choices?: { message?: { content?: unknown; tool_calls?: ToolCall[] } }[]; usage?: unknown };

@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 // Respuesta muy larga de Leadtita: se muestra completa y el siguiente mensaje la reenvía entera como historial
-// (el servidor la acepta hasta MAX_CHAT_REPLY_CHARS; antes rechazaba todo historial con una respuesta de más de 2000 caracteres).
+// (el servidor la acepta hasta MAX_CHAT_REPLY_CHARS = 1.000.000 de caracteres; antes rechazaba todo historial con una respuesta de más de 2000 caracteres).
 // Sesión y API simuladas en el navegador: nada toca PocketBase ni corre IA.
 const user = { id: "long-reply-e2e", email: "longreply@example.com", name: "Long", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
-const LONG_REPLY = `${"Tip comercial de prueba. ".repeat(2400)}FIN-LARGO`;
+const LONG_REPLY = `${"Tip comercial de prueba. ".repeat(39990)}FIN-LARGO`;
 
-test("respuesta de 60k caracteres se muestra y vuelve completa en el historial", async ({ page }) => {
+test("respuesta de 1M caracteres se muestra y vuelve completa en el historial", async ({ page }) => {
   await page.addInitScript((user) => {
     localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${user.email}`, "1");
     localStorage.setItem("leadta:leadtita-history-owner", user.id);

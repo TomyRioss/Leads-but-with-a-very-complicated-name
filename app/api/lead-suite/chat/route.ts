@@ -11,7 +11,8 @@ import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 
-export const maxDuration = 300;
+// Vercel's maximum (Pro/Enterprise, Fluid Compute); the turn budget (lib/leadtita-limits.ts) ends 15 s earlier.
+export const maxDuration = 800;
 // Attachment contexts (CSV rows up to 2,000 per file) travel with the conversation.
 const MAX_BODY_BYTES = 3_000_000;
 const CONTEXT_FULL = "context_full";

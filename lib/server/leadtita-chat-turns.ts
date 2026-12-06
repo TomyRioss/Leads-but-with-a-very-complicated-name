@@ -4,7 +4,8 @@ import type { LeadSuiteChatResult } from "@/lib/server/lead-suite-agent";
 
 const COLLECTION = "leadtita_chat_turns";
 const RECORDS = `/api/collections/${COLLECTION}/records`;
-const MAX_RESULT_BYTES = 500_000;
+// Matches the leadtita_chat_turns.result maxSize (migration 1798200000).
+const MAX_RESULT_BYTES = 4_000_000;
 const MAX_ACTIONS = 20;
 const USER_ID = /^[A-Za-z0-9]{15}$/;
 const CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
