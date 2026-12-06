@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowRight, ArrowUp, Globe, Loader2 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -70,6 +70,14 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorKind>("");
   const [servicesOpen, setServicesOpen] = useState(false);
+  const urlRef = useRef<HTMLInputElement>(null);
+
+  // SSR deja el input editable antes de hidratar: lo escrito o pegado en ese lapso queda en el DOM pero no en el estado
+  // (botón deshabilitado hasta otra tecla). Al montar se copia el valor del DOM al estado.
+  useEffect(() => {
+    const typed = urlRef.current?.value;
+    if (typed) setUrl(typed);
+  }, []);
 
   // Al volver atrás tras router.push("/explorar") la página se restaura con su estado (cacheComponents/Activity o bfcache):
   // busy quedaba en true y el modal no se podía cerrar. Se resetea al ocultarse y al restaurarse desde bfcache.
@@ -86,6 +94,7 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
   const domain = mode === "web" ? toDomain(url) : "";
   const valid = mode === "text" ? text.trim().length >= 3 : Boolean(domain);
   const active = valid && focused;
+  const hint = valid || busy || error ? "" : mode === "text" ? t("hintText") : t("hintWeb");
 
   async function start(input: ExploreInputValue) {
     if (busy) return;
@@ -182,6 +191,7 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
                 autoComplete="url"
                 autoCapitalize="off"
                 spellCheck={false}
+                ref={urlRef}
                 value={url}
                 maxLength={URL_MAX}
                 disabled={busy}
@@ -195,7 +205,9 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
               type="submit"
               disabled={!valid || busy}
               aria-label={t("submit")}
-              className={`grid size-10 flex-none place-items-center rounded-[10px] transition-colors outline-none focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--lime)_55%,transparent)] disabled:cursor-not-allowed ${active || busy ? "bg-(--lime) text-(color:--ash-950) hover:bg-(--lime-dark)" : "bg-(--ash-150) text-(color:--ash-600)"}`}
+              aria-describedby={hint ? "explore-hint" : undefined}
+              title={hint || undefined}
+              className={`grid size-10 flex-none place-items-center rounded-[10px] transition-colors outline-none focus-visible:shadow-[0_0_0_3px_color-mix(in_srgb,var(--lime)_55%,transparent)] disabled:cursor-not-allowed ${valid || busy ? "bg-(--lime) text-(color:--ash-950) hover:bg-(--lime-dark)" : "border border-dashed border-(--ash-300) bg-(--ash-100) text-(color:--ash-500)"}`}
             >
               {busy ? <Loader2 className="animate-spin motion-reduce:animate-none" size={18} aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
             </button>
@@ -222,6 +234,7 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
           </button>
         )}
       </form>
+      {hint ? <p id="explore-hint" className="m-0 text-center text-[13px] leading-normal text-(color:--muted)">{hint}</p> : null}
       {errorNode && !servicesOpen ? <p className="m-0 text-center text-[13px] leading-normal text-(color:--ash-800)" role="alert">{errorNode}</p> : null}
       <button
         type="button"
