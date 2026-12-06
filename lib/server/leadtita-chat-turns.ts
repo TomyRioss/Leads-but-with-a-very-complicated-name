@@ -1,10 +1,10 @@
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
+import { MAX_CHAT_REPLY_CHARS } from "@/lib/leadtita-limits";
 import type { LeadSuiteChatResult } from "@/lib/server/lead-suite-agent";
 
 const COLLECTION = "leadtita_chat_turns";
 const RECORDS = `/api/collections/${COLLECTION}/records`;
 const MAX_RESULT_BYTES = 500_000;
-const MAX_REPLY_CHARS = 30_000;
 const MAX_ACTIONS = 20;
 const USER_ID = /^[A-Za-z0-9]{15}$/;
 const CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -86,7 +86,7 @@ function validateResult(value: unknown): LeadSuiteChatResult {
     throw new ChatTurnResultError(issue, reply.length, actions.length, bytes, actionTypes);
   };
   if (!isRecord(value) || typeof value.reply !== "string" || !Array.isArray(value.actions)) fail("invalid_shape");
-  if (reply.length > MAX_REPLY_CHARS) fail("reply_too_long");
+  if (reply.length > MAX_CHAT_REPLY_CHARS) fail("reply_too_long");
   if (actions.length > MAX_ACTIONS) fail("too_many_actions");
   if (!actions.every((action) => isRecord(action) && typeof action.type === "string" && ACTION_TYPES.has(action.type))) fail("unknown_action");
   for (const action of actions) {

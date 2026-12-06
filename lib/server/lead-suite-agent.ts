@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isChatContentWithinLimit, modelCallTimeoutMs } from "@/lib/leadtita-limits";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
@@ -115,7 +116,6 @@ export type ConfirmedChange = {
 };
 
 export const MAX_CHAT_MESSAGES = 25;
-export const MAX_CHAT_MESSAGE_CHARS = 2000;
 export const DEFAULT_TIME_ZONE = "America/Argentina/Buenos_Aires";
 const MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const MAX_CONTEXT_TOKENS = 256_000;
@@ -124,7 +124,6 @@ const CONTEXT_OVERHEAD_RESERVE = 4_096;
 const MAX_TOOL_CALLS_PER_TURN = 100;
 const MAX_TOOL_ITERATIONS = MAX_TOOL_CALLS_PER_TURN;
 const MAX_TOOL_CALLS_PER_RESPONSE = 5;
-const MODEL_TIMEOUT_MS = 45_000;
 const MAX_PROPOSALS_PER_TURN = 3;
 const CONTEXT_LEADS = 8;
 const PENDING_TTL_MS = 15 * 60_000;
@@ -664,8 +663,9 @@ export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessSc
 }
 
 /** `noTools`: the turn's tool budget is spent, so the model must answer in text (tool_choice "none"). */
-async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false, conversationId?: string) {
-  const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
+async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFunctionTool[], signal?: AbortSignal, userId?: string, noTools = false, conversationId?: string, turnStartedAt = Date.now()) {
+  // Not streamed: a long answer takes minutes (the old fixed 45 s aborted it and the chat showed a generic error).
+  const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now()));
   // UTF-8 bytes provide a conservative upper bound on text tokens; reserve space for provider chat wrappers.
   const promptBytes = Buffer.byteLength(JSON.stringify({ messages, tools }), "utf8");
   const availableCompletionTokens = MAX_CONTEXT_TOKENS - promptBytes - CONTEXT_OVERHEAD_RESERVE;
@@ -757,6 +757,7 @@ async function settleActions(ctx: ToolContext) {
 }
 
 export async function runLeadSuiteChat(opts: { userId: string; conversationId?: string; messages: ChatMessage[]; timeZone: string; apiKey: string; locale?: "es" | "en"; mode?: AssistantMode; salesChannel?: AssistantSalesChannel; permission?: AssistantPermission; messageModelId?: string | null; messageModelChoiceMade?: boolean; signal?: AbortSignal; now?: Date; internalCall?: InternalCall; onToolProgress?: (event: ToolProgressEvent) => void; scope?: BusinessScope }): Promise<LeadSuiteChatResult> {
+  const turnStartedAt = Date.now();
   const emptyProfile: CommercialProfile = { serviceOffering: "", commercialSectors: "" };
   const scope = opts.scope ?? await resolveBusinessScope(opts.userId);
   // Follow-ups chained from external MCP results: past the limit the model gets no external tools (the person has to type again).
@@ -852,7 +853,7 @@ export async function runLeadSuiteChat(opts: { userId: string; conversationId?: 
         // reported "conversation too long" (e.g. "a proposal for each lead" needs several tools per lead).
         const last = iteration === MAX_TOOL_ITERATIONS || toolCallsUsed >= MAX_TOOL_CALLS_PER_TURN;
         if (last) transcript.push({ role: "system", content: "Tool budget for this turn is used up. Reply now in the user's language: say briefly what you already did and what is still pending, and offer to continue with the rest in the next message. Do not call tools." });
-        const { content, toolCalls } = await callModel(opts.apiKey, transcript, mcp.tools, opts.signal, opts.userId, last, opts.conversationId).catch((error: unknown) => {
+        const { content, toolCalls } = await callModel(opts.apiKey, transcript, mcp.tools, opts.signal, opts.userId, last, opts.conversationId, turnStartedAt).catch((error: unknown) => {
           // A third-party MCP with a schema the AI provider rejects: retry once without it (nothing ran yet), else name the MCP.
           if (remote.tools.length && error instanceof Error && /^OpenRouter responded 400/.test(error.message) && /schema|tool|function|parameter/i.test(error.message)) {
             if (toolCallsUsed === 0 && !opts.signal?.aborted) throw new RemoteToolsUnavailable(customServerNames(remote));
@@ -1095,7 +1096,7 @@ export function parseChatMessages(value: unknown): ChatMessage[] | null {
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const { role, content, attachments: rawAttachments } = item as { role?: unknown; content?: unknown; attachments?: unknown };
-    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || content.length > MAX_CHAT_MESSAGE_CHARS || (role === "user" && !content.trim())) return null;
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !isChatContentWithinLimit(role, content) || (role === "user" && !content.trim())) return null;
     const attachments = role === "user" ? parseAttachmentContexts(rawAttachments) : rawAttachments === undefined ? [] : null;
     if (!attachments) return null;
     // Action-only assistant turns (like the message-model picker) have no text to send back to the model.
