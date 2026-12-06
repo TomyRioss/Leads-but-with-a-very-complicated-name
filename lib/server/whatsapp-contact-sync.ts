@@ -7,7 +7,7 @@ import { recordAiUsage } from "@/lib/server/ai-usage";
 
 const ID = /^[a-zA-Z0-9]{15}$/;
 const REF = /^[a-f0-9]{40}$/;
-const MODEL = "deepseek/deepseek-v4.1-flash";
+const MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const NOTE_MARKER = "[Leadta WhatsApp sync]";
 type SyncItem = { leadId: string; ref: string; message: string };
 type ReplyType = "automatic" | "human" | "unclear";

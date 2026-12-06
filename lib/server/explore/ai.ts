@@ -3,7 +3,7 @@ import { recordAiUsage } from "@/lib/server/ai-usage";
 
 // Shared OpenRouter call for the public /explorar steps: one request, strict JSON schema output, optional web tools.
 
-const MODEL = "deepseek/deepseek-v4.1-flash";
+const MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
 export type ExploreLocale = "es" | "en";

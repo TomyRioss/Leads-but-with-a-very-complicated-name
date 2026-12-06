@@ -11,7 +11,7 @@ export type OwnerAssistantResult = { reply: string; actions: OwnerAssistantActio
 
 export const OWNER_MAX_MESSAGES = 20;
 export const OWNER_MAX_MESSAGE_CHARS = 4000;
-const MODEL = "deepseek/deepseek-v4.1-flash";
+const MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const MAX_TOOL_ITERATIONS = 6;
 const MAX_CALLS_PER_ITERATION = 5;
 const MODEL_TIMEOUT_MS = 45_000;

@@ -53,7 +53,7 @@ const ENRICHMENT_LEADS_PER_ACCOUNT = 250;
 const ENRICHMENT_MAX_TOOL_CALLS = 4;
 const ENRICHMENT_MAX_FETCHES = 2;
 const PAIN_MAX_TOOL_CALLS = 5;
-const models: Record<AnalysisKind, string> = { pain_points: "deepseek/deepseek-v4.1-flash", enrichment: "deepseek/deepseek-v4.1-flash" };
+const models: Record<AnalysisKind, string> = { pain_points: "deepseek/deepseek-v4.1-flash-1017", enrichment: "deepseek/deepseek-v4.1-flash-1017" };
 // Reasoning effort per call: "medium" only where the model writes the A/B sales messages; the rest is extraction.
 const REASONING = { pain: "medium", pain_repair: "low", enrichment: "low", enrichment_repair: "low" } as const;
 // Cross-user cache of public results (no user focus, no user-specific data), shared between accounts.

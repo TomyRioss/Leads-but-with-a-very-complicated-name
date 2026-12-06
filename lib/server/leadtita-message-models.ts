@@ -6,7 +6,7 @@ const RECORDS = "/api/collections/leadtita_message_models/records";
 const MAX_MODELS = 20;
 const MAX_TEXT = 4096;
 const MAX_NAME = 80;
-const NAME_MODEL = "deepseek/deepseek-v4.1-flash";
+const NAME_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const validId = (id: string) => /^[a-zA-Z0-9]{15}$/.test(id);
 type ModelRow = { id: string; user: string; name?: string; text: string; is_default?: boolean; created?: string };
 export type MessageModel = { id: string; name: string; text: string; isDefault: boolean };

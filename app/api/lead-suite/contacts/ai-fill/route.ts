@@ -7,7 +7,7 @@ import { CONTACT_CHANNELS, CONTACT_STATUSES } from "@/lib/lead-suite";
 import { parseContactFields, requireUser, type ContactFields } from "../validate";
 
 // Mismo modelo económico que el agente de Lead Suite. La IA solo propone cambios: nunca guarda.
-const MODEL = "deepseek/deepseek-v4.1-flash";
+const MODEL = "deepseek/deepseek-v4.1-flash-1017";
 const MAX_INSTRUCTION = 300;
 const RATE_LIMIT = 20;
 const RATE_WINDOW_MS = 60 * 60_000;

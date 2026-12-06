@@ -7,7 +7,7 @@ import type { Locale } from "@/lib/server/locale";
 import { recordAiUsage } from "@/lib/server/ai-usage";
 import { saveWeekDistribution } from "@/lib/server/lead-suite-week-ranks";
 
-const model = "deepseek/deepseek-v4.1-flash";
+const model = "deepseek/deepseek-v4.1-flash-1017";
 const concurrency = 3;
 const dayMs = 86_400_000;
 

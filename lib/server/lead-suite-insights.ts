@@ -358,7 +358,7 @@ export function computeInsightMetrics(
 export type InsightLocale = "es" | "en";
 export interface DailyAnalysis { observations: string[]; source: "model" | "fallback"; insufficient: boolean; generatedAt: string }
 export const MIN_CONTACTS_FOR_ANALYSIS = 5;
-const ANALYSIS_MODEL = "deepseek/deepseek-v4.1-flash";
+const ANALYSIS_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 const channelNames: Record<InsightLocale, Record<ContactChannel, string>> = {
