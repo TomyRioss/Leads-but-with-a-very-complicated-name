@@ -1,6 +1,8 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "@/i18n/navigation";
 import { Check, ChevronDown } from "lucide-react";
 import { Popover, usePopover, type Placement } from "@/app/ui/popover";
 import { ThemeToggle } from "./theme-toggle";
@@ -19,20 +21,20 @@ function Flag({ locale }: { locale: string }) {
   );
 }
 
-function switchLocale(nextLocale: string) {
-  const url = new URL(window.location.href);
-  document.cookie = `NEXT_LOCALE=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  const parts = url.pathname.split("/").filter(Boolean);
-  if (parts[0] === "en" || parts[0] === "es") parts.shift();
-  url.pathname = nextLocale === "en" ? `/en/${parts.join("/")}`.replace(/\/$/, "") : `/${parts.join("/")}`;
-  window.location.assign(url);
-}
-
 /** `placement`: bottom-end in top bars, top-start in the sidebar footer. The dark-mode toggle sits to its right. */
 export function LanguageSwitcher({ placement = "bottom-end" }: { placement?: Placement }) {
   const locale = useLocale();
   const t = useTranslations("LanguageSwitcher");
   const menu = usePopover({ menu: true });
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // Navegación nativa de next-intl: cambia el locale (y el pathname localizado) sin recargar el documento.
+  function switchLocale(nextLocale: (typeof LOCALES)[number]["value"]) {
+    menu.close();
+    router.replace({ pathname, query: Object.fromEntries(searchParams) }, { locale: nextLocale });
+  }
 
   return (
     <div className="language-switcher">

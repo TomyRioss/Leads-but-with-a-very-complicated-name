@@ -41,7 +41,8 @@ for (const path of ["/pricing", "/en/pricing"]) {
     await page.goto(path);
     const footer = page.getByRole("contentinfo");
     await expect(footer).toBeVisible();
-    await expect(footer.locator('a[href$="/terminos"]').first()).toBeVisible();
-    await expect(footer.locator('a[href$="/privacidad"]').first()).toBeVisible();
+    const [terms, privacy] = path.startsWith("/en") ? ["/en/terms", "/en/privacy"] : ["/terminos", "/privacidad"];
+    await expect(footer.locator(`a[href="${terms}"]`).first()).toBeVisible();
+    await expect(footer.locator(`a[href="${privacy}"]`).first()).toBeVisible();
   });
 }

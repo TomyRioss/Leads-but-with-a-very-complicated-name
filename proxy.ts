@@ -8,6 +8,9 @@ const intl = createMiddleware(routing);
 // /blog/<slug> o /en/blog/<slug> (es es el locale por defecto y va sin prefijo).
 const BLOG_POST_PATH = /^(?:\/(en))?\/blog\/([^/]+)\/?$/;
 
+// URLs legales viejas en inglés (/en/terminos, /en/privacidad): next-intl ya redirige a /en/terms y /en/privacy con 307; acá se vuelve permanente (308) para SEO.
+const LEGACY_LEGAL_PATH = /^\/en\/(?:terminos|privacidad)\/?$/;
+
 /**
  * El loading.tsx de [locale] envuelve cada página en Suspense: cuando la página llega a notFound() la respuesta ya
  * empezó a streamear con 200 (soft 404). El status solo se puede fijar antes del primer byte, así que un slug
@@ -15,7 +18,8 @@ const BLOG_POST_PATH = /^(?:\/(en))?\/blog\/([^/]+)\/?$/;
  */
 export default async function proxy(request: NextRequest) {
   const response = intl(request);
-  if (response.headers.get("location")) return response;
+  const location = response.headers.get("location");
+  if (location) return LEGACY_LEGAL_PATH.test(request.nextUrl.pathname) ? NextResponse.redirect(location, 308) : response;
   const match = BLOG_POST_PATH.exec(request.nextUrl.pathname);
   if (!match) return response;
   const locale = match[1] ?? routing.defaultLocale;

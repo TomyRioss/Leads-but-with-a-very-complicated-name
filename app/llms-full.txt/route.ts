@@ -1,3 +1,4 @@
+import { getPathname } from "@/i18n/navigation";
 import { BLOG_LOCALES, type BlogLocale, type BlogPostSummary } from "@/lib/blog";
 import { publicPlans, subscriptionPlans, type Plan } from "@/lib/plans";
 import { listPublishedPosts } from "@/lib/server/blog";
@@ -7,7 +8,7 @@ import { listPublishedPosts } from "@/lib/server/blog";
 // así que la respuesta se revalida con el blog.
 
 const origin = new URL(process.env.APP_URL?.trim() || "https://leadta.app").origin;
-const url = (locale: BlogLocale, path: string) => `${origin}${locale === "es" ? "" : "/en"}${path === "/" && locale !== "es" ? "" : path}`;
+const url = (locale: BlogLocale, path: string) => `${origin}${getPathname({ href: path, locale })}`;
 const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 const number = (value: number) => value.toLocaleString("en-US");
 
@@ -55,8 +56,8 @@ export async function GET() {
     "## Pages",
     "",
     ...BLOG_LOCALES.flatMap((locale) => [`- [Home (${locale})](${url(locale, "/")})`, `- [Blog (${locale})](${url(locale, "/blog")})`]),
-    `- [Terms](${url("es", "/terminos")})`,
-    `- [Privacy](${url("es", "/privacidad")})`,
+    `- [Terms](${url("es", "/terminos")}) ([en](${url("en", "/terminos")}))`,
+    `- [Privacy](${url("es", "/privacidad")}) ([en](${url("en", "/privacidad")}))`,
     "",
     "## Blog",
     ...blog.flatMap(({ locale, items }) => ["", `### ${locale === "es" ? "Español" : "English"}`, "", ...(items.length ? items.map((item) => post(locale, item)) : ["- No published posts yet."])]),

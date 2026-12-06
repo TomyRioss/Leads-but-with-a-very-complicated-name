@@ -67,6 +67,26 @@ test("LINKS LEGALES DEL FOOTER", async ({ page }) => {
   await expect(footer.getByRole("link", { name: "Política de privacidad" })).toHaveAttribute("href", "/privacidad");
 });
 
+test("LINKS LEGALES DEL FOOTER EN INGLÉS", async ({ page }) => {
+  await page.goto("/en");
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "/en/terms");
+  await expect(footer.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/en/privacy");
+});
+
+test("CAMBIAR IDIOMA SIN RECARGAR EL DOCUMENTO", async ({ page }) => {
+  await page.goto("/en/terms");
+  await page.evaluate(() => { (window as unknown as { __kept: boolean }).__kept = true; });
+  await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
+  await page.getByRole("option", { name: /Español/ }).click();
+  await expect(page).toHaveURL(/\/terminos$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Términos");
+  expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
+  await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
+  await page.getByRole("option", { name: /English/ }).click();
+  await expect(page).toHaveURL(/\/en\/terms$/);
+});
+
 test("VER PLANES Y PRECIOS", async ({ page }) => {
   await page.goto("/pricing");
   await expect(page.getByRole("heading", { name: "Elige tu plan mensual" })).toBeVisible();
@@ -108,6 +128,19 @@ test("VER TÉRMINOS", async ({ page }) => {
 test("VER PRIVACIDAD", async ({ page }) => {
   expect((await page.goto("/privacidad"))?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+});
+
+test("VER TÉRMINOS Y PRIVACIDAD EN INGLÉS", async ({ page, request }) => {
+  expect((await page.goto("/en/terms"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/en\/terms$/);
+  expect((await page.goto("/en/privacy"))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  for (const [old, next] of [["/en/terminos", "/en/terms"], ["/en/privacidad", "/en/privacy"]]) {
+    const response = await request.get(old, { maxRedirects: 0 });
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toMatch(new RegExp(`${next}$`));
+  }
 });
 
 test("PÁGINA 404", async ({ page }) => {

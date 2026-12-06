@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
-import { Link } from "@/i18n/navigation";
+import { Link, getPathname } from "@/i18n/navigation";
 import { LandingFooter } from "@/app/landing/footer";
 import { LandingHeader } from "@/app/landing/header";
 import "@/app/landing/landing.css";
@@ -16,12 +16,12 @@ const policyUrl = "https://developers.google.com/terms/api-services-user-data-po
 
 export async function legalMetadata(locale: string, kind: LegalKind): Promise<Metadata> {
   const t = await getTranslations({ locale, namespace: `Legal.${kind}` });
-  const path = paths[kind];
-  const url = locale === "es" ? path : `/${locale}${path}`;
+  const path = (target: "es" | "en") => getPathname({ href: paths[kind], locale: target });
+  const url = path(locale === "en" ? "en" : "es");
   return {
     title: `${t("title")} | Leadta`,
     description: t("description"),
-    alternates: { canonical: url, languages: { es: path, en: `/en${path}`, "x-default": path } },
+    alternates: { canonical: url, languages: { es: path("es"), en: path("en"), "x-default": path("es") } },
     openGraph: { type: "article", siteName: "Leadta", url, title: `${t("title")} | Leadta`, description: t("description") },
   };
 }

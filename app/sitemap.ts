@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
+import { getPathname } from "@/i18n/navigation";
 import { listAllPublishedSlugs } from "@/lib/server/blog";
 
 const origin = new URL(process.env.APP_URL?.trim() || "https://leadta.app").origin;
-// localePrefix "as-needed": español sin prefijo, inglés bajo /en.
-const url = (locale: string, path: string) => `${origin}${locale === "es" ? "" : "/en"}${path === "/" && locale !== "es" ? "" : path}`;
+// getPathname aplica el prefijo (español sin prefijo, inglés bajo /en) y los pathnames localizados (/terms, /privacy).
+const url = (locale: "es" | "en", path: string) => `${origin}${getPathname({ href: path, locale })}`;
 // Fecha fija (no new Date() por request): subirla cuando cambie el contenido de las páginas fijas.
 const STATIC_LAST_MODIFIED = new Date("2026-11-27");
 
