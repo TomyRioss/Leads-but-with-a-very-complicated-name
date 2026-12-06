@@ -27,7 +27,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const TOOL_CALL_REQUEST_TIMEOUT_MS = 45_000;
 const DNS_TIMEOUT_MS = 5_000;
 const TOTAL_TIMEOUT_MS = 45_000;
-const TOOL_CALL_TOTAL_TIMEOUT_MS = 60_000;
+/** Whole tools/call: a 16 MiB response from a slow server needs minutes. Also passed to the SDK request, whose own default is 60 s. */
+export const TOOL_CALL_TOTAL_TIMEOUT_MS = 180_000;
 const SESSION_CLOSE_TIMEOUT_MS = 2_000;
 /** Headers kept when a redirect leaves the origin: nothing session- or vendor-specific travels to a third party. */
 const CROSS_ORIGIN_HEADERS = new Set(["accept", "content-type", "content-length", "user-agent"]);
@@ -401,7 +402,7 @@ export async function openCustomMcp(
         if (closed) throw new Error("MCP connection is closed.");
         if (!tools.some((tool) => tool.name === name)) throw new Error("Unknown MCP tool.");
         if (!args || typeof args !== "object" || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args), "utf8") > MAX_REQUEST_BYTES) throw new Error("Invalid MCP tool arguments.");
-        return guard(client.callTool({ name, arguments: args }, { signal: options.signal }));
+        return guard(client.callTool({ name, arguments: args }, { signal: options.signal, timeout: TOOL_CALL_TOTAL_TIMEOUT_MS }));
       },
       /** Returns at once. The session DELETE (short timeout) and the transport shutdown finish in the background. */
       async close() {

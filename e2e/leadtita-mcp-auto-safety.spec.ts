@@ -178,6 +178,25 @@ test("unknown_outcome: avisa que puede haberse aplicado, sin reintento ni seguim
   expect(chatCalls).toHaveLength(1);
 });
 
+test("response_too_large: avisa que la herramienta corrió pero su salida no entró, sin reintento, y se lo cuenta al modelo", async ({ page }) => {
+  const { chatCalls, mcpConfirms } = await openChat(page, "ask", {
+    chat: (call) => call === 1 ? { reply: "Revisa la operación.", actions: [proposal("a1234567890001")] } : { reply: "Probemos con una consulta más acotada." },
+    mcpConfirm: (route) => route.fulfill({ status: 413, json: { error: "response_too_large" } }),
+  });
+  const card = cards(page);
+  await card.getByRole("button", { name: "Enviar y ejecutar" }).click();
+  await expect(card.getByRole("alert")).toContainText("demasiado grande para traerla");
+  await expect(card.getByRole("alert")).not.toContainText("Puede haberse aplicado");
+  await expect(card.getByRole("button", { name: /Enviar y ejecutar|Reintentar/ })).toHaveCount(0);
+  await expect.poll(() => chatCalls.length).toBe(2);
+  const last = chatCalls[1].messages.at(-1)!;
+  expect(last.hidden).toBe(true);
+  expect(last.content).toContain("[Resultado de Demo MCP.op_a1234567890001 (error)]");
+  expect(last.content).toContain("superó el límite de 16 MiB");
+  expect(last.content).toContain("consulta más acotada");
+  expect(mcpConfirms).toHaveLength(1);
+});
+
 test("forbidden y rate_limited muestran mensajes claros; solo rate_limited permite reintentar", async ({ page }) => {
   let attempt = 0;
   await openChat(page, "ask", {

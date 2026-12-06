@@ -371,6 +371,7 @@
         "disconnected": "The server or active business changed. Ask for a new proposal.",
         "alreadyUsed": "This proposal was already processed and cannot run again.",
         "unknownOutcome": "It may have been applied; do not retry. Check the external server before asking for a new proposal.",
+        "responseTooLarge": "The tool ran, but its output was too large to bring back. Ask for a narrower query or the next page.",
         "forbidden": "You do not have permission to run this operation on this server.",
         "rateLimited": "Too many attempts in a row. Try again in a minute."
       }

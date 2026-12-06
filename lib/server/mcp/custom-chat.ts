@@ -298,7 +298,7 @@ export async function revokeCustomMcpAutoAllowed(proposalIds: string[]): Promise
 
 /**
  * Claims an expiring proposal through a PocketBase unique index. Duplicate POSTs cannot run a tool twice.
- * Errors carry `code`: invalid, not_found, expired, needs_confirmation, disconnected, forbidden, already_used, unknown_outcome.
+ * Errors carry `code`: invalid, not_found, expired, needs_confirmation, disconnected, forbidden, already_used, unknown_outcome, response_too_large (the tool ran; its output exceeded the response cap).
  * `auto` = the client is running it without the person's click: refused with needs_confirmation (claim untouched, manual confirm still works)
  * unless the proposal was saved with auto_allowed.
  * A failure BEFORE the remote call releases the claim (the user can confirm again). A failure after the call started
@@ -344,6 +344,8 @@ export async function confirmCustomMcpProposal(input: { actorId: string; convers
     raw = await opened.callTool(proposal.operation, proposal.arguments);
   } catch (error) {
     if (!callStarted) { await releaseClaim(); throw error; }
+    // The server answered, but past the response cap: the tool ran, its output could not be brought back. Not an unknown outcome.
+    if (error && typeof error === "object" && (error as { code?: unknown }).code === "response_too_large") throw coded("The MCP tool ran, but its response was too large to bring back.", "response_too_large");
     throw coded("The MCP call did not finish and may have been applied.", "unknown_outcome");
   } finally { await opened?.close().catch(() => undefined); }
 

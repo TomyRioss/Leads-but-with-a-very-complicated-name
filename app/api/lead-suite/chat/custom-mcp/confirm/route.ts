@@ -7,6 +7,8 @@ import { confirmCustomMcpProposal } from "@/lib/server/mcp/custom-chat";
 import { RECORD_ID } from "@/lib/server/mcp/custom-connections";
 import { rateLimited } from "@/lib/server/rate-limit";
 
+/** A remote tool call may take up to 180 s (TOOL_CALL_TOTAL_TIMEOUT_MS) plus connect and listing. */
+export const maxDuration = 300;
 const MAX_BODY_BYTES = 4_096;
 /** Each confirmation runs a real remote operation: per user, per instance. */
 const CONFIRM_RATE = { max: 20, windowMs: 60_000 } as const;
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
     return withRefreshedSession(NextResponse.json({ result: result.text, isError: result.isError }, { headers: { "Cache-Control": "no-store" } }), session.token);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "unavailable";
-    const status = code === "already_used" || code === "needs_confirmation" ? 409 : code === "invalid" ? 400 : code === "not_found" ? 404 : code === "expired" ? 410 : code === "disconnected" ? 409 : code === "forbidden" ? 403 : code === "unknown_outcome" ? 502 : 503;
+    const status = code === "already_used" || code === "needs_confirmation" ? 409 : code === "invalid" ? 400 : code === "not_found" ? 404 : code === "expired" ? 410 : code === "disconnected" ? 409 : code === "forbidden" ? 403 : code === "unknown_outcome" ? 502 : code === "response_too_large" ? 413 : 503;
     return withRefreshedSession(NextResponse.json({ error: code }, { status, headers: { "Cache-Control": "no-store" } }), session.token);
   }
 }

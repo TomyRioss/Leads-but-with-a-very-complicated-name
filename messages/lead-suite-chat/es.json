@@ -371,6 +371,7 @@
         "disconnected": "El servidor o el negocio activo cambió. Pide una nueva propuesta.",
         "alreadyUsed": "Esta propuesta ya se procesó y no se puede ejecutar otra vez.",
         "unknownOutcome": "Puede haberse aplicado; no reintentes. Revisa en el servidor externo antes de pedir otra propuesta.",
+        "responseTooLarge": "La herramienta se ejecutó, pero su respuesta fue demasiado grande para traerla. Pide una consulta más acotada o la página siguiente.",
         "forbidden": "No tienes permiso para ejecutar esta operación con este servidor.",
         "rateLimited": "Demasiados intentos seguidos. Reintenta en un minuto."
       }

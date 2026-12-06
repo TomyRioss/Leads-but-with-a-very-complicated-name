@@ -455,6 +455,9 @@ function withRecentAttachments(history: ChatMessage[]) {
 const MAX_CHARS = 2000;
 
 /** One hidden user turn with every MCP result of a batch: header + body each (cut with a marker over its share), a single footer, <= MAX_MCP_FOLLOWUP_CHARS (what the server accepts for MCP results). */
+/** What the model reads when a tool ran but its response exceeded the 16 MiB cap (the output never reached the chat). */
+const MCP_RESPONSE_TOO_LARGE_NOTE = "La herramienta se ejecutó, pero su respuesta superó el límite de 16 MiB y no se pudo traer; no hay datos para analizar. Decile al usuario que fue por el tamaño y sugerile una consulta más acotada (filtros, menos campos o la página siguiente). No repitas la misma llamada.";
+
 function mcpFollowUpContent(results: { header: string; body: string }[]) {
   const fixed = results.reduce((total, item) => total + item.header.length, 0) + (results.length - 1) * 2 + MCP_RESULT_FOOTER.length;
   const budget = Math.max(0, Math.min(MAX_MCP_RESULT_CHARS, Math.floor((MAX_MCP_FOLLOWUP_CHARS - fixed) / results.length)));
@@ -2659,6 +2662,13 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         body: JSON.stringify({ proposalId: action.proposalId, conversationId, ...(auto ? { auto: true } : {}) }),
       });
       const payload = await response.json().catch(() => ({})) as { result?: unknown; isError?: unknown; error?: string };
+      if (payload.error === "response_too_large") {
+        // The tool ran; only its output was too big. Tell the person and the model (same hidden follow-up as any other result).
+        setCardErrors((current) => ({ ...current, [key]: t("customMcp.errors.responseTooLarge") }));
+        setCards((current) => ({ ...current, [key]: "stale" }));
+        return { header: `[Resultado de ${action.serverName}.${action.operation} (error)]
+`, body: MCP_RESPONSE_TOO_LARGE_NOTE };
+      }
       if (!response.ok || typeof payload.result !== "string") {
         const error = payload.error === "expired" ? "expired"
           : payload.error === "disconnected" || payload.error === "business_changed" || payload.error === "conversation_inactive" ? "disconnected"
