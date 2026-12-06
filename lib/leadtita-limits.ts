@@ -5,11 +5,11 @@ export const MAX_CHAT_MESSAGE_CHARS = 2000;
 /** Assistant replies can be very long; they come back as history and must be stored (stored-result byte cap: leadtita-chat-turns.ts). */
 export const MAX_CHAT_REPLY_CHARS = 1_000_000;
 
-/** Route maxDuration in seconds: Vercel's maximum function duration (Pro/Enterprise, Fluid Compute). */
-export const CHAT_ROUTE_MAX_DURATION_S = 800;
+/** Route maxDuration in seconds: Vercel's maximum on the Hobby plan (the route must export the same literal: Next needs a static value). */
+export const CHAT_ROUTE_MAX_DURATION_S = 300;
 /** Safety margin so the stream still closes with a failure code before Vercel kills the function. */
-const TURN_SAFETY_MS = 15_000;
-/** Whole turn (all tool rounds): the route's duration minus the safety margin = 785 s. */
+const TURN_SAFETY_MS = 20_000;
+/** Whole turn (all tool rounds): the route's duration minus the safety margin = 280 s. */
 export const TURN_BUDGET_MS = CHAT_ROUTE_MAX_DURATION_S * 1000 - TURN_SAFETY_MS;
 const MIN_CALL_MS = 1_000;
 
@@ -23,10 +23,10 @@ export function modelCallTimeoutMs(turnStartedAt: number, now: number) {
 /** Context budget kept under the real 1,048,576-token window (4.6 % margin for the estimator and the provider's chat wrappers). */
 export const MAX_CONTEXT_TOKENS = 1_000_000;
 /**
- * Completion cap (reasoning included). The call is not streamed and must finish inside the 785 s turn: at the measured ~90 tokens/s that is
- * ~70k tokens, so 64k leaves ~70 s for the prompt prefill. A higher cap only lets a call run into the timeout and lose the whole answer.
+ * Completion cap (reasoning included). The call is not streamed and must finish inside the 280 s turn: at the measured ~90 tokens/s that is
+ * ~25k tokens, so 18k leaves ~80 s for the prompt prefill. A higher cap only lets a call run into the timeout and lose the whole answer.
  */
-export const MAX_COMPLETION_TOKENS = 64_000;
+export const MAX_COMPLETION_TOKENS = 18_000;
 export const CONTEXT_OVERHEAD_RESERVE = 4_096;
 /**
  * Prompt tokens are estimated from the UTF-8 size of the request JSON. Measured on this model (usage.prompt_tokens): Spanish prose 4.1 bytes/token,

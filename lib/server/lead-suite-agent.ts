@@ -677,7 +677,7 @@ async function callModel(apiKey: string, messages: ModelMessage[], tools: McpFun
     max_tokens: maxTokens,
     temperature: 0.2,
   });
-  // Not streamed (a long answer takes minutes) and never retried: one call whose timeout is what is left of the 785 s turn.
+  // Not streamed (a long answer takes minutes) and never retried: one call whose timeout is what is left of the 280 s turn.
   const timeout = AbortSignal.timeout(modelCallTimeoutMs(turnStartedAt, Date.now()));
   return requestModel(apiKey, body, signal ? AbortSignal.any([signal, timeout]) : timeout, userId);
 }

@@ -12,8 +12,8 @@ import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 
-// Vercel's maximum (Pro/Enterprise, Fluid Compute); the turn budget (lib/leadtita-limits.ts) ends 15 s earlier.
-export const maxDuration = 800;
+// Vercel Hobby maximum (300 s). Must equal CHAT_ROUTE_MAX_DURATION_S (Next needs a static literal); the turn budget (lib/leadtita-limits.ts) ends 20 s earlier.
+export const maxDuration = 300;
 // Attachment contexts (CSV rows up to 2,000 per file) and MCP results travel with the conversation. The cap is in UTF-8 bytes and stays under Vercel's 4.5 MB function payload limit.
 const MAX_BODY_BYTES = CHAT_MAX_BODY_BYTES;
 const CONTEXT_FULL = "context_full";
