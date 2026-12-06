@@ -154,9 +154,9 @@ test.describe("desktop", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("HERRAMIENTAS MCP: los 10 conectores muestran su lista de herramientas sin conectar", async ({ page }) => {
+  test("HERRAMIENTAS MCP: los 11 conectores muestran su lista de herramientas sin conectar", async ({ page }) => {
     const { calls } = await setup(page);
-    for (const [id, first] of [["notion", "Buscar en Notion"], ["atlassian", "Buscar en Atlassian"], ["miro", "Buscar tableros"], ["linear", "Buscar tareas"], ["clickup", "Buscar tareas"], ["todoist", "Buscar tareas"], ["calendly", "Ver tipos de evento"], ["stripe", "Ver el saldo"], ["wix", "Ver tus sitios"], ["posthog", "Ver tendencias"]] as const) {
+    for (const [id, first] of [["notion", "Buscar en Notion"], ["atlassian", "Buscar en Atlassian"], ["miro", "Buscar tableros"], ["linear", "Buscar tareas"], ["clickup", "Buscar tareas"], ["todoist", "Buscar tareas"], ["calendly", "Ver tipos de evento"], ["stripe", "Ver el saldo"], ["wix", "Ver tus sitios"], ["posthog", "Ver tendencias"], ["trello", "Ver tableros"]] as const) {
       await page.goto(`/conectores/marketplace/${id}`);
       const section = page.getByTestId("mcp-tools");
       await expect(section).toHaveAttribute("data-mode", "reference");

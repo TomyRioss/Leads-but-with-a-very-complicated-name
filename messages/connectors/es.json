@@ -68,6 +68,14 @@
           "Ver proyectos y ciclos en curso."
         ]
       },
+      "trello": {
+        "description": "Tableros, listas y tarjetas de tus espacios de trabajo en Trello.",
+        "capabilities": [
+          "Buscar y consultar tableros, listas y tarjetas.",
+          "Crear y mover tarjetas, checklists y comentarios.",
+          "Consultar tu bandeja y tu planificador."
+        ]
+      },
       "clickup": {
         "description": "Tareas, listas y espacios de trabajo de ClickUp.",
         "capabilities": [
@@ -378,6 +386,52 @@
         "updateConfluencePage": {
           "name": "Editar una página de Confluence",
           "description": "Cambia el contenido de una página existente."
+        }
+      },
+      "trello": {
+        "trelloReadBoard": {
+          "name": "Ver tableros",
+          "description": "Lee tableros, sus listas y sus etiquetas."
+        },
+        "trelloReadList": {
+          "name": "Ver listas",
+          "description": "Lee una lista y las tarjetas que tiene."
+        },
+        "trelloReadCard": {
+          "name": "Ver tarjetas",
+          "description": "Lee el detalle, los comentarios y la actividad de una tarjeta."
+        },
+        "trelloReadChecklist": {
+          "name": "Ver checklists",
+          "description": "Lee las checklists de una tarjeta y sus ítems."
+        },
+        "trelloSearch": {
+          "name": "Buscar en Trello",
+          "description": "Busca tarjetas y tableros por palabra clave."
+        },
+        "trelloReadInbox": {
+          "name": "Ver tu bandeja",
+          "description": "Lee las tarjetas de tu bandeja de entrada."
+        },
+        "trelloWriteCard": {
+          "name": "Crear y editar tarjetas",
+          "description": "Crea, edita, mueve, archiva y comenta tarjetas."
+        },
+        "trelloWriteList": {
+          "name": "Crear y mover listas",
+          "description": "Crea listas nuevas y cambia su posición."
+        },
+        "trelloWriteBoard": {
+          "name": "Crear tableros",
+          "description": "Crea tableros nuevos."
+        },
+        "trelloWriteChecklist": {
+          "name": "Editar checklists",
+          "description": "Crea checklists y agrega o marca sus ítems."
+        },
+        "trelloWriteInbox": {
+          "name": "Editar tu bandeja",
+          "description": "Crea, edita y archiva tarjetas de tu bandeja."
         }
       },
       "todoist": {

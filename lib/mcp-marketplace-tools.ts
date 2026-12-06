@@ -33,6 +33,10 @@ export const MCP_REFERENCE_TOOLS: Readonly<Record<string, readonly McpReferenceT
     read("findTasks"), read("findTasksByDate"), read("findProjects"),
     write("addTasks"), write("updateTasks"), write("completeTasks"), write("addProjects"), write("addComments"),
   ],
+  trello: [
+    read("trelloReadBoard"), read("trelloReadList"), read("trelloReadCard"), read("trelloReadChecklist"), read("trelloSearch"), read("trelloReadInbox"),
+    write("trelloWriteCard"), write("trelloWriteList"), write("trelloWriteBoard"), write("trelloWriteChecklist"), write("trelloWriteInbox"),
+  ],
   calendly: [
     read("listEventTypes"), read("listAvailableTimes"), read("listEvents"), read("getEvent"), read("listInvitees"), read("listBusyTimes"), read("listAvailabilitySchedules"), read("getCurrentUser"),
     write("createInvitee"), write("cancelEvent"), write("createSchedulingLink"), write("createEventType"), write("updateEventType"), write("markNoShow"),

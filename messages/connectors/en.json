@@ -68,6 +68,14 @@
           "See projects and cycles in progress."
         ]
       },
+      "trello": {
+        "description": "Boards, lists and cards from your Trello workspaces.",
+        "capabilities": [
+          "Search and browse boards, lists and cards.",
+          "Create and move cards, checklists and comments.",
+          "Check your inbox and planner."
+        ]
+      },
       "clickup": {
         "description": "Tasks, lists and workspaces in ClickUp.",
         "capabilities": [
@@ -378,6 +386,52 @@
         "updateConfluencePage": {
           "name": "Edit a Confluence page",
           "description": "Changes the content of an existing page."
+        }
+      },
+      "trello": {
+        "trelloReadBoard": {
+          "name": "View boards",
+          "description": "Reads boards, their lists and labels."
+        },
+        "trelloReadList": {
+          "name": "View lists",
+          "description": "Reads a list and the cards in it."
+        },
+        "trelloReadCard": {
+          "name": "View cards",
+          "description": "Reads a card's details, comments and activity."
+        },
+        "trelloReadChecklist": {
+          "name": "View checklists",
+          "description": "Reads a card's checklists and their items."
+        },
+        "trelloSearch": {
+          "name": "Search Trello",
+          "description": "Finds cards and boards by keyword."
+        },
+        "trelloReadInbox": {
+          "name": "View your inbox",
+          "description": "Reads the cards in your inbox."
+        },
+        "trelloWriteCard": {
+          "name": "Create and edit cards",
+          "description": "Creates, edits, moves, archives and comments on cards."
+        },
+        "trelloWriteList": {
+          "name": "Create and move lists",
+          "description": "Creates new lists and changes their position."
+        },
+        "trelloWriteBoard": {
+          "name": "Create boards",
+          "description": "Creates new boards."
+        },
+        "trelloWriteChecklist": {
+          "name": "Edit checklists",
+          "description": "Creates checklists and adds or checks their items."
+        },
+        "trelloWriteInbox": {
+          "name": "Edit your inbox",
+          "description": "Creates, edits and archives inbox cards."
         }
       },
       "todoist": {

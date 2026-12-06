@@ -36,6 +36,7 @@ export const MCP_MARKETPLACE: readonly McpMarketplaceItem[] = [
   { id: "atlassian", name: "Atlassian", category: "workspace", url: "https://mcp.atlassian.com/v2/mcp", logo: "atlassian", brand: "#0052CC", source: "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/" },
   { id: "miro", name: "Miro", category: "workspace", url: "https://mcp.miro.com/", logo: "miro", brand: "#050038", source: "https://developers.miro.com/docs/miro-mcp" },
   { id: "linear", name: "Linear", category: "tasks", url: "https://mcp.linear.app/mcp", logo: "linear", brand: "#5E6AD2", source: "https://linear.app/docs/mcp" },
+  { id: "trello", name: "Trello", category: "tasks", url: "https://mcp.trello.com/v1", logo: "trello", brand: "#0052CC", source: "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/" },
   { id: "clickup", name: "ClickUp", category: "tasks", url: "https://mcp.clickup.com/mcp", logo: "clickup", brand: "#7B68EE", source: "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server-1" },
   { id: "todoist", name: "Todoist", category: "tasks", url: "https://ai.todoist.net/mcp", logo: "todoist", brand: "#E44332", source: "https://github.com/Doist/todoist-mcp" },
   { id: "calendly", name: "Calendly", category: "scheduling", url: "https://mcp.calendly.com/", logo: "calendly", brand: "#006BFF", source: "https://developer.calendly.com/calendly-mcp-server" },

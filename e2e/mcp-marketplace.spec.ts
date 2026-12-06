@@ -58,9 +58,9 @@ for (const [viewport, size] of [["desktop", { width: 1440, height: 900 }], ["mob
     test("MARKETPLACE MCP: grilla con logo oficial, categoría y sin desborde", async ({ page }) => {
       await setup(page, { connections: [conn({ id: "notionconn00001" }), conn({ id: "linearconn00001", name: "Linear", url: "https://mcp.linear.app/mcp", status: "pending" })] });
       await openGrid(page);
-      await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(10);
-      await expect(page.getByTestId("mcp-count")).toHaveText("10 herramientas");
-      for (const id of ["notion", "linear", "atlassian", "miro", "clickup", "todoist", "calendly", "stripe", "wix", "posthog"]) {
+      await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(11);
+      await expect(page.getByTestId("mcp-count")).toHaveText("11 herramientas");
+      for (const id of ["notion", "linear", "atlassian", "miro", "clickup", "trello", "todoist", "calendly", "stripe", "wix", "posthog"]) {
         // El logo oficial es un SVG de react-icons (Simple Icons) con el color de marca; nunca un icono genérico.
         await expect(page.getByTestId(`mcp-card-${id}`).locator("svg[fill='currentColor']").first()).toBeVisible();
       }
@@ -109,9 +109,26 @@ test.describe("desktop", () => {
     await expect(page.getByTestId("mcp-empty")).toBeVisible();
     await expect(page.getByTestId("mcp-count")).toHaveText("Sin resultados");
     await page.getByTestId("mcp-empty").getByRole("button", { name: "Quitar filtros" }).click();
-    await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(10);
+    await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(11);
     await page.getByRole("button", { name: "Tareas y proyectos", exact: true }).click();
-    await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(3);
+    await expect(page.locator("[data-testid^='mcp-card-']")).toHaveCount(4);
+    await expect(page.getByTestId("mcp-card-trello")).toBeVisible();
+  });
+
+  test("MARKETPLACE MCP: Trello aparece, se busca, abre su detalle con fuente oficial y conecta por OAuth", async ({ page }) => {
+    const state = await setup(page);
+    await openGrid(page);
+    await page.getByRole("searchbox", { name: "Buscar herramientas" }).fill("trello");
+    await expect(page.getByTestId("mcp-count")).toHaveText("1 herramienta");
+    await expect(page.getByTestId("mcp-card-trello").locator("svg[fill='currentColor']").first()).toBeVisible();
+    await page.getByTestId("mcp-card-trello").getByRole("link").click();
+    await expect(page).toHaveURL(/\/conectores\/marketplace\/trello$/);
+    await expect(page.getByRole("heading", { level: 1, name: /Trello/ })).toBeVisible();
+    await expect(page.getByTestId("mcp-capabilities").locator("li")).toHaveCount(3);
+    await expect(page.getByRole("link", { name: "Documentación oficial de Trello" })).toHaveAttribute("href", "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/");
+    await page.getByTestId("mcp-scope-account").getByRole("button", { name: /^Conectar Trello/ }).click();
+    await expect(page).toHaveURL(/auth\.example\.test\/authorize/);
+    expect(state.posts).toEqual([{ id: "trello", scope: "account" }]);
   });
 
   test("MARKETPLACE MCP: conectada, desconectar con confirmación", async ({ page }) => {
@@ -340,7 +357,7 @@ test.describe("desktop", () => {
     await setup(page);
     await page.goto("/en/conectores/marketplace");
     await expect(page.getByRole("heading", { name: "Tool marketplace" })).toBeVisible();
-    await expect(page.getByTestId("mcp-count")).toHaveText("10 tools");
+    await expect(page.getByTestId("mcp-count")).toHaveText("11 tools");
     await page.getByTestId("mcp-card-notion").getByRole("link").click();
     await expect(page).toHaveURL(/\/en\/conectores\/marketplace\/notion$/);
     await expect(page.getByText("What Leadtita can do")).toBeVisible();
