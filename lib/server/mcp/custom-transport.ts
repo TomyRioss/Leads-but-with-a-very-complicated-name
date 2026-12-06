@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { request as httpsRequest, type RequestOptions } from "node:https";
+import type { Readable } from "node:stream";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 /** The server URL or the address it resolves to is not acceptable. Routes map this type to a 400, never match on messages. */
@@ -8,9 +9,16 @@ export class CustomMcpUrlError extends Error {
   constructor(message: string) { super(message); this.name = "CustomMcpUrlError"; }
 }
 
+/** The remote response exceeded MAX_RESPONSE_BYTES. Stable `code` for callers; never match on the message. */
+export class CustomMcpResponseTooLargeError extends Error {
+  readonly code = "response_too_large";
+  constructor() { super("MCP response is too large."); this.name = "CustomMcpResponseTooLargeError"; }
+}
+
 const MAX_URL_LENGTH = 2_048;
 const MAX_REQUEST_BYTES = 1_048_576;
-const MAX_RESPONSE_BYTES = 2_097_152;
+/** Hard cap for one remote response (JSON or SSE). Read as a stream with backpressure; anything above it is rejected, never buffered. */
+export const MAX_RESPONSE_BYTES = 16_777_216;
 const MAX_TOOLS = 100;
 const MAX_TOOL_SCHEMA_BYTES = 65_536;
 const MAX_DESCRIPTION_CHARS = 500;
@@ -131,6 +139,43 @@ async function readBounded(body: ReadableStream<Uint8Array> | null, limit: numbe
   return Buffer.concat(chunks, size);
 }
 
+/**
+ * Wraps a Node response in a web stream that never holds more than one chunk in memory (pauses the socket while the consumer is slow)
+ * and errors with CustomMcpResponseTooLargeError past `limit`. The idle timer only runs while waiting for the remote, not while paused.
+ */
+export function boundedIncomingStream(res: Readable, options: { limit?: number; idleMs?: number; onDone?: () => void; onOversize?: (error: CustomMcpResponseTooLargeError) => void } = {}): ReadableStream<Uint8Array> {
+  const limit = options.limit ?? MAX_RESPONSE_BYTES;
+  const idleMs = options.idleMs ?? STREAM_IDLE_TIMEOUT_MS;
+  let total = 0;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopIdle = () => { if (idleTimer) clearTimeout(idleTimer); idleTimer = undefined; };
+  const resetIdle = () => {
+    stopIdle();
+    idleTimer = setTimeout(() => res.destroy(new Error("MCP response stream timed out.")), idleMs);
+  };
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      resetIdle();
+      res.on("data", (chunk: Buffer) => {
+        total += chunk.byteLength;
+        if (total > limit) {
+          stopIdle();
+          const error = new CustomMcpResponseTooLargeError();
+          options.onOversize?.(error);
+          res.destroy(error);
+          return;
+        }
+        controller.enqueue(new Uint8Array(chunk));
+        if ((controller.desiredSize ?? 1) <= 0) { stopIdle(); res.pause(); } else resetIdle();
+      });
+      res.on("end", () => { stopIdle(); options.onDone?.(); controller.close(); });
+      res.on("error", (error) => { stopIdle(); options.onDone?.(); controller.error(error); });
+    },
+    pull() { if (res.isPaused()) { res.resume(); resetIdle(); } },
+    cancel(reason) { stopIdle(); options.onDone?.(); res.destroy(reason instanceof Error ? reason : undefined); },
+  });
+}
+
 function makePinnedLookup(address: string, family: number): NonNullable<RequestOptions["lookup"]> {
   return ((_hostname: string, options: { all?: boolean } | number | undefined, callback: ((error: NodeJS.ErrnoException | null, address: string, family: number) => void) | ((error: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)) => {
     if (typeof options === "object" && options?.all) (callback as (error: NodeJS.ErrnoException | null, addresses: Array<{ address: string; family: number }>) => void)(null, [{ address, family }]);
@@ -141,7 +186,7 @@ function makePinnedLookup(address: string, family: number): NonNullable<RequestO
 /** Fetch adapter for the MCP SDK. Every request independently validates and pins DNS to the socket. */
 const MAX_REDIRECTS = 5;
 
-async function safeMcpFetchHop(request: Request): Promise<Response> {
+async function safeMcpFetchHop(request: Request, onOversize?: (error: CustomMcpResponseTooLargeError) => void): Promise<Response> {
   const controller = new AbortController();
   const relayAbort = () => controller.abort(request.signal.reason ?? new DOMException("Aborted", "AbortError"));
   request.signal.addEventListener("abort", relayAbort, { once: true });
@@ -226,7 +271,9 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
       const contentLength = Number(responseHeaders.get("content-length"));
       if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
         res.destroy();
-        finishReject(new Error("MCP response is too large."));
+        const error = new CustomMcpResponseTooLargeError();
+        onOversize?.(error);
+        finishReject(error);
         return;
       }
       if (status === 204 || status === 205 || status === 304) {
@@ -236,26 +283,7 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
         res.resume();
         return;
       }
-      let total = 0;
-      let idleTimer: ReturnType<typeof setTimeout>;
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          const resetIdle = () => {
-            clearTimeout(idleTimer);
-            idleTimer = setTimeout(() => res.destroy(new Error("MCP response stream timed out.")), STREAM_IDLE_TIMEOUT_MS);
-          };
-          resetIdle();
-          res.on("data", (chunk: Buffer) => {
-            total += chunk.byteLength;
-            if (total > MAX_RESPONSE_BYTES) { res.destroy(new Error("MCP response is too large.")); return; }
-            resetIdle();
-            controller.enqueue(new Uint8Array(chunk));
-          });
-          res.on("end", () => { clearTimeout(idleTimer); cleanup(); controller.close(); });
-          res.on("error", (error) => { clearTimeout(idleTimer); cleanup(); controller.error(error); });
-        },
-        cancel(reason) { clearTimeout(idleTimer); cleanup(); res.destroy(reason instanceof Error ? reason : undefined); },
-      });
+      const stream = boundedIncomingStream(res, { onDone: cleanup, onOversize });
       operationSignal.addEventListener("abort", () => res.destroy(operationSignal.reason instanceof Error ? operationSignal.reason : new DOMException("Aborted", "AbortError")), { once: true });
       settled = true;
       resolve(new Response(stream, { status, statusText: res.statusMessage, headers: responseHeaders }));
@@ -269,11 +297,12 @@ async function safeMcpFetchHop(request: Request): Promise<Response> {
   });
 };
 
-/** Fetch adapter for the MCP SDK. Follows up to 5 redirects; each hop is fully re-validated and credentials never cross origins. */
-export const safeMcpFetch: typeof fetch = async (input, init) => {
+/** Builds the fetch adapter. `onOversize` fires when a response passes MAX_RESPONSE_BYTES, also when the SDK swallows the stream error (SSE). */
+function makeSafeMcpFetch(onOversize?: (error: CustomMcpResponseTooLargeError) => void): typeof fetch {
+  return async (input, init) => {
   let request = new Request(input, init);
   for (let hop = 0; ; hop++) {
-    const response = await safeMcpFetchHop(request.clone());
+    const response = await safeMcpFetchHop(request.clone(), onOversize);
     const location = response.headers.get("location");
     if (response.status < 300 || response.status >= 400 || response.status === 304 || !location) return response;
     if (hop >= MAX_REDIRECTS) throw new Error("MCP server redirected too many times.");
@@ -295,7 +324,11 @@ export const safeMcpFetch: typeof fetch = async (input, init) => {
       ...(!toGet && request.method === "POST" ? { body: await request.arrayBuffer() } : {}),
     });
   }
-};
+  };
+}
+
+/** Fetch adapter for the MCP SDK. Follows up to 5 redirects; each hop is fully re-validated and credentials never cross origins. */
+export const safeMcpFetch: typeof fetch = makeSafeMcpFetch();
 
 export type CustomMcpTool = {
   name: string;
@@ -344,8 +377,13 @@ export async function openCustomMcp(
     if (/[\r\n]/.test(credentials.token) || credentials.token.length > 8_192) throw new Error("Invalid MCP token.");
     headers.set("authorization", `Bearer ${credentials.token}`);
   }
+  // The SDK swallows stream errors on SSE responses (the call would hang until its own timeout), so the oversize signal is raced against every call.
+  let rejectOversize: (error: CustomMcpResponseTooLargeError) => void = () => undefined;
+  const oversized = new Promise<never>((_resolve, reject) => { rejectOversize = reject; });
+  oversized.catch(() => undefined);
+  const guard = <T>(work: Promise<T>): Promise<T> => Promise.race([work, oversized]);
   const transport = new StreamableHTTPClientTransport(new URL(url), {
-    fetch: safeMcpFetch,
+    fetch: makeSafeMcpFetch((error) => rejectOversize(error)),
     requestInit: { headers, redirect: "error" },
     redirectPolicy: "same-origin",
     reconnectionOptions: { initialReconnectionDelay: 0, maxReconnectionDelay: 0, reconnectionDelayGrowFactor: 1, maxRetries: 0 },
@@ -353,9 +391,9 @@ export async function openCustomMcp(
   const client = new Client({ name: "leadta", version: "1.0.0" }, { capabilities: {} });
   let closed = false;
   try {
-    await client.connect(transport, { signal: options.signal });
+    await guard(client.connect(transport, { signal: options.signal }));
     if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
-    const listing = await client.listTools(undefined, { signal: options.signal, cacheMode: "refresh" });
+    const listing = await guard(client.listTools(undefined, { signal: options.signal, cacheMode: "refresh" }));
     const tools = sanitizeRemoteTools(listing.tools);
     return {
       tools,
@@ -363,7 +401,7 @@ export async function openCustomMcp(
         if (closed) throw new Error("MCP connection is closed.");
         if (!tools.some((tool) => tool.name === name)) throw new Error("Unknown MCP tool.");
         if (!args || typeof args !== "object" || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args), "utf8") > MAX_REQUEST_BYTES) throw new Error("Invalid MCP tool arguments.");
-        return client.callTool({ name, arguments: args }, { signal: options.signal });
+        return guard(client.callTool({ name, arguments: args }, { signal: options.signal }));
       },
       /** Returns at once. The session DELETE (short timeout) and the transport shutdown finish in the background. */
       async close() {
