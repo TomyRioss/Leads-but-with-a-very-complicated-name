@@ -133,3 +133,16 @@ export function prefetch<T>(query: Query<T>, business: string, maxAgeMs = FRESH_
   if ((current && Date.now() - current.at < maxAgeMs) || isInflight(key)) return;
   void revalidate(key, query.fetcher, (data) => targetKeys(query, business, data), sessionOwner);
 }
+
+/**
+ * Datos de una consulta reutilizando el caché: fresca o en vuelo no vuelve a pedir; si no, la pide una sola vez (compartida con quien la muestre).
+ * Sin sesión confirmada todavía el caché no guarda nada: pide directo, sin cachear.
+ */
+export async function loadQuery<T>(query: Query<T>, business: string, maxAgeMs = FRESH_MS): Promise<T | undefined> {
+  if (!getOwner()) return query.fetcher().catch(() => undefined);
+  const key = keyOf(business, query.name, query.params);
+  const current = readEntry<T>(key);
+  if (!current || Date.now() - current.at >= maxAgeMs) await revalidate(key, query.fetcher, (data) => targetKeys(query, business, data), sessionOwner);
+  else return current.data;
+  return readEntry<T>(key)?.data;
+}
