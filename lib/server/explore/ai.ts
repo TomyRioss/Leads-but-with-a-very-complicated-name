@@ -1,5 +1,6 @@
 import "server-only";
 import { recordAiUsage } from "@/lib/server/ai-usage";
+import { throwOpenRouterError } from "@/lib/server/ai-provider";
 
 // Shared OpenRouter call for the public /explorar steps: one request, strict JSON schema output, optional web tools.
 
@@ -171,10 +172,7 @@ async function completion(opts: {
     cache: "no-store",
     signal: AbortSignal.timeout(remaining),
   });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`OpenRouter responded ${response.status}: ${detail.slice(0, 200)}`);
-  }
+  if (!response.ok) await throwOpenRouterError(response, "explore", 200);
   if (opts.live) return readStream(response, opts.live, opts.step);
   const payload = await response.json() as { choices?: { message?: { content?: unknown } }[]; usage?: unknown };
   void recordAiUsage({ feature: "explore", model: MODEL, usage: payload.usage, step: opts.step });

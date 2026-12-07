@@ -7,6 +7,7 @@ import { errorTranslator, resolveLocale } from "@/lib/server/locale";
 import { CustomMcpSchemaError, DEFAULT_TIME_ZONE, isValidTimeZone, parseChatMessages, runLeadSuiteChat } from "@/lib/server/lead-suite-agent";
 import { isMessageModelPresetId } from "@/lib/message-model-presets";
 import { ChatTurnResultError, claimChatTurn, finishChatTurn, type ChatTurnOutcome } from "@/lib/server/leadtita-chat-turns";
+import { chatFailureCode } from "@/lib/server/ai-provider";
 import { CHAT_MAX_BODY_BYTES } from "@/lib/leadtita-limits";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { resolveBusinessScope } from "@/lib/server/workspace/active";
@@ -17,8 +18,6 @@ export const maxDuration = 300;
 // Attachment contexts (CSV rows up to 2,000 per file) and MCP results travel with the conversation. The cap is in UTF-8 bytes and stays under Vercel's 4.5 MB function payload limit.
 const MAX_BODY_BYTES = CHAT_MAX_BODY_BYTES;
 const CONTEXT_FULL = "context_full";
-// OpenRouter/provider wording when the prompt exceeds the model's context window.
-const CONTEXT_ERROR = /context (?:length|window)|maximum context|too many tokens|prompt is too long|reduce the length/i;
 
 export async function POST(request: Request) {
   const t = errorTranslator(request);
@@ -117,10 +116,9 @@ export async function POST(request: Request) {
           } else {
             console.error("Lead Suite chat failed", error);
           }
-          const detail = error instanceof Error ? error.message : String(error);
           const code = error instanceof CustomMcpSchemaError ? "mcp_schema" : error instanceof ChatTurnResultError
             ? error.issue === "result_too_large" || error.issue === "reply_too_long" || error.issue === "too_many_actions" ? "result_too_large" : "result_invalid"
-            : CONTEXT_ERROR.test(detail) || detail === "context_full" ? CONTEXT_FULL : request.signal.aborted ? "aborted" : "chat_failed";
+            : chatFailureCode(error, request.signal.aborted);
           const outcome: ChatTurnOutcome = { status: "failed", errorCode: code };
           await finishChatTurn(session.user.id, body.conversationId as string, body.turnId as string, outcome).catch(() => undefined);
           send("failure", { code, ...(error instanceof CustomMcpSchemaError ? { servers: error.servers.join(", ") } : {}) });

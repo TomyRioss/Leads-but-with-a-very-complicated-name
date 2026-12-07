@@ -33,6 +33,7 @@ import { getLeadtitaSkillBundle } from "@/lib/server/leadtita-skills";
 import { chatCacheRouting } from "@/lib/server/openrouter-cache";
 import { buildFixedSystemPrompt, buildPromptMessages, buildTurnContext, untrustedBlock } from "@/lib/server/leadtita-prompt";
 import { createTaint, isMcpResultMessage, isUntrustedSourceTool, MCP_CHAIN_LIMIT, mcpChainDepth, splitMcpResult } from "@/lib/leadtita-trust";
+import { throwOpenRouterError } from "@/lib/server/ai-provider";
 import { CREDITS_PER_PAIN_ANALYSIS } from "@/lib/server/credits";
 import { deleteBatchLeads, MAX_DELETE_LEADS, RECORD_ID } from "@/lib/server/leads";
 import { connectLeadtitaMcp, type McpFunctionTool } from "@/lib/server/mcp/leadtita-client";
@@ -690,7 +691,7 @@ async function requestModel(apiKey: string, body: string, signal: AbortSignal, u
     cache: "no-store",
     signal,
   });
-  if (!response.ok) throw new Error(`OpenRouter responded ${response.status}: ${(await response.text()).slice(0, 220)}`);
+  if (!response.ok) await throwOpenRouterError(response, "leadtita_chat");
   const payload = await response.json() as { choices?: { message?: { content?: unknown; tool_calls?: ToolCall[] } }[]; usage?: unknown };
   void recordAiUsage({ feature: "leadtita_chat", model: MODEL, userId, usage: payload.usage });
   const message = payload.choices?.[0]?.message;

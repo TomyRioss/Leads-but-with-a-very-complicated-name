@@ -9,7 +9,7 @@ const MAX_RESULT_BYTES = 4_000_000;
 const MAX_ACTIONS = 20;
 const USER_ID = /^[A-Za-z0-9]{15}$/;
 const CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const ERROR_CODES = new Set(["chat_failed", "unavailable", "aborted", "context_full", "result_too_large", "result_invalid"]);
+const ERROR_CODES = new Set(["chat_failed", "unavailable", "ai_unavailable", "aborted", "context_full", "result_too_large", "result_invalid"]);
 const ACTION_TYPES = new Set([
   "pending_change",
   "lead_candidates",
