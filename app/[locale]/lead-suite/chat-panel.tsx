@@ -41,6 +41,8 @@ import { BatchReview, batchReviewCount, batchReviewPayload, batchReviewReady, in
 import { runsWithoutAsking, useLeadtitaPermission, type LeadtitaPermission } from "./chat-permissions";
 import { LEAD_DRAG_TYPE, LeadMentionPopover, MENTION_LEAD_EVENT, readDraggedLead, requestLeadMention, type MentionLeadOption } from "./lead-mention-popover";
 import { SiGmail, SiGoogledrive, SiWhatsapp } from "react-icons/si";
+import { trackMetaOnce } from "@/lib/client/meta-pixel";
+import { trackFirstOutreach } from "@/lib/client/meta-pixel-session";
 import "./chat-panel.css";
 
 // Leadtita page shortcuts: one click sends the prompt with its mode/channel; channel ones open the connect step first if needed.
@@ -368,6 +370,8 @@ const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.ph
 const RESULT_KINDS: PendingKind[] = ["search_businesses", "import_leads", "topup_batch"];
 type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; calendarUrl?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
 const SPEND_KINDS: PendingKind[] = ["search_businesses", "analyze_pains", "topup_batch"];
+/** Confirmed cards that send a proposal to a lead (Meta Pixel FirstOutreach). */
+const OUTREACH_KINDS: PendingKind[] = ["send_email", "send_email_batch", "send_whatsapp_batch"];
 /** Lead fields update_lead can change (the card shows one chip per changed field). */
 const LEAD_EDIT_FIELDS = ["name", "phone", "email", "website", "category", "address"] as const;
 type AttachmentKind = "image" | "pdf" | "text" | "csv";
@@ -546,15 +550,20 @@ const formatTimeOf = (locale: string, iso: string) => {
 };
 const formatClock = (locale: string, at: number) => new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 
-/** Short, scannable action title: what will happen and to what. */
-const actionTitleOf = (t: ChatT, kind: PendingKind, leadName: string, extra: ChangeExtra) => {
+/** "District, Province, Country" of a search card, without repeated parts. */
+const placeOf = (extra: ChangeExtra) => {
   const seen = new Set<string>();
-  const place = [extra.district, extra.province, extra.country].map((part) => String(part ?? "").trim()).filter((part) => {
+  return [extra.district, extra.province, extra.country].map((part) => String(part ?? "").trim()).filter((part) => {
     const key = part.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
   }).join(", ");
+};
+
+/** Short, scannable action title: what will happen and to what. */
+const actionTitleOf = (t: ChatT, kind: PendingKind, leadName: string, extra: ChangeExtra) => {
+  const place = placeOf(extra);
   return t(`titles.${kind}`, {
     lead: leadName,
     file: leadName,
@@ -2591,6 +2600,12 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       void refreshMessageQuota();
       invalidateLeadSuite(); // contacto registrado / estado cambiado / envío confirmado: el panel Lead Suite se revalida
       setCards((current) => ({ ...current, [token]: "done" }));
+      // Meta Pixel, only now that the server confirmed: first search ("rubro zona") and first real send (a scheduled one has not gone out yet).
+      if (kind === "search_businesses" && userId) {
+        const rubro = keywordsOf(cardExtra).filter((keyword) => !removed.includes(keyword))[0] ?? String(cardExtra.label ?? cardExtra.query ?? "");
+        trackMetaOnce(userId, "Search", { search_string: `${rubro} ${placeOf(cardExtra)}`.trim() });
+      }
+      if (OUTREACH_KINDS.includes(kind) && !summary.sendAt && Number(kind === "send_whatsapp_batch" ? summary.queued : summary.delivered) > 0) void trackFirstOutreach();
       if (summary.sendAt) {
         // Scheduled instead of sent: it now lives in "Programados".
         appendAssistant(t("schedule.done", { count: summary.scheduled ?? 0, date: formatTime(summary.sendAt) }));
@@ -2768,6 +2783,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
           return;
         }
         setDraftSendState((current) => ({ ...current, [key]: "queued" }));
+        void trackFirstOutreach();
         if (ref) setDraftWhatsappRefs((current) => ({ ...current, [key]: ref }));
         appendAssistant(t("draftSend.queued", { lead: action.leadName }));
         void refreshMessageQuota();
@@ -2824,6 +2840,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
         });
       }
       setDraftBatchQueued((current) => ({ ...current, [messageId]: queued }));
+      if (queued) void trackFirstOutreach();
       setDraftBatchState((current) => ({ ...current, [messageId]: queued === drafts.length ? "queued" : queued ? "partial" : "not_queued" }));
       if (queued === drafts.length) appendAssistant(t("draftSend.batchQueued", { count: queued }));
       else if (queued) appendAssistant(t("draftSend.batchPartial", { count: queued }));

@@ -10,6 +10,7 @@ import { isDevEnvironment } from "@/lib/env-features";
 import { CUSTOM_PLAN_WHATSAPP, LEADTA_WHATSAPP, publicPlans, subscriptionPlans } from "@/lib/plans";
 import { CREDITS_PER_LEAD } from "@/lib/server/credits";
 import { PlanBadge } from "./plan-badge";
+import { CustomPlanLink, PlansViewContent } from "./pricing-pixel";
 import { SubscribeButton } from "./subscribe-button";
 
 /** Título con el punto final en lime, como el logo "Leadta.". */
@@ -76,6 +77,7 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
   const app = variant === "app";
   return (
     <>
+      <PlansViewContent />
       <section className={app ? undefined : "price-band price-band-paper border-t-0!"} aria-labelledby="price-plans">
         <div className={app ? undefined : "price-inner"}>
           {app ? (
@@ -117,9 +119,9 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
               <p className="price-plan-amount"><strong>{t("customPrice")}</strong></p>
               <p className="price-plan-text">{t("customText")}</p>
               <Market>{({ argentina }) => (
-                <a className="price-button price-button-dark" href={customHref} target="_blank" rel="noreferrer">
+                <CustomPlanLink className="price-button price-button-dark" href={customHref} target="_blank" rel="noreferrer">
                   {argentina ? t("customCta") : t("customCtaInternational")}<ArrowRight size={16} aria-hidden="true" />
-                </a>
+                </CustomPlanLink>
               )}</Market>
             </li>
           </ul>

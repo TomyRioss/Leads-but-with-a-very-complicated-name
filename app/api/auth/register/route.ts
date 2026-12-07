@@ -145,7 +145,7 @@ export async function POST(request: Request) {
     // Sin terminar, queda ligada a la cuenta y la cookie se conserva para completarla al terminar.
     const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
     const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id, inviteToken ? "member" : "owner") : false;
-    const response = NextResponse.json({ verificationRequired: true, verificationSent, ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}) }, { status: 201 });
+    const response = NextResponse.json({ verificationRequired: true, verificationSent, userId: user.id, ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}) }, { status: 201 });
     if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {

@@ -39,13 +39,14 @@ export function SubscribeButton({ planId }: { planId: string; label?: string }) 
   async function subscribe() {
     setBusy(true);
     setError("");
+    // Meta Pixel InitiateCheckout fires on the click itself, before the checkout request.
+    const plan = findPlan(subscriptionPlans, planId); // plans outside the catalog (custom) are sent without value
+    trackMetaEvent("InitiateCheckout", { content_ids: [planId], ...(plan ? { value: plan.priceArs, currency: "ARS" } : {}) });
     try {
       const response = await fetch("/api/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId }) });
       const payload = await response.json().catch(() => ({})) as { url?: string; error?: string };
       if (response.status === 401) return router.push("/login");
       if (response.ok && payload.url?.startsWith("https://")) {
-        const plan = findPlan(subscriptionPlans, planId); // plans outside the catalog (custom) are sent without value
-        trackMetaEvent("InitiateCheckout", { content_ids: [planId], content_type: "product", ...(plan ? { value: plan.priceArs, currency: "ARS", content_name: plan.name } : {}) });
         return window.location.assign(payload.url); // stays busy while leaving
       }
       setError(t(ERRORS[payload.error ?? ""] ?? "errorGeneric"));

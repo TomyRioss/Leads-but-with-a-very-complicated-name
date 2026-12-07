@@ -10,7 +10,8 @@ import { CampaignsStep, CompetitorsStep, Favicon, LeadsStep, ProposalsStep, Rese
 import { SignupDialog } from "./signup-dialog";
 import { ProductSummary } from "./product-edit";
 import { getSession } from "@/lib/client/session";
-import { loadBusinesses } from "@/app/active-business";
+import { loadBusinesses, readBusinessCache } from "@/app/active-business";
+import { trackMetaCustomOnceForSession } from "@/lib/client/meta-pixel-session";
 
 const FIELD = {
   research: "product",
@@ -107,7 +108,11 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
       body: JSON.stringify({ edits }),
     }).then((response) => response.status, () => 0)).then(async (status) => {
       // El claim deja el negocio nuevo activo en el servidor: refrescar la caché del selector antes de seguir (sidebar y vistas lo leen de ahí).
-      if (status === 200) await loadBusinesses();
+      if (status === 200) {
+        const loaded = await loadBusinesses();
+        // Meta Pixel CreateBusiness: only when this claim left the account with its first business (the count is the natural "first time" signal).
+        if (loaded && readBusinessCache()?.businesses.length === 1) void trackMetaCustomOnceForSession("CreateBusiness");
+      }
       return status;
     });
     const tracked: Promise<number> = request.then((status) => {

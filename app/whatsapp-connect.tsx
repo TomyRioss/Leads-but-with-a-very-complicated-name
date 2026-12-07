@@ -7,6 +7,7 @@ import { SiWhatsapp } from "react-icons/si";
 import "./google-drive-connect.css";
 import "./whatsapp-connect.css";
 import { useTeamAccess } from "@/app/team-access";
+import { trackChannelConnected } from "@/lib/client/meta-pixel-session";
 
 type WaState = "disconnected" | "connecting" | "qr" | "connected";
 type Status = { configured: boolean; status: WaState; qrDataUrl: string | null; phone: string | null; sentThisMonth: number; monthlyLimit: number; queued: number };
@@ -94,9 +95,15 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
     window.addEventListener(STATUS_EVENT, onChange);
     return () => window.removeEventListener(STATUS_EVENT, onChange);
   }, [load]);
+  // Last status this card saw: the Meta Pixel ConnectChannel event needs a real connect (scan done), not a page that loads already connected.
+  const lastWaStatus = useRef<WaState | null>(null);
   useEffect(() => {
-    if (status?.configured && status.status === "connected") {
+    const now = status?.configured ? status.status : null;
+    const before = lastWaStatus.current;
+    lastWaStatus.current = now;
+    if (now === "connected") {
       window.dispatchEvent(new Event(STATUS_EVENT));
+      if (before !== null && before !== "connected") void trackChannelConnected("whatsapp");
     }
   }, [status?.configured, status?.status]);
 

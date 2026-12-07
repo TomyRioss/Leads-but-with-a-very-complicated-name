@@ -7,6 +7,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, Bot, CircleCheck, Loader2, Lock, Mail, Save, Send } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import { Link, useRouter } from "@/i18n/navigation";
+import { trackFirstOutreach } from "@/lib/client/meta-pixel-session";
 import type { Proposal, ProposalFeedItem, ProposalFeedPage, SalesCampaign } from "@/lib/workspace/types";
 import {
   CARD, EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
@@ -251,6 +252,7 @@ export function ProposalsView() {
       return;
     }
     replaceProposal(result.data.proposal);
+    void trackFirstOutreach(); // Meta Pixel: the server confirmed the send (WhatsApp or Gmail)
     setNotice({ id: active.id, kind: "ok", message: t("sentOk") });
   }
 

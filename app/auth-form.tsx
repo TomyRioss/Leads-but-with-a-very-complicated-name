@@ -15,7 +15,13 @@ import { getPathname, Link } from "@/i18n/navigation";
 import "./auth-steps.css";
 import "./auth-layout.css";
 import { getSession, invalidateSession } from "@/lib/client/session";
-import { trackMetaEvent } from "@/lib/client/meta-pixel";
+import { trackMetaOnce } from "@/lib/client/meta-pixel";
+
+/** Meta Pixel CompleteRegistration, once per user: both signup paths (email and Google) share the event id, so the pixel and a future server event dedupe. */
+function trackSignup(userId: unknown) {
+  if (typeof userId !== "string" || !userId) return;
+  trackMetaOnce(userId, "CompleteRegistration", { content_name: "LEADTA signup", status: true }, { eventId: `reg_${userId}` });
+}
 
 /** `paths`: switching login/register also swaps the URL (no reload). */
 /** `embedded`: solo el formulario (sin panel de marca ni título), para usarlo dentro de un modal. */
@@ -150,7 +156,7 @@ function PhoneStep({ onDone }: { onDone: (role?: string) => void }) {
       if (response.status === 401) throw new Error(t("googlePhoneExpired"));
       if (response.status === 409) throw new Error(t("phoneTaken"));
       if (!response.ok) throw new Error(response.status === 400 ? t("validPhone") : t("serviceUnavailable"));
-      trackMetaEvent("CompleteRegistration", { content_name: "google" }); // new Google accounts have no phone yet: this step ends their signup
+      trackSignup(payload.user?.id); // new Google accounts have no phone yet: this step ends their signup
       onDone(payload.user?.role);
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : t("connectionFailed"));
@@ -580,7 +586,7 @@ export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedd
         const inviteCode = INVITE_ERROR_CODES.find((code) => code === payload.error);
         throw new Error(inviteCode ? teamErrors(inviteCode) : typeof payload.error === "string" && payload.error ? payload.error : t("loginFailed"));
       }
-      if (mode === "register") trackMetaEvent("CompleteRegistration", { content_name: "email" });
+      if (mode === "register") trackSignup(payload.userId);
       if (payload.verificationRequired) {
         setVerifyStep({ email: email.trim().toLowerCase(), sent: Boolean(payload.verificationSent), fromLogin: false });
         return;
