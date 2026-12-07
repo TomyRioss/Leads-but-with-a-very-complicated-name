@@ -1,3 +1,4 @@
+import { MAX_CHAT_TURN_ACTIONS } from "@/lib/leadtita-limits";
 import { driveRedactionFlags } from "@/lib/server/owner-drive-redaction";
 
 // Transcript of a stored Leadtita conversation, safe to show to someone who is not its author (platform owner, business owner/admin).
@@ -18,7 +19,7 @@ export type GeneratedGroup = { leadName: string; messages: GeneratedMessage[] };
 export function generatedGroups(result: unknown, textMax: number): GeneratedGroup[] {
   const actions = asObject(result).actions;
   if (!Array.isArray(actions)) return [];
-  return actions.slice(0, 20).map(asObject).filter((action) => action.type === "message_suggestions").map((action) => ({
+  return actions.slice(0, MAX_CHAT_TURN_ACTIONS).map(asObject).filter((action) => action.type === "message_suggestions").map((action) => ({
     leadName: clip(action.leadName, 255),
     messages: (Array.isArray(action.messages) ? action.messages : []).slice(0, 10).map(asObject).map((message) => ({
       channel: message.channel === "email" ? "email" as const : "whatsapp" as const,
@@ -55,7 +56,7 @@ function attachmentMeta(value: unknown): TranscriptAttachment | null {
 
 function toMessage(raw: unknown, redact: boolean): TranscriptMessage {
   const message = asObject(raw);
-  const actions = (Array.isArray(message.actions) ? message.actions : []).slice(0, 20).map(asObject);
+  const actions = (Array.isArray(message.actions) ? message.actions : []).slice(0, MAX_CHAT_TURN_ACTIONS).map(asObject);
   const driveFiles = actions.filter((action) => action.type === "drive_file").map((action) => {
     const name = clip(action.name, 200);
     return name ? { name, kind: action.kind === "csv" ? "csv" : "text", rows: rowCount(action.rows), source: "drive" as const } : null;

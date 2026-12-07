@@ -4,6 +4,7 @@ import { errorResponse, pocketBaseNotReady } from "../_shared";
 import { errorTranslator } from "@/lib/server/locale";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { usesDriveContent } from "@/lib/server/owner-drive-redaction";
+import { MAX_CHAT_TURN_ACTIONS } from "@/lib/leadtita-limits";
 
 const limit = 20;
 /** Newest rows read per source; also bounds the deepest page (maxFetch / limit). */
@@ -121,7 +122,7 @@ function batchEvent(batch: BatchRow): OwnerEvent {
 /** One `chat` event per turn plus one `generated` event when the turn produced message suggestions. */
 function turnEvents(turn: TurnRow, wanted: (type: EventType) => boolean): OwnerEvent[] {
   const result = asObject(turn.result);
-  const actions = (Array.isArray(result.actions) ? result.actions : []).slice(0, 20).map(asObject);
+  const actions = (Array.isArray(result.actions) ? result.actions : []).slice(0, MAX_CHAT_TURN_ACTIONS).map(asObject);
   const counts = new Map<string, number>();
   const changeKinds = new Set<string>();
   const suggestions = actions.filter((action) => action.type === "message_suggestions");

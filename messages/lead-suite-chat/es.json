@@ -646,6 +646,7 @@
       "offline": "Sin conexión a internet. Revisa tu red y reintenta.",
       "busy": "Leadtita todavía está respondiendo tu mensaje anterior. Espera unos segundos y reintenta.",
       "result_too_large": "La respuesta generada superó el límite que se puede guardar. Divide los leads en grupos más chicos y reintenta.",
+      "too_many_actions": "Podés generar hasta {max} propuestas por vez. Probá con menos leads.",
       "result_invalid": "La respuesta se generó, pero no se pudo guardar por un formato no compatible. Reintenta; si vuelve a pasar, reporta el error.",
       "member_cap": "Alcanzaste tu tope mensual de créditos. Pedile más al administrador.",
       "invalid_request": "No se pudo procesar el historial de este chat. Inicia un chat nuevo para continuar."

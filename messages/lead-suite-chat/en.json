@@ -646,6 +646,7 @@
       "offline": "No internet connection. Check your network and retry.",
       "busy": "Leadtita is still answering your previous message. Wait a few seconds and retry.",
       "result_too_large": "The generated response exceeded the storage limit. Split the leads into smaller groups and retry.",
+      "too_many_actions": "You can generate up to {max} proposals at a time. Try with fewer leads.",
       "result_invalid": "The response was generated but couldn't be saved because its format isn't supported. Retry; report the error if it happens again.",
       "member_cap": "You reached your monthly credit cap. Ask the administrator for more.",
       "invalid_request": "This chat history couldn't be processed. Start a new chat to continue."

@@ -1,4 +1,5 @@
 import { rateLimited } from "@/lib/server/rate-limit";
+import { MAX_BATCH_LEADS } from "@/lib/leadtita-limits";
 import { readExternalResource } from "@/lib/server/external-read";
 import { countriesLabel, MAX_SEARCH_COUNTRIES } from "@/lib/search-random-location";
 import { isContactStatus, normalizeChannel, normalizeForMatch, rankLeadsByText, type ContactStatus, type LeadMatch } from "@/lib/lead-suite";
@@ -87,6 +88,8 @@ export type LeadtitaHelpers = {
 /** Keywords travel one per line inside the signed card (a keyword may contain commas). */
 export const KEYWORD_SEPARATOR = "\n";
 const MAX_SEARCH_KEYWORDS = 5;
+/** Tool error for a batch bigger than MAX_BATCH_LEADS: the model must tell the user to split it (in the user's language). */
+const batchLimitError = () => `Maximum ${MAX_BATCH_LEADS} leads per batch (one draft each). Tell the user in their language that you can generate up to ${MAX_BATCH_LEADS} proposals at a time and ask them to split the leads into batches of ${MAX_BATCH_LEADS} or fewer. Do not retry with more.`;
 export const splitKeywords = (value: unknown) => String(value ?? "").split(/\n|, /).map((keyword) => keyword.trim()).filter(Boolean);
 
 /**
@@ -183,7 +186,7 @@ export const leadtitaTools: ReturnType<typeof fn>[] = [
   fn("propose_unsave_saved_leads", "When the user asks to remove/unsave saved leads, propose removing all currently saved leads from the saved list. Always require confirmation. Do not delete the leads.", {}, []),
   fn("read_external_link", "Read one public URL: a webpage (visible text, brand image URLs, same-site links, externalLinks such as the menu/catalog links of a link-in-bio hub like linktr.ee, and documents = PDF/image files embedded in the page), a PDF (text; scanned PDFs are read page by page with vision) or an image (menu/catalog photo, read with vision). Use it for a URL the user shared, or for a lead's own website (from lead_brief) when the user asks for that business's real info; follow its links, externalLinks and documents (listings, catalog, menu, contact) up to 8 reads per request. On failure it returns { error, reason }: say the reason briefly and try another source. Not a general web search.", { url: { type: "string", minLength: 8, maxLength: 2000 }, startPage: { type: "integer", minimum: 1, maximum: 200, description: "Scanned PDFs only: first page to read (6 pages per call)." } }, ["url"]),
   fn("analyze_batch_pains", "Analyze pains for leads in a batch only when the user requests pain analysis or asks for drafts that must cite pain evidence. Reuse saved analyses.", { batchRef: batchRefSchema, focus: text(300) }, ["batchRef"]),
-  fn("suggest_batch_messages", "Show one WhatsApp or Gmail draft per requested lead as cards. Include every requested lead; never send.", { items: { type: "array", minItems: 1, maxItems: 25, items: { type: "object", additionalProperties: false, properties: { leadRef: leadRefSchema, channel: { type: "string", enum: ["whatsapp", "email"] }, subject: text(120), text: { type: "string", minLength: 1, maxLength: 1500 } }, required: ["leadRef", "channel", "text"] } } }, ["items"]),
+  fn("suggest_batch_messages", "Show one WhatsApp or Gmail draft per requested lead as cards. Include every requested lead; never send.", { items: { type: "array", minItems: 1, maxItems: MAX_BATCH_LEADS, items: { type: "object", additionalProperties: false, properties: { leadRef: leadRefSchema, channel: { type: "string", enum: ["whatsapp", "email"] }, subject: text(120), text: { type: "string", minLength: 1, maxLength: 1500 } }, required: ["leadRef", "channel", "text"] } } }, ["items"]),
   fn("propose_filter_batch", "Propose keeping only the leads of an already generated batch that match the rules; the others are deleted and their credits refunded. Yes/No card with kept/discarded/refund.", {
     batchRef: batchRefSchema,
     rules: leadRulesSchema(1, `Leads to KEEP. ${RULES_HELP}`),
@@ -353,7 +356,7 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
     if (!batch) return { error: "Unknown batchRef. Call list_batches first." };
     if (!h.internalCall) return { error: "Batch analysis is unavailable in this request." };
     const leads = await listBatchLeads(h.scope, batch.id);
-    if (!leads || leads.length > 25) return { error: "This batch has more than 25 leads; narrow the request to a smaller batch so every message can be drafted in one turn." };
+    if (!leads || leads.length > MAX_BATCH_LEADS) return { error: batchLimitError() };
     const focus = str(args.focus, 300);
     const result = await (await useCases.analysis())(await sessionUser(h.userId), { batchId: batch.id, action: "pain_points", reuseExistingPain: true, ...(focus ? { focus } : {}) }, { locale: h.locale });
     if (result.status !== 200) return { error: String(result.body.error ?? "Batch pain analysis failed.") };
@@ -363,7 +366,8 @@ export async function runLeadtitaTool(h: LeadtitaHelpers, name: string, args: Re
   }
 
   if (name === "suggest_batch_messages") {
-    const items = (Array.isArray(args.items) ? args.items : []).slice(0, 25);
+    const items = Array.isArray(args.items) ? args.items : [];
+    if (items.length > MAX_BATCH_LEADS) return { error: batchLimitError() };
     const drafts = items.flatMap((raw) => {
       if (!raw || typeof raw !== "object") return [];
       const item = raw as Record<string, unknown>;

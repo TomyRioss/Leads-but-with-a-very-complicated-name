@@ -10,6 +10,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, Br
 import type { LucideIcon } from "lucide-react";
 import type { ContactChannel, ContactStatus } from "@/lib/lead-suite";
 import { renderMarkdown } from "@/lib/markdown";
+import { MAX_BATCH_LEADS } from "@/lib/leadtita-limits";
 import { parseLeadRules, type LeadRule } from "@/lib/lead-rules";
 import { findingsForTag } from "@/lib/analysis-format";
 import { cleanWebsiteUrl, displayWebsite } from "@/lib/url-display";
@@ -381,7 +382,7 @@ type AttachmentChip = { id: number; name: string; size: number; status: "uploadi
 type McpProposal = Extract<ChatAction, { type: "custom_mcp_proposal" }>;
 type ChatMessage = { id: number; role: ChatRole; content: string; actions?: ChatAction[]; attachments?: AttachmentContext[]; leadMentions?: LeadMentionSpan[]; progress?: ToolProgressItem[]; at?: number; hidden?: boolean; notice?: string };
 type DraftReplacement = { messageId: number; actionIndex: number; draftIndex: number; leadId: string; channel: "whatsapp" | "email" };
-type SendFailure = "mcp_schema" | "ai_unavailable" | "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "result_invalid" | "invalid_request";
+type SendFailure = "mcp_schema" | "ai_unavailable" | "error" | "member_cap" | "session" | "rate" | "service" | "offline" | "busy" | "result_too_large" | "too_many_actions" | "result_invalid" | "invalid_request";
 type FailedRequest = { history: ChatMessage[]; turnId: string; reason: SendFailure; servers?: string };
 const CONFIRM_ERRORS = ["memberCap", "session", "rate", "service", "creditBusy", "gmailQuota", "whatsappUnavailable", "invalid", "invalidSendAt", "scheduleLimit", "whatsappMonthlyLimit"] as const;
 /** Send cards that can go to "Programados" instead of out now. */
@@ -3091,7 +3092,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       if (code === "context_full") setContextFull(true);
       progressRef.current = progressRef.current.map((item) => item.status === "running" ? { ...item, status: "failed" } : item);
       setProgress(progressRef.current);
-      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "member_cap" || code === "rate" || code === "service" || code === "result_too_large" || code === "result_invalid" || code === "invalid_request" || code === "mcp_schema" || code === "ai_unavailable" ? code : "error";
+      const reason: SendFailure = isOffline(error) ? "offline" : code === "turn_in_progress" ? "busy" : code === "session" || code === "member_cap" || code === "rate" || code === "service" || code === "result_too_large" || code === "too_many_actions" || code === "result_invalid" || code === "invalid_request" || code === "mcp_schema" || code === "ai_unavailable" ? code : "error";
       setFailed({ history, turnId, reason, servers: failedServers });
       focusComposer();
     } finally {
@@ -3744,7 +3745,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       ) : failed ? (
         <div className="ls-chat__error" role="alert">
           <CircleAlert aria-hidden="true" size={16} />
-          <span>{aiLimit === "ai_rate_limit" ? t("aiLimit.rate") : t(`sendErrors.${failed.reason}`, { servers: failed.servers ?? "" })}</span>
+          <span>{aiLimit === "ai_rate_limit" ? t("aiLimit.rate") : t(`sendErrors.${failed.reason}`, { servers: failed.servers ?? "", max: MAX_BATCH_LEADS })}</span>
           {failed.reason === "invalid_request" ? (
             <button type="button" className="ls-chat__error-primary" onClick={startNewChat}>
               <SquarePen aria-hidden="true" size={14} />{t("newChat")}
