@@ -203,7 +203,7 @@ export async function peekInviteWithBusiness(token: string): Promise<{ code: "in
 
 export type AcceptResult =
   | { ok: true; businessId: string; role: InviteRole; ownerUserId: string }
-  | { ok: false; code: "invalid_token" | "expired" | "email_mismatch" | "forbidden" | "removed" | "team_full" };
+  | { ok: false; code: "invalid_token" | "expired" | "email_mismatch" | "forbidden" | "team_full" };
 
 /**
  * Acepta la invitación para un usuario ya autenticado. Idempotente para quien ya es miembro (no cambia su rol ni gasta el uso).
@@ -222,8 +222,7 @@ export async function acceptInvite(token: string, user: { id: string; email: str
     await activate(user.id, business.id);
     return { ok: true, businessId: business.id, role: existing.role, ownerUserId: business.user };
   }
-  // Quien fue quitado no vuelve con un link: solo el dueño o un admin lo reactivan desde /teams.
-  if (existing && existing.active === false) return { ok: false, code: "removed" };
+  // Quien fue quitado (fila active = false, oculta en /teams) y vuelve con una invitación nueva: addMember reactiva su misma fila (sin duplicar) con el rol de la invitación, sujeto al tope del equipo.
   const memberLimit = Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(business.user));
   if ((await countActiveMembers(business.id)) >= memberLimit) return { ok: false, code: "team_full" };
 

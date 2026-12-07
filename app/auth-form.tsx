@@ -451,7 +451,7 @@ function useQueryParam(name: string) {
 }
 
 /** Códigos de invitación que devuelven el registro y el callback de Google (claves de Teams.errors). */
-const INVITE_ERROR_CODES = ["invalid_token", "expired", "email_mismatch", "forbidden", "removed", "team_full"] as const;
+const INVITE_ERROR_CODES = ["invalid_token", "expired", "email_mismatch", "forbidden", "team_full"] as const;
 
 export function AuthForm({ onAuthenticated, initialMode = "login", paths, embedded = false }: AuthFormProps) {
   const t = useTranslations("Auth");

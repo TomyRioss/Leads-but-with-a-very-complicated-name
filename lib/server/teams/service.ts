@@ -1,12 +1,11 @@
 import "server-only";
 import type { BusinessScope } from "@/lib/business-scope";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { countActiveMembers, isId } from "@/lib/server/teams/access";
+import { isId } from "@/lib/server/teams/access";
 import { revokeInvitesCreatedBy } from "@/lib/server/teams/invites";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 import { spentThisMonthByUser } from "@/lib/server/teams/spend";
-import { getTeamMembersLimit } from "@/lib/server/usage-limits";
-import { canGrantRole, canManageTarget, isInviteRole, isTeamRole, normalizeCap, TEAM_MEMBERS_MAX, type InviteRole, type TeamRole } from "@/lib/teams";
+import { canGrantRole, canManageTarget, isInviteRole, isTeamRole, normalizeCap, type InviteRole, type TeamRole } from "@/lib/teams";
 
 // Casos de uso de /api/teams: lectura del equipo del negocio activo y edición de miembros.
 // Los permisos (team_manage) se verifican en las rutas; acá se verifica que la fila pertenezca al negocio y las reglas sobre el owner.
@@ -25,10 +24,10 @@ type UserRow = { id: string; name?: string; email?: string };
 
 const isNotFound = (error: unknown) => error instanceof PocketBaseRequestError && error.status === 404;
 
-/** Miembros del negocio (también los quitados, con active = false) con su gasto del mes; el owner va primero. */
+/** Miembros activos del negocio con su gasto del mes; el owner va primero. Los quitados (active = false) no se listan: la fila queda en la base por el historial. */
 export async function listMembers(scope: BusinessScope): Promise<TeamMember[]> {
   const params = new URLSearchParams({
-    filter: `business = ${quote(scope.businessId)}`,
+    filter: `business = ${quote(scope.businessId)} && active = true`,
     perPage: String(MEMBERS_LIMIT),
     skipTotal: "1",
     sort: "created",
@@ -80,7 +79,7 @@ export async function userName(userId: string): Promise<string> {
   return row?.name ?? "";
 }
 
-export type MemberPatch = { role?: InviteRole; monthlyCap?: number; active?: boolean };
+export type MemberPatch = { role?: InviteRole; monthlyCap?: number };
 
 /** Body de PATCH → cambios válidos; null si no es objeto, no trae nada o algún valor es inválido. */
 export function parseMemberPatch(raw: unknown): MemberPatch | null {
@@ -96,10 +95,6 @@ export function parseMemberPatch(raw: unknown): MemberPatch | null {
     if (typeof cap !== "number" || !Number.isInteger(cap) || cap < 0 || cap > CAP_MAX) return null;
     patch.monthlyCap = cap;
   }
-  if (body.active !== undefined) {
-    if (typeof body.active !== "boolean") return null;
-    patch.active = body.active;
-  }
   return Object.keys(patch).length ? patch : null;
 }
 
@@ -107,47 +102,41 @@ async function readMember(scope: BusinessScope, id: string): Promise<MemberRow |
   if (!isId(id)) return null;
   try {
     const row = await pocketBaseFetch<MemberRow>(`/api/collections/business_members/records/${encodeURIComponent(id)}?fields=id,business,user,role,monthly_cap,active`);
-    return row.business === scope.businessId ? row : null;
+    return row.business === scope.businessId && row.active !== false ? row : null;
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
   }
 }
 
-/** Edita rol / tope / activo de un miembro del negocio del scope. Nadie toca al owner. */
-export async function updateMember(scope: BusinessScope, id: string, patch: MemberPatch, action: "member_updated" | "member_removed" = "member_updated"): Promise<Outcome<{ id: string }>> {
+/** Edita rol / tope de un miembro activo del negocio del scope, o lo quita (remove). Nadie toca al owner; un quitado ya no existe para la API (404). */
+async function applyMemberChange(scope: BusinessScope, id: string, patch: MemberPatch & { remove?: true }): Promise<Outcome<{ id: string }>> {
   if (id.startsWith("owner:")) return fail(403, "forbidden"); // fila sintética del dueño
   const row = await readMember(scope, id);
   if (!row || !isTeamRole(row.role)) return fail(404, "not_found");
   if (row.role === "owner") return fail(403, "forbidden"); // el dueño no se edita ni se desactiva (ni a sí mismo)
   if (row.user !== undefined && row.user === scope.actorId) {
     // Un admin solo puede darse de baja a sí mismo: ni cambia su rol ni su tope (eso es del dueño).
-    if (!(patch.active === false && patch.role === undefined && patch.monthlyCap === undefined)) return fail(403, "forbidden");
+    if (!(patch.remove && patch.role === undefined && patch.monthlyCap === undefined)) return fail(403, "forbidden");
   } else if (!canManageTarget(scope.role, row.role)) return fail(403, "forbidden");
   // El rol admin solo lo da el dueño.
   if (patch.role !== undefined && !canGrantRole(scope.role, patch.role)) return fail(403, "forbidden");
-  const reactivating = patch.active === true && row.active !== true;
-  const memberLimit = reactivating ? Math.min(TEAM_MEMBERS_MAX, await getTeamMembersLimit(scope.userId)) : 0;
-  if (reactivating && (await countActiveMembers(scope.businessId)) >= memberLimit) return fail(409, "team_full");
   // Quitar o degradar a quien creó links: sus invitaciones vigentes dejan de servir (antes de tocar al miembro: si falla, no se quita).
-  if (row.user && (patch.active === false || (patch.role === "seller" && row.role === "admin"))) await revokeInvitesCreatedBy(scope.businessId, row.user);
+  if (row.user && (patch.remove || (patch.role === "seller" && row.role === "admin"))) await revokeInvitesCreatedBy(scope.businessId, row.user);
   const data: Record<string, unknown> = {};
   if (patch.role !== undefined) data.role = patch.role;
   if (patch.monthlyCap !== undefined) data.monthly_cap = patch.monthlyCap;
-  if (patch.active !== undefined) data.active = patch.active;
+  if (patch.remove) data.active = false;
   await pocketBaseFetch(`/api/collections/business_members/records/${encodeURIComponent(row.id)}`, { method: "PATCH", body: JSON.stringify(data) });
-  // Tope atómico: tras reactivar se recuenta; si carreras paralelas lo excedieron, se deshace esta reactivación.
-  if (reactivating && (await countActiveMembers(scope.businessId)) > memberLimit) {
-    await pocketBaseFetch(`/api/collections/business_members/records/${encodeURIComponent(row.id)}`, { method: "PATCH", body: JSON.stringify({ active: false }) });
-    return fail(409, "team_full");
-  }
-  logTeamActivity(scope, action, {
+  logTeamActivity(scope, patch.remove ? "member_removed" : "member_updated", {
     targetType: "member",
     targetId: row.user ?? "",
-    meta: { ...(patch.role !== undefined ? { role: patch.role } : {}), ...(patch.monthlyCap !== undefined ? { monthlyCap: patch.monthlyCap } : {}), ...(patch.active !== undefined ? { active: patch.active } : {}) },
+    meta: { ...(patch.role !== undefined ? { role: patch.role } : {}), ...(patch.monthlyCap !== undefined ? { monthlyCap: patch.monthlyCap } : {}) },
   });
   return { ok: true, value: { id: row.id } };
 }
 
-/** Quita del equipo (active = false): la fila y su historial quedan. */
-export const removeMember = (scope: BusinessScope, id: string) => updateMember(scope, id, { active: false }, "member_removed");
+export const updateMember = (scope: BusinessScope, id: string, patch: MemberPatch) => applyMemberChange(scope, id, patch);
+
+/** Quita del equipo (active = false): la fila y su historial quedan, pero deja de listarse y de tener acceso. Volver a invitarla la reactiva (addMember). */
+export const removeMember = (scope: BusinessScope, id: string) => applyMemberChange(scope, id, { remove: true });
