@@ -71,5 +71,16 @@
     "sent": "¡Gracias! Recibimos tu mensaje. Si nos ayuda a mejorar, te sumamos créditos y te avisamos por correo.",
     "done": "Listo",
     "failed": "No se pudo enviar. Intenta de nuevo en unos minutos."
+  },
+  "SidebarOnboarding": {
+    "title": "Primeros pasos",
+    "progress": "{done}/{total}",
+    "step": "Paso {n}",
+    "completed": "completado",
+    "later": "Después",
+    "stepBusiness": "Crear negocio",
+    "stepChannel": "Conectar canal",
+    "stepLeads": "Buscar leads",
+    "laterLabel": "Seguimiento"
   }
 }

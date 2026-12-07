@@ -71,5 +71,16 @@
     "sent": "Thanks! We got your message. If it helps us improve, we will add credits to your account and let you know by email.",
     "done": "Done",
     "failed": "Couldn’t send it. Try again in a few minutes."
+  },
+  "SidebarOnboarding": {
+    "title": "First steps",
+    "progress": "{done}/{total}",
+    "step": "Step {n}",
+    "completed": "completed",
+    "later": "Later",
+    "stepBusiness": "Create business",
+    "stepChannel": "Connect channel",
+    "stepLeads": "Find leads",
+    "laterLabel": "Follow-up"
   }
 }

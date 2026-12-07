@@ -12,6 +12,7 @@ import { getSession, loadPlanName, usePlanName } from "@/lib/client/session";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Popover, usePopover } from "@/app/ui/popover";
 import { ProposalsNavGroup } from "@/app/proposals-nav-group";
+import { SidebarOnboarding } from "@/app/sidebar-onboarding";
 import { Favicon } from "@/app/[locale]/explorar/explore-steps";
 import { LEADTA_WHATSAPP } from "@/lib/plans";
 import { roleIn, useTeamAccess, withMemberBusinesses, type TeamRole } from "@/app/team-access";
@@ -403,6 +404,7 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
               </Link>
               ) : <span className="side-nav-item side-nav-credits side-nav-skeleton" aria-hidden="true" />}
             </li>
+            {user ? <SidebarOnboarding onNavigate={close} /> : null}
             <li>
               {/* Leadtita: first and featured (lime icon chip, centered label). */}
               <Link title={tip(s("navLeadtita"))} className="side-nav-item side-nav-featured" href="/leadtita" aria-current={active === "leadtita" ? "page" : undefined} onClick={close}>

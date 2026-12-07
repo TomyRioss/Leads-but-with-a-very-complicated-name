@@ -9,6 +9,8 @@ const BEFORE = { businessToAccount: 26, menuGap: 2, dividerToLeadtita: 12 };
 test.use({ viewport: { width: 1440, height: 800 } });
 
 async function mockSession(page: Page) {
+  // Primeros pasos plegados: este test mide el espaciado del menú, no la sección de onboarding.
+  await page.addInitScript(() => localStorage.setItem("leadta.sideOnboardingOpen", "0"));
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
   await page.route(/\/api\/businesses(\?|$)/, (route) => route.fulfill({ json: { businesses: [business] } }));
@@ -20,7 +22,7 @@ function measure(page: Page) {
     const box = (el: Element | null) => el!.getBoundingClientRect();
     const business = box(nav.querySelector(".side-nav-business button.side-nav-item"));
     const account = box(nav.querySelector(".side-nav-account-trigger"));
-    const items = [...nav.querySelectorAll(".side-nav-list > li")].map((li) => li.getBoundingClientRect());
+    const items = [...nav.querySelectorAll(".side-nav-list > li:not([data-sidebar-onboarding])")].map((li) => li.getBoundingClientRect());
     const panel = nav.querySelector(".side-nav-panel")!;
     const last = box(nav.querySelector(".side-nav-foot"));
     return {
