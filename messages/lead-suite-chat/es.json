@@ -639,6 +639,7 @@
     "sendErrors": {
       "mcp_schema": "Un MCP externo ({servers}) envió herramientas inválidas. Desconectalo en Integraciones o avisale a su proveedor.",
       "error": "No se pudo enviar el mensaje.",
+      "ai_unavailable": "El servicio de IA no está disponible en este momento. Prueba más tarde.",
       "session": "Tu sesión venció. Recarga la página e ingresa de nuevo.",
       "rate": "Muchos pedidos seguidos. Espera un momento y reintenta.",
       "service": "Leadtita no está disponible en este momento. Prueba en unos minutos.",

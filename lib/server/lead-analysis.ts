@@ -18,6 +18,7 @@ import { getTranslator, type Locale, type Translator } from "@/lib/server/locale
 import { hasPainResult, isPainAnalysisCurrent, normalizeTags, parsePainContent, resolveFindings } from "@/lib/analysis-format";
 import { readAiCache, writeAiCache } from "@/lib/server/ai-cache";
 import { enrichmentCacheKey, painCacheKey, selectPainReviews } from "@/lib/server/lead-analysis-input";
+import { AI_UNAVAILABLE_CODE, isAiProviderUnavailable, throwOpenRouterError } from "@/lib/server/ai-provider";
 
 const showDiagnostics = isDevOnlyEnabled("analysis_diagnostics");
 
@@ -345,10 +346,7 @@ async function callModel(kind: AnalysisKind, lead: Lead, sources: Source[], soci
     signal: AbortSignal.timeout(kind === "pain_points" ? 75_000 : 90_000),
   });
   const readContent = async (response: Response, usageStep: string) => {
-    if (!response.ok) {
-      const detail = await response.text();
-      throw new Error(`OpenRouter responded ${response.status}: ${detail.slice(0, 220)}`);
-    }
+    if (!response.ok) await throwOpenRouterError(response, "lead_analysis");
     const payload = await response.json() as {
       choices?: { finish_reason?: string | null; message?: { content?: unknown; refusal?: unknown; tool_calls?: unknown } }[];
       usage?: {
@@ -754,6 +752,8 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
     }
     const updated = new Map<string, Lead>();
     const failures: { id: string; message: string }[] = [];
+    // The AI provider rejected our key/credit: those leads did not fail on their own, and nothing is charged for them.
+    let providerUnavailable = false;
     const noEvidence: string[] = [];
     const leadsWithFindings = new Set<string>();
     const skipped: string[] = [];
@@ -811,9 +811,10 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
           const message = error instanceof Error ? error.message.slice(0, 240) : t("analysisUnknownError");
           const modelError = error instanceof OpenRouterResponseError ? error : null;
           console.error("Lead enrichment failed:", message);
-          failures.push({ id: lead.id, message: uiError(message, t("analysisLeadFailed")) });
-          // Un fallo no pisa un enriquecimiento previo con datos; solo marca "sin datos" si nunca se completó.
-          if (lead.enrichment_detail?.status !== "completed") {
+          if (isAiProviderUnavailable(error)) providerUnavailable = true;
+          failures.push({ id: lead.id, message: isAiProviderUnavailable(error) ? t("aiUnavailable") : uiError(message, t("analysisLeadFailed")) });
+          // Un fallo no pisa un enriquecimiento previo con datos; solo marca "sin datos" si nunca se completó (y no si el proveedor de IA estaba caído: el lead queda para reintentar).
+          if (!isAiProviderUnavailable(error) && lead.enrichment_detail?.status !== "completed") {
             try {
               const record = await pocketBaseFetch<Lead>(`/api/collections/leads/records/${lead.id}`, {
                 method: "PATCH",
@@ -885,9 +886,10 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
         const message = error instanceof Error ? error.message.slice(0, 240) : t("analysisUnknownError");
         const modelError = error instanceof OpenRouterResponseError ? error : null;
         console.error("Lead analysis failed:", message);
+        if (isAiProviderUnavailable(error)) providerUnavailable = true;
         failures.push({
           id: lead.id,
-          message: uiError(message, t("analysisLeadFailed")),
+          message: isAiProviderUnavailable(error) ? t("aiUnavailable") : uiError(message, t("analysisLeadFailed")),
         });
         // Un fallo transitorio de dolores no marca la fila como "sin datos" ni pisa un análisis previo: el botón queda disponible para reintentar.
         if (showDiagnostics) {
@@ -925,6 +927,10 @@ export async function runLeadAnalysis(user: Pick<AppUser, "id" | "role">, rawBod
       credits = await creditReservation.settle(charged);
       await creditReservation.release().catch(() => undefined);
       creditReservation = null;
+    }
+    // Every attempted lead failed because the provider is unavailable: a clear 503 instead of a "0 analyzed" success.
+    if (providerUnavailable && updated.size === 0 && alreadyAnalyzed.size === 0) {
+      return { status: 503, body: { error: t("aiUnavailable"), code: AI_UNAVAILABLE_CODE, ...(credits === undefined ? {} : { credits }) }, refreshSession: true };
     }
     if (updated.size > 0) logTeamActivity(scope, "lead_analysis", { targetType: "lead_batch", targetId: batchId, credits: charged, meta: { action, analyzed: updated.size, ...(leadId ? { leadId } : {}) } });
     return {

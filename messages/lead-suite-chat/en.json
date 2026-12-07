@@ -639,6 +639,7 @@
     "sendErrors": {
       "mcp_schema": "An external MCP ({servers}) sent invalid tools. Disconnect it in Integrations or contact its provider.",
       "error": "The message couldn't be sent.",
+      "ai_unavailable": "The AI service isn't available right now. Try again later.",
       "session": "Your session expired. Reload the page and sign in again.",
       "rate": "Too many requests in a row. Wait a moment and retry.",
       "service": "Leadtita isn't available right now. Try again in a few minutes.",

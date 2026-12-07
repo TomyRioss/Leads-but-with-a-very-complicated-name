@@ -5,6 +5,7 @@ import { recordAiUsage } from "@/lib/server/ai-usage";
 import { aiRequestLimit } from "@/lib/server/ai-daily-limit";
 import { CONTACT_CHANNELS, CONTACT_STATUSES } from "@/lib/lead-suite";
 import { parseContactFields, requireUser, type ContactFields } from "../validate";
+import { AI_UNAVAILABLE_CODE, isAiProviderUnavailable, throwOpenRouterError } from "@/lib/server/ai-provider";
 
 // Mismo modelo económico que el agente de Lead Suite. La IA solo propone cambios: nunca guarda.
 const MODEL = "deepseek/deepseek-v4.1-flash-1017";
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
       cache: "no-store",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]),
     });
-    if (!response.ok) throw new Error(`OpenRouter responded ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    if (!response.ok) await throwOpenRouterError(response, "contact_ai_fill", 200);
     const payload = await response.json() as { choices?: { message?: { content?: unknown } }[]; usage?: unknown };
     void recordAiUsage({ feature: "contact_ai_fill", model: MODEL, userId: auth.userId, usage: payload.usage });
     const content = payload.choices?.[0]?.message?.content;
@@ -129,6 +130,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ changes }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Lead Suite ai-fill failed:", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    if (isAiProviderUnavailable(error)) return NextResponse.json({ error: t("aiUnavailable"), code: AI_UNAVAILABLE_CODE }, { status: 503 });
     return NextResponse.json({ error: t("generic") }, { status: 502 });
   }
 }

@@ -46,6 +46,7 @@
     "analysisNoVerifiable": "No se pudo obtener información verificable en este intento.",
     "analysisLeadFailed": "No se pudo completar el análisis de este lead.",
     "analysisBatchFailedDetail": "No se pudo completar el análisis del lote.",
+    "aiUnavailable": "El servicio de IA no está disponible en este momento. Prueba más tarde.",
     "analysisFailed": "No se pudo completar el análisis. Intenta de nuevo en unos minutos.",
     "evidenceWeb": "Sitio web del negocio",
     "evidenceReview": "Comentario de cliente",

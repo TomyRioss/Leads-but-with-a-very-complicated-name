@@ -46,6 +46,7 @@
     "analysisNoVerifiable": "No verifiable information could be obtained in this attempt.",
     "analysisLeadFailed": "Couldn't complete the analysis for this lead.",
     "analysisBatchFailedDetail": "Couldn't complete the batch analysis.",
+    "aiUnavailable": "The AI service isn't available right now. Try again later.",
     "analysisFailed": "Couldn't complete the analysis. Try again in a few minutes.",
     "evidenceWeb": "Business website",
     "evidenceReview": "Customer comment",

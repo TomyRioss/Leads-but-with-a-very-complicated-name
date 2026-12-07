@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { Translator } from "@/lib/server/locale";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import { AI_RATE, rateLimited } from "@/lib/server/rate-limit";
+import { AI_UNAVAILABLE_CODE } from "@/lib/server/ai-provider";
 import { hasActivePlan } from "@/lib/server/usage-limits";
 import { resolvePayerId } from "@/lib/server/workspace/active";
 
@@ -73,7 +74,7 @@ export async function checkAiDailyLimit(user: LimitUser, payerId?: string): Prom
   if (plan.status === "fulfilled" && plan.value) return UNLIMITED;
   const people = userAnyOf(owners.status === "fulfilled" ? owners.value : [payer, user.id]);
   const [turns, calls] = await Promise.allSettled([
-    countRecords("leadtita_chat_turns", people, signal),
+    countRecords("leadtita_chat_turns", `${people} && error_code != ${JSON.stringify(AI_UNAVAILABLE_CODE)}`, signal),
     countRecords("ai_usage", `${people} && (${features})`, signal),
   ]);
   if (turns.status === "rejected" || calls.status === "rejected") {

@@ -3,6 +3,7 @@
 import type { ContactChannel, LeadContact, LeadMatch } from "../lead-suite";
 import { effectiveLeadStatus, isCountedReply, isReplyStatus, summarizeReplies, type ReplySummary } from "../lead-suite";
 import { recordAiUsage } from "@/lib/server/ai-usage";
+import { throwOpenRouterError } from "@/lib/server/ai-provider";
 
 const CHANNELS: ContactChannel[] = ["whatsapp", "email", "phone", "instagram", "linkedin", "in_person", "other"];
 const HOUR_MS = 3_600_000;
@@ -485,7 +486,7 @@ export async function requestDailyAnalysis(apiKey: string, metrics: InsightMetri
     cache: "no-store",
     signal: AbortSignal.timeout(30_000),
   });
-  if (!response.ok) throw new Error(`OpenRouter responded ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  if (!response.ok) await throwOpenRouterError(response, "lead_suite_insights", 200);
   const payload = await response.json() as { choices?: { message?: { content?: unknown } }[]; usage?: unknown };
   void recordAiUsage({ feature: "lead_suite_insights", model: ANALYSIS_MODEL, userId, usage: payload.usage });
   const content = payload.choices?.[0]?.message?.content;
