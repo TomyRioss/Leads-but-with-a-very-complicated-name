@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/active-business";
+import { sidebarViewQuery } from "@/app/[locale]/leadtita/leads-sidebar-queries";
+import { loadQuery } from "@/lib/client/use-swr";
 
 // Progreso de los "Primeros pasos" del sidebar, derivado de endpoints que ya existen (sin endpoints nuevos):
 //   canal conectado  = GET /api/integrations/whatsapp/status (status "connected") o GET /api/integrations/google/status (features.gmail)
-//   leads contactados = GET /api/lead-suite/leads?view=contacted (solo si ya hay un canal; una vez true queda guardado y no se vuelve a pedir)
+//   leads contactados = GET /api/lead-suite/leads?view=contacted (solo si ya hay un canal; una vez true queda guardado y no se vuelve a pedir).
+//     Es la misma consulta de la sub-tab "Contactados" del panel: pasa por el caché compartido (use-swr.ts), así no se pide dos veces.
 // Un solo pedido en vuelo por negocio y resultado reutilizado TTL_MS: navegar entre rutas no repite nada.
 
 export type OnboardingProgress = { channel: boolean | null; contacted: boolean | null };
@@ -42,7 +45,7 @@ async function load(businessId: string): Promise<OnboardingProgress> {
   const channel = wa?.status === "connected" || google?.features?.gmail === true;
   if (!channel) return { channel: false, contacted: false };
   if (readDone(businessId)) return { channel: true, contacted: true };
-  const leads = await getJson<{ items?: unknown[] }>("/api/lead-suite/leads?view=contacted");
+  const leads = await loadQuery(sidebarViewQuery("contacted"), businessId);
   const contacted = Array.isArray(leads?.items) && leads.items.length > 0;
   if (contacted) writeDone(businessId);
   return { channel: true, contacted };

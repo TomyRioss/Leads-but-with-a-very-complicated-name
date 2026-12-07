@@ -2,6 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 // SIDEBAR LEADS (Leadtita > Lead Suite > Leads): al cambiar de sub-tab (Guardados / Recientes / Contactados) nunca se ven leads de otro tab
 // y una respuesta vieja que llega tarde no pisa la del tab activo. Sesión y API simuladas con demora: nada toca PocketBase.
+// Las demoras (recent 2.5 s, contacted 4 s) superan lo que tarda Playwright en cargar la página: el panel precarga las otras sub-tabs al abrirse y, con demoras cortas, ya estarían en caché al hacer clic.
 
 const user = { id: "tabswitch-e2e", email: "tabswitch@example.com", name: "Tab", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const A = "bizAAAAAAAAAAAA";
@@ -9,8 +10,8 @@ const business = { id: A, name: "Alfa", domain: "alfa.com", summary: "", locatio
 const lead = (id: string, name: string) => ({ id, name, category: "Bar", city: "Cali", saved: false });
 const BY_VIEW: Record<string, { delay: number; items: ReturnType<typeof lead>[] }> = {
   saved: { delay: 100, items: [lead("s1", "Lead Guardado Uno")] },
-  recent: { delay: 700, items: [lead("r1", "Lead Reciente Uno")] },
-  contacted: { delay: 1500, items: [lead("c1", "Lead Contactado Uno")] },
+  recent: { delay: 2500, items: [lead("r1", "Lead Reciente Uno")] },
+  contacted: { delay: 4000, items: [lead("c1", "Lead Contactado Uno")] },
 };
 
 async function mockApi(page: Page) {
