@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { useFormatter, useTranslations } from "next-intl";
+import { isSendCapCode } from "@/lib/send-caps";
 import { CircleAlert, Clock, LoaderCircle, Send, X } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { invalidateLeadSuite } from "@/lib/client/use-swr";
@@ -43,6 +44,7 @@ const bubbleText = (text: string, channel: string): ReactNode => (channel === "w
 
 export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | null; onClose: () => void }) {
   const t = useTranslations("leadSuite");
+  const capsT = useTranslations("SendCaps");
   const format = useFormatter();
   const uid = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -163,7 +165,7 @@ export function ReplyThreadDialog({ target, onClose }: { target: LeadContact | n
   const channelName = t(`channels.${channel}`);
   const errorCode = send.status === "error" ? send.code : "";
   const errorKey = (KNOWN_ERRORS as readonly string[]).includes(errorCode) ? errorCode : "send_failed";
-  const errorText = errorCode === "signIn" ? t("signIn") : errorCode ? t(`thread.errors.${errorKey}` as "thread.errors.send_failed") : "";
+  const errorText = errorCode === "signIn" ? t("signIn") : isSendCapCode(errorCode) ? capsT(`errors.${errorCode}`) : errorCode ? t(`thread.errors.${errorKey}` as "thread.errors.send_failed") : "";
 
   function bubble(entry: ThreadEntry) {
     if (entry.kind === "event") {

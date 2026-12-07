@@ -11,6 +11,7 @@ import { ChannelsPanel } from "./channels-panel";
 import { InviteForm, InvitesList } from "./invite-panel";
 import { MembersList } from "./members-list";
 import { MetricsPanel } from "./metrics-panel";
+import { SendLimitsPanel } from "./send-limits-panel";
 import { useTeamError } from "./team-ui";
 import type { SellerChannels, TeamInvite, TeamMember, TeamPayload } from "./teams-types";
 
@@ -97,6 +98,7 @@ export function TeamsView() {
           <div role="tabpanel" id="teams-panel-members" aria-labelledby="teams-tab-members" hidden={tab !== "members"} className="grid grid-cols-[minmax(0,1fr)] gap-5">
             <MembersList members={members} viewerRole={data.role} actorId={data.actorId ?? ""} onChanged={changed} onRemoved={removed} onError={setActionError} />
             <ChannelsPanel value={data.sellerChannels ?? { gmail: false, whatsapp: false }} onChange={channelsChanged} onError={setActionError} />
+            {data.role === "owner" ? <SendLimitsPanel onError={setActionError} /> : null}
             <InviteForm viewerRole={data.role} onCreated={created} onError={setActionError} />
             <InvitesList invites={data.invites} onRevoked={revoked} onError={setActionError} />
           </div>

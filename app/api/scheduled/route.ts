@@ -37,7 +37,7 @@ export async function POST(request: Request) {
   try {
     return json({ item: await createScheduled(await resolveBusinessScope(userId), input) }, 201);
   } catch (error) {
-    if (error instanceof ScheduleError) return json({ error: error.code }, error.code === "not_found" ? 404 : error.code.startsWith("needs_") ? 409 : 400);
+    if (error instanceof ScheduleError) return json({ error: error.code }, error.code === "not_found" ? 404 : error.code.startsWith("needs_") ? 409 : error.code.startsWith("send_cap_") ? 429 : 400);
     console.error("Scheduled create failed", error instanceof Error ? error.name : "unknown");
     return json({ error: "create_failed" }, 503);
   }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { isSendCapCode } from "@/lib/send-caps";
 import { CalendarClock, Info, LoaderCircle, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { Popover } from "@/app/ui/popover";
@@ -117,6 +118,7 @@ function ScheduledInfo() {
 
 function ScheduledDialog({ open, onClose, items, freeLeft, loadError, onReload, onChange }: { open: boolean; onClose: () => void; items: Item[] | null; freeLeft: number | null; loadError: boolean; onReload: () => void; onChange: (item: Item) => void }) {
   const t = useTranslations("leadSuiteChat.scheduled");
+  const capsT = useTranslations("SendCaps");
   const locale = useLocale();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -182,7 +184,7 @@ function ScheduledDialog({ open, onClose, items, freeLeft, loadError, onReload, 
         <p className="ls-scheduled__when">
           {item.status === "sent" || item.status === "delivered" ? t("sentAt", { date: format(item.sentAt || item.sendAt) }) : item.status === "queued" ? t("queuedAt") : t("sendAt", { date: format(item.sendAt) })}
         </p>
-        {item.status === "failed" && item.error ? <p className="ls-scheduled__error">{t(`reasons.${ERRORS.includes(item.error) ? item.error : "send_failed"}`)}</p> : null}
+        {item.status === "failed" && item.error ? <p className="ls-scheduled__error">{isSendCapCode(item.error) ? capsT(`errors.${item.error}`) : t(`reasons.${ERRORS.includes(item.error) ? item.error : "send_failed"}`)}</p> : null}
 
         {isEditing ? (
           <div className="ls-scheduled__form">
@@ -270,6 +272,7 @@ function ScheduledDialog({ open, onClose, items, freeLeft, loadError, onReload, 
 function NewScheduleForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const t = useTranslations("leadSuiteChat.scheduled.form");
   const errorsT = useTranslations("leadSuiteChat.scheduled.errors");
+  const capsT = useTranslations("SendCaps");
   const baseId = useId();
   const [channel, setChannel] = useState<"email" | "whatsapp">("email");
   const [query, setQuery] = useState("");
@@ -308,7 +311,7 @@ function NewScheduleForm({ onDone, onCancel }: { onDone: () => void; onCancel: (
       onDone();
     } catch (cause) {
       const code = cause instanceof Error ? cause.message : "";
-      setError(code === "recipient_missing" ? t(channel === "email" ? "missingEmail" : "missingWhatsapp") : errorsT(CREATE_ERRORS.includes(code) ? code : "generic"));
+      setError(code === "recipient_missing" ? t(channel === "email" ? "missingEmail" : "missingWhatsapp") : isSendCapCode(code) ? capsT(`errors.${code}`) : errorsT(CREATE_ERRORS.includes(code) ? code : "generic"));
     } finally {
       setBusy(false);
     }

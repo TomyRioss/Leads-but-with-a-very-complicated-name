@@ -5,7 +5,8 @@ import { config, logger } from './config.mjs';
 import { flushAllSync } from './store.mjs';
 import { kick as kickCallbacks, stopCallbacks } from './callbacks.mjs';
 import { startScheduler, stopScheduler } from './scheduler.mjs';
-import { bindOwner, enqueue, isKnownRef, messageStatus, pumpAll, stopQueue } from './queue.mjs';
+import { parseMonthlyLimit } from './limits.mjs';
+import { bindOwner, enqueue, setAccountLimit, isKnownRef, messageStatus, pumpAll, stopQueue } from './queue.mjs';
 import { deleteSession, getSocket, getState, restoreSessions, shutdownSessions, startSession } from './sessions.mjs';
 
 const BODY_LIMIT = 64 * 1024;
@@ -180,6 +181,11 @@ async function route(req, res) {
     if (!ID_RE.test(owner)) return send(res, 400, { error: 'invalid_owner' });
     bindOwner(businessId, owner);
   }
+  // limit = monthly cap of the owner's plan (the app sends it on every session call). Without it the worker keeps the last one it knew;
+  // an account that never reported one sends nothing (limits.mjs).
+  const limit = parseMonthlyLimit(url.searchParams.get('limit'));
+  if (!limit.ok) return send(res, 400, { error: 'invalid_limit' });
+  if (limit.value !== null) setAccountLimit(businessId, limit.value);
   const action = parts[2];
 
   if (action === 'messages' && parts.length === 4 && req.method === 'GET') {

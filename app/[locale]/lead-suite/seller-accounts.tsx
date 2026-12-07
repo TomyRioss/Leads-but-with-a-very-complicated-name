@@ -11,7 +11,7 @@ import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
 // El servidor valida cada envío; esto solo guarda la elección y muestra el estado.
 
 export type ChannelAccountsState = { role: string | null; businessEnabled: boolean; businessConnected: boolean; ownConnected: boolean; selection: "own" | "business" | null; effective: "own" | "business" | null };
-export type AccountsPayload = { businessId: string; role: string | null; channels: { email: ChannelAccountsState; whatsapp: ChannelAccountsState } | null; today: { email: number; whatsapp: number } };
+export type AccountsPayload = { businessId: string; role: string | null; channels: { email: ChannelAccountsState; whatsapp: ChannelAccountsState } | null };
 
 type Channel = "whatsapp" | "gmail";
 const API_CHANNEL = { whatsapp: "whatsapp", gmail: "email" } as const;

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js/min";
 import { getUserLead } from "@/lib/server/lead-suite";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
+import { getPlanLimits } from "@/lib/server/usage-limits";
 import { getActiveBusinessId } from "@/lib/server/workspace/active";
 import { getBusiness, listOwnedBusinesses } from "@/lib/server/workspace/repository";
 
@@ -11,7 +12,7 @@ import { getBusiness, listOwnedBusinesses } from "@/lib/server/workspace/reposit
 // and records what it reports back.
 
 export type WhatsAppStatus = "disconnected" | "connecting" | "qr" | "connected";
-/** sentThisMonth / monthlyLimit: the worker's safety cap, month in Buenos Aires time. Per-plan caps live in the app (whatsAppMonthlyUsage). */
+/** sentThisMonth / monthlyLimit: the owner account's count and the plan cap the app last reported to the worker (0 = none reported yet), month in Buenos Aires time. The app resolves the cap (workerMonthlyLimit) and enforces it before queueing (whatsAppMonthlyUsage). */
 export type WhatsAppSession = { status: WhatsAppStatus; qr: string | null; phone: string | null; sentThisMonth: number; monthlyLimit: number; queued: number };
 export type WhatsAppOutgoing = { ref: string; leadId: string; phone: string; text: string };
 export type WhatsAppEnqueueResult = { queued: string[]; duplicates: string[]; invalid: { ref: string; reason: string }[]; etaSeconds: number };
@@ -72,12 +73,37 @@ async function worker<T>(path: string, init: RequestInit = {}, timeoutMs = TIMEO
   return body as T;
 }
 
-/** Worker path for a business session; `owner` (users.id) goes on every call so the worker counts caps per account. Throws on invalid ids. */
-export function workerSessionPath(businessId: string, ownerId: string, suffix = "", params?: URLSearchParams): string {
+const LIMIT_TTL_MS = 30_000;
+const LIMIT_CACHE_MAX = 500;
+const limitCache = new Map<string, { limit: number; at: number }>();
+
+/**
+ * Monthly WhatsApp cap of an account (the owner's plan: standard or custom, via getPlanLimits), sent to the worker on every session
+ * call: the worker has no fixed cap of its own. Cached 30 s per owner (a plan change reaches the worker within that time).
+ * undefined = could not be resolved: the call goes without it and the worker keeps the last value it knew (or sends nothing).
+ */
+export async function workerMonthlyLimit(ownerId: string): Promise<number | undefined> {
+  if (!RECORD_ID.test(ownerId)) return undefined;
+  const hit = limitCache.get(ownerId);
+  if (hit && Date.now() - hit.at < LIMIT_TTL_MS) return hit.limit;
+  try {
+    const { whatsappMonthly } = await getPlanLimits(ownerId);
+    const limit = Number.isFinite(whatsappMonthly) ? Math.min(1_000_000, Math.max(0, Math.trunc(whatsappMonthly))) : 1_000_000;
+    if (limitCache.size >= LIMIT_CACHE_MAX) limitCache.delete(limitCache.keys().next().value as string);
+    limitCache.set(ownerId, { limit, at: Date.now() });
+    return limit;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Worker path for a business session; `owner` (users.id) goes on every call so the worker counts caps per account, and `limit` is that account's monthly cap. Throws on invalid ids. */
+export function workerSessionPath(businessId: string, ownerId: string, suffix = "", params?: URLSearchParams, limit?: number): string {
   if (!RECORD_ID.test(businessId)) throw new Error("Invalid business id.");
   if (!RECORD_ID.test(ownerId)) throw new Error("Invalid owner id.");
   const query = new URLSearchParams(params);
   query.set("owner", ownerId);
+  if (limit !== undefined && Number.isInteger(limit) && limit >= 0) query.set("limit", String(limit));
   return `/sessions/${businessId}${suffix}?${query}`;
 }
 
@@ -91,10 +117,10 @@ export function workerSessionPath(businessId: string, ownerId: string, suffix = 
 async function sessionPath(userId: string, suffix = "", params?: URLSearchParams, businessId?: string, personal: OwnWhatsApp = false) {
   if (!RECORD_ID.test(userId)) throw new Error("Invalid user id.");
   // A member's own WhatsApp: the worker session is keyed by the member's user id, but its owner account is the business owner's (the payer).
-  if (personal) return workerSessionPath(userId, personal, suffix, params);
+  if (personal) return workerSessionPath(userId, personal, suffix, params, await workerMonthlyLimit(personal));
   const business = businessId ? (await getBusiness(userId, businessId))?.id ?? "" : await getActiveBusinessId(userId);
   if (!business) throw new WhatsAppNotConnectedError();
-  return workerSessionPath(business, userId, suffix, params);
+  return workerSessionPath(business, userId, suffix, params, await workerMonthlyLimit(userId));
 }
 
 const NO_BUSINESS_SESSION: WhatsAppSession = { status: "disconnected", qr: null, phone: null, sentThisMonth: 0, monthlyLimit: 0, queued: 0 };

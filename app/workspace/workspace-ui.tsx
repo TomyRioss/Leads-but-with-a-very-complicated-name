@@ -4,6 +4,7 @@ import { useCallback, type ComponentProps, type ComponentType, type ReactNode } 
 import { useTranslations } from "next-intl";
 import { CircleAlert, Loader2, type LucideProps } from "lucide-react";
 import { Link } from "@/i18n/navigation";
+import { isSendCapCode } from "@/lib/send-caps";
 import { LeadSuiteSidebar } from "@/app/[locale]/lead-suite/lead-suite-sidebar";
 
 // Piezas compartidas de "Mis negocios / Mis campañas / Mis propuestas" (contrato: lib/workspace/types.ts).
@@ -39,8 +40,11 @@ const ERROR_CODES = new Set([
 /** Código del contrato → texto traducido. Un texto ya legible del servidor (p. ej. el de créditos de /api/search) se muestra tal cual. */
 export function useErrorMessage() {
   const t = useTranslations("Workspace.errors");
+  const caps = useTranslations("SendCaps.errors");
   return useCallback((error: string, status = 0, fallback?: string) => {
     if (ERROR_CODES.has(error)) return t(error);
+    // Tope de envío que fijó el dueño del negocio: el código dice cuál fue.
+    if (isSendCapCode(error)) return caps(error);
     if (status === 401) return t("unauthorized");
     if (error && !/^[a-z0-9_]+$/.test(error)) return error;
     if (status === 402) return t("insufficient_credits");
@@ -48,7 +52,7 @@ export function useErrorMessage() {
     if (status === 409) return t("credit_busy");
     if (status === 429) return t("rate_limited");
     return fallback ?? t("generic");
-  }, [t]);
+  }, [t, caps]);
 }
 
 export function WorkspaceShell({ active, children }: { active: ComponentProps<typeof LeadSuiteSidebar>["active"]; children: ReactNode }) {

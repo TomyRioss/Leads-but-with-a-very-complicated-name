@@ -2,6 +2,8 @@ import { applyPendingChange, StaleChangeError, verifyPendingChange } from "@/lib
 import { sendBusinessId, withBatchReview, withGoogleEdits, withKeywordSubset } from "@/lib/server/leadtita-tools";
 import { GmailNotConnectedError, GmailQuotaError, GmailValidationError } from "@/lib/server/google-gmail";
 import { WhatsAppNotConnectedError, WhatsAppUnavailableError } from "@/lib/server/whatsapp";
+import { SendCapError } from "@/lib/server/send-caps";
+import { isSendCapCode } from "@/lib/send-caps";
 import { CreditOperationBusyError, InsufficientCreditsError, MemberCapExceededError } from "@/lib/server/credits";
 import { parseSendAt, SCHEDULABLE_KINDS, ScheduleError, scheduleFromCard, whatsAppMonthlyUsage } from "@/lib/server/scheduled-messages";
 import { canSendVia, contextOfScope } from "@/lib/server/teams/send-accounts";
@@ -95,7 +97,7 @@ export async function confirmPendingChange(user: { id: string; credits: number }
       }
       return { ok: true, result: { kind: payload.kind, leadName: payload.leadName, summary: { scheduled, sendAt: when, ...(replayed && !scheduled ? { replayed: true } : {}) } } };
     } catch (error) {
-      if (error instanceof ScheduleError && (error.code === "schedule_limit" || error.code === "whatsapp_monthly_limit")) return fail(429, error.code);
+      if (error instanceof ScheduleError && (error.code === "schedule_limit" || error.code === "whatsapp_monthly_limit" || isSendCapCode(error.code))) return fail(429, error.code);
       console.error("Lead Suite schedule failed", error instanceof Error ? error.name : "unknown");
       return fail(503);
     }
@@ -124,6 +126,8 @@ export async function confirmPendingChange(user: { id: string; credits: number }
     if (error instanceof InsufficientCreditsError) return fail(402, "no_credits", { available: error.available, required: error.required });
     if (error instanceof CreditOperationBusyError) return fail(409, "credit_busy");
     if (error instanceof MemberCapExceededError) return fail(409, "member_cap_exceeded");
+    // Tope que fijó el dueño del negocio (por cuenta o por vendedor): el código dice cuál fue.
+    if (error instanceof SendCapError) return fail(429, error.code);
     if (error instanceof GmailQuotaError) return fail(429, "gmail_quota");
     if (error instanceof GmailValidationError) return fail(400, "invalid");
     console.error("Lead Suite confirm failed", error);

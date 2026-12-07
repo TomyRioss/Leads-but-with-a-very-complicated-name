@@ -1,0 +1,19 @@
+{
+  "SendCaps": {
+    "errors": {
+      "send_cap_email_account_daily": "Se alcanzó el máximo diario de esta cuenta de Gmail que fijó el dueño del negocio. Prueba mañana.",
+      "send_cap_whatsapp_account_daily": "Se alcanzó el máximo diario de este número de WhatsApp que fijó el dueño del negocio. Prueba mañana.",
+      "send_cap_email_seller_daily": "Llegaste a tu tope diario de envíos por Gmail que fijó el dueño del negocio. Prueba mañana.",
+      "send_cap_whatsapp_seller_daily": "Llegaste a tu tope diario de envíos por WhatsApp que fijó el dueño del negocio. Prueba mañana.",
+      "send_cap_email_seller_monthly": "Llegaste a tu tope mensual de envíos por Gmail que fijó el dueño del negocio. Se renueva el mes que viene.",
+      "send_cap_whatsapp_seller_monthly": "Llegaste a tu tope mensual de envíos por WhatsApp que fijó el dueño del negocio. Se renueva el mes que viene."
+    },
+    "meter": {
+      "accountToday": "{channel, select, whatsapp {Número del negocio} other {Cuenta del negocio}}: {count} hoy",
+      "accountTodayCap": "{channel, select, whatsapp {Número del negocio} other {Cuenta del negocio}}: {count} de {cap} hoy",
+      "ownToday": "{channel, select, whatsapp {Tu número} other {Tu cuenta}}: {count} hoy",
+      "sellerDaily": "Tu tope diario: {used} de {cap}",
+      "sellerMonthly": "Tu tope mensual: {used} de {cap}"
+    }
+  }
+}

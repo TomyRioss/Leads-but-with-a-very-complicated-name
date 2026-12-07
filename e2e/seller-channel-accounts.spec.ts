@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// Leadtita > Canales como VENDEDOR: cuenta activa por canal (Mi cuenta / Cuenta del negocio) y contador de enviados hoy.
+// Leadtita > Canales como VENDEDOR: cuenta activa por canal (Mi cuenta / Cuenta del negocio) y medidores de enviados hoy por número/cuenta y topes del vendedor.
 // Todo /api/* se simula: nada llega al PocketBase de producción ni se envía nada.
 
 const BIZ = "b12345678901234";
@@ -32,9 +32,9 @@ async function mockApi(page: Page, setup: Setup) {
     if (request.method() !== "GET") return json(route, { error: "blocked_in_e2e" }, 403);
     if (pathname === "/api/auth/me") return json(route, { user, memberships: [{ businessId: BIZ, businessName: "Mi negocio", role: "seller" }] });
     if (pathname === "/api/subscriptions") return json(route, { subscription: null });
-    if (pathname === "/api/lead-suite/chat/usage") return json(route, { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 750, period: "month" }, ai: null, today: { email: 3, whatsapp: 1 } });
+    if (pathname === "/api/lead-suite/chat/usage") return json(route, { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 750, period: "month" }, ai: null, send: { email: { business: { today: 3, cap: 0 }, own: { today: 3 }, seller: null }, whatsapp: { business: { today: 30, cap: 50 }, own: null, seller: { today: 4, month: 40, dailyCap: 10, monthlyCap: 100 } } } });
     if (pathname === "/api/businesses") return json(route, { businesses: [{ id: BIZ, name: "Mi negocio", domain: "example.com" }], activeId: BIZ });
-    if (pathname === "/api/integrations/accounts") return json(route, { businessId: BIZ, role: "seller", channels: setup, today: { email: 3, whatsapp: 1 } });
+    if (pathname === "/api/integrations/accounts") return json(route, { businessId: BIZ, role: "seller", channels: setup });
     if (pathname === "/api/integrations/whatsapp/status") return json(route, { configured: true, status: searchParams.get("account") === "own" && setup.whatsapp.ownConnected ? "connected" : "disconnected", qrDataUrl: null, phone: null, sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
     if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: setup.email.ownConnected, email: setup.email.ownConnected ? "ana.vende@gmail.com" : "", files: [], features: { drive: false, gmail: setup.email.ownConnected } });
     if (["/api/lead-suite/leads", "/api/lead-suite/chat/message-models", "/api/scheduled"].includes(pathname)) return json(route, { items: [] });
@@ -82,12 +82,16 @@ test("VENDEDOR: con el toggle encendido y el negocio conectado elige Cuenta del 
   if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-on.png` });
 });
 
-test("VENDEDOR: el medidor muestra enviados hoy junto al mensual sin reemplazarlo", async ({ page }) => {
+test("VENDEDOR: el medidor muestra enviados hoy por número/cuenta del negocio y sus topes junto al mensual sin reemplazarlo", async ({ page }) => {
   await mockApi(page, { email: channel({ ownConnected: true, effective: "own" }), whatsapp: channel() });
   await page.goto("/leadtita");
   const quotas = page.locator(".ls-chat__quotas");
   await expect(quotas).toContainText("0/750 este mes");
-  await expect(quotas).toContainText("3 enviados hoy");
-  await expect(quotas).toContainText("1 enviado hoy");
+  // Todo el equipo en el número del negocio (con su máximo diario) y los topes propios del vendedor con su uso.
+  await expect(quotas).toContainText("Número del negocio: 30 de 50 hoy");
+  await expect(quotas).toContainText("Tu tope diario: 4 de 10");
+  await expect(quotas).toContainText("Tu tope mensual: 40 de 100");
+  await expect(quotas).toContainText("Cuenta del negocio: 3 hoy");
+  await expect(quotas).toContainText("Tu cuenta: 3 hoy");
   if (SHOTS) await quotas.screenshot({ path: `${SHOTS}/seller-quota-today.png` });
 });

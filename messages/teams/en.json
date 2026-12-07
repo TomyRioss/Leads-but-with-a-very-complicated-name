@@ -33,7 +33,6 @@
       "spentOnly": "{spent} credits used",
       "capReached": "Cap reached",
       "progressLabel": "Credits spent this month by {name}",
-      "inactive": "Inactive",
       "ownerNoCap": "Uses the business credits",
       "save": "Save",
       "saving": "Saving…",
@@ -45,8 +44,6 @@
       "cancel": "Cancel",
       "lastActive": "Last activity",
       "neverActive": "No activity",
-      "reactivate": "Reactivate",
-      "reactivating": "Reactivating…",
       "capFixed": "Cap: {cap} credits"
     },
     "invite": {
@@ -95,7 +92,6 @@
       "member_cap_exceeded": "You reached your monthly credit cap. Ask the administrator for more.",
       "invalid_input": "Check the data and try again.",
       "email_mismatch": "This invitation is for another email. Sign in with the invited account.",
-      "removed": "You were removed from this team. Ask the owner or an administrator to reactivate you.",
       "team_full": "The team reached the maximum of active members.",
       "invite_limit": "You reached the maximum of active invitations. Revoke one to create another.",
       "email_failed": "We could not send the email. The invitation was not created: try again.",
@@ -341,6 +337,32 @@
         "label": "Sellers can use the business WhatsApp",
         "hint": "Off: each seller sends only from their own connected WhatsApp."
       }
+    },
+    "sendLimits": {
+      "title": "Sending limits",
+      "intro": "Optional. Limit how much is sent per day from each business account and how much each seller can send. Your plan's monthly quota always applies. Leave a field empty for no limit.",
+      "loading": "Loading sending limits",
+      "accountsTitle": "Daily maximum per account",
+      "accountsHint": "Counts everything sent by all the sellers who use the business account, added together.",
+      "gmail": {
+        "label": "Business Gmail",
+        "short": "Gmail"
+      },
+      "whatsapp": {
+        "label": "Business WhatsApp",
+        "short": "WhatsApp"
+      },
+      "dailyCap": "Maximum per day",
+      "sentToday": "{count} sent today in total",
+      "sellersTitle": "Limits per seller",
+      "sellersHint": "They apply to everything the seller sends, from the business account or their own. They are enforced when sending, queueing and scheduling.",
+      "sellersEmpty": "Once you add sellers you will be able to set sending limits for them.",
+      "daily": "Per day",
+      "monthly": "Per month",
+      "noCap": "No limit",
+      "used": "Today {today} · This month {month}",
+      "save": "Save",
+      "saving": "Saving"
     }
   }
 }
