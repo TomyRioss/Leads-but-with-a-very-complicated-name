@@ -51,7 +51,7 @@ function MemberRow({ member, viewerRole, actorId, onChanged, onRemoved, onError 
   const canChangeRole = manageable && viewerRole === "owner";
   const canLeave = !isOwner && member.userId === actorId;
   const [cap, setCap] = useState(String(member.monthlyCap));
-  const [busy, setBusy] = useState<"" | "role" | "cap" | "remove" | "reactivate">("");
+  const [busy, setBusy] = useState<"" | "role" | "cap" | "remove">("");
   const [confirming, setConfirming] = useState(false);
   // El tope guardado cambia desde afuera (recarga): el borrador lo sigue mientras no haya edición propia.
   const [seenCap, setSeenCap] = useState(member.monthlyCap);
@@ -60,7 +60,7 @@ function MemberRow({ member, viewerRole, actorId, onChanged, onRemoved, onError 
   const capValid = cap.trim() !== "" && Number.isFinite(capNumber) && capNumber >= 0 && capNumber <= 1_000_000;
   const dirty = capValid && capNumber !== member.monthlyCap;
 
-  async function patch(body: { role?: InviteRole; monthlyCap?: number; active?: boolean }, kind: "role" | "cap" | "reactivate") {
+  async function patch(body: { role?: InviteRole; monthlyCap?: number }, kind: "role" | "cap") {
     setBusy(kind);
     const result = await requestJson<unknown>(`/api/teams/members/${encodeURIComponent(member.id)}`, { method: "PATCH", body: JSON.stringify(body) });
     setBusy("");
@@ -84,7 +84,6 @@ function MemberRow({ member, viewerRole, actorId, onChanged, onRemoved, onError 
           <div className="min-w-0">
             <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-(color:--ink)">
               <span className="truncate">{member.name || member.email}</span>
-              {member.active ? null : <span className="shrink-0 rounded-full border border-(color:--line) px-2 py-0.5 text-[11px] font-semibold text-(color:--muted)">{t("inactive")}</span>}
             </p>
             <p className="truncate text-xs text-(color:--muted)">{member.email}</p>
             <p className="mt-0.5 text-xs text-(color:--muted)">{t("lastActive")}: {member.lastActiveAt ? format.dateTime(member.lastActiveAt) : t("neverActive")}</p>
@@ -126,11 +125,7 @@ function MemberRow({ member, viewerRole, actorId, onChanged, onRemoved, onError 
         </div>
 
         <div className="lg:pt-6">
-          {isOwner || !(manageable || (canLeave && member.active)) ? null : !member.active ? (
-            <button type="button" disabled={busy !== ""} onClick={() => void patch({ active: true }, "reactivate")} className={SECONDARY_BUTTON}>
-              {busy === "reactivate" ? t("reactivating") : t("reactivate")}
-            </button>
-          ) : confirming ? (
+          {isOwner || !(manageable || canLeave) ? null : confirming ? (
             <div role="group" aria-label={t("removeAria", { name: member.name || member.email })} className="grid gap-2">
               <p className="max-w-56 text-xs text-(color:--ash-800)">{t("removeConfirm", { name: member.name || member.email })}</p>
               <div className="flex gap-2">

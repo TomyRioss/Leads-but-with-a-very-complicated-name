@@ -7,7 +7,7 @@ import { readSellerChannels } from "@/lib/server/teams/send-accounts";
 import { json, withTeamManager } from "@/app/api/teams/_shared";
 
 // Equipo del negocio activo (owner y admin; vendedor 403 forbidden; sin sesión 401).
-//   GET /api/teams → { business:{id,name}, role, actorId (quien consulta), members:[{id,userId,name,email,role,monthlyCap,spentThisMonth,active,lastActiveAt?}], invites:[{id,kind,role,email,expiresAt,uses}], sellerChannels:{gmail,whatsapp} }
+//   GET /api/teams → (solo miembros activos; los quitados no se listan) { business:{id,name}, role, actorId (quien consulta), members:[{id,userId,name,email,role,monthlyCap,spentThisMonth,active,lastActiveAt?}], invites:[{id,kind,role,email,expiresAt,uses}], sellerChannels:{gmail,whatsapp} }
 // sellerChannels: si el dueño habilitó que los vendedores usen el Gmail / WhatsApp del negocio (PATCH /api/teams/channels). Apagado por defecto.
 // lastActiveAt (ISO, últimos 90 días) falta si el miembro no tuvo actividad.
 // Las invitaciones tipo link no traen `url`: el token en claro no se guarda (solo su sha256); la url se devuelve una única vez al crearla.

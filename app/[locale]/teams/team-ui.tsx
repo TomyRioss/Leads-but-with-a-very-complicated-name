@@ -27,7 +27,7 @@ export function Avatar({ name }: { name: string }) {
   return <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--ash-950) text-sm font-semibold text-(--lime)" aria-hidden="true">{(name.trim().charAt(0) || "?").toUpperCase()}</span>;
 }
 
-const ERROR_CODES = new Set(["network", "unauthorized", "forbidden", "not_found", "invalid_token", "expired", "member_cap_exceeded", "invalid_input", "email_mismatch", "invite_limit", "removed", "team_full", "email_failed", "no_active_business", "rate_limited"]);
+const ERROR_CODES = new Set(["network", "unauthorized", "forbidden", "not_found", "invalid_token", "expired", "member_cap_exceeded", "invalid_input", "email_mismatch", "invite_limit", "team_full", "email_failed", "no_active_business", "rate_limited"]);
 
 /** Código del contrato ({error}) → texto traducido. */
 export function useTeamError() {

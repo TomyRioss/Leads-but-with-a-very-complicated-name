@@ -3,8 +3,8 @@ import { json, withTeamManager, writeLimited } from "@/app/api/teams/_shared";
 import { readJson } from "@/lib/server/workspace/http";
 
 // Miembros del negocio activo (owner y admin). `id` = id de la fila de miembro (members[i].id de GET /api/teams).
-//   PATCH  {role?:"admin"|"seller", monthlyCap?:entero>=0 (0 = sin tope), active?:boolean} → 200 {ok:true} | 400 invalid_input | 403 forbidden (vendedor, o se intenta tocar al owner) | 404 not_found
-//   DELETE → 200 {ok:true}: quita del equipo (active=false; el historial queda)
+//   PATCH  {role?:"admin"|"seller", monthlyCap?:entero>=0 (0 = sin tope)} → 200 {ok:true} | 400 invalid_input | 403 forbidden (vendedor, o se intenta tocar al owner) | 404 not_found (también si el miembro ya fue quitado)
+//   DELETE → 200 {ok:true}: quita del equipo (active=false; el historial queda, pero ya no se lista ni tiene acceso; invitarlo de nuevo reactiva la misma fila)
 type Context = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, context: Context) {

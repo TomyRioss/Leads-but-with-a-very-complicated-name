@@ -88,6 +88,9 @@ test.describe("desktop", () => {
     await page.getByRole("button", { name: "Sí, quitar" }).click();
     await expect(rowOf(page, "Leo Gómez")).toHaveCount(0);
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/teams/members/m2")).toBe(true);
+    // El quitado no queda como "Inactivo" ni se ofrece "Reactivar": desaparece de la lista.
+    await expect(page.getByText("Inactivo")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reactivar" })).toHaveCount(0);
     if (process.env.TEAMS_SHOT) await page.screenshot({ path: `${process.env.TEAMS_SHOT}-desktop.png`, fullPage: true });
   });
 
