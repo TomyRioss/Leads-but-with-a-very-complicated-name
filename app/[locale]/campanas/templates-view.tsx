@@ -7,13 +7,17 @@ import { useRouter } from "@/i18n/navigation";
 import { isForActiveBusiness, readBusinessCache, subscribeBusinesses, syncActiveBusiness, useActiveBusinessId } from "@/app/active-business";
 import { CARD, EmptyState, ErrorBanner, FOCUS, LoadingState, PRIMARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { getMessageModelPresets, type MessageModelPreset } from "@/lib/message-model-presets";
-import { TEMPLATE_CHANNELS, TEMPLATE_LIMITS, type ProposalTemplate, type TemplateChannel } from "@/lib/proposal-templates";
-import { ChannelIcon, DeleteTemplateDialog, TemplateDialog } from "./template-dialog";
+import { TEMPLATE_CHANNELS, TEMPLATE_KINDS, TEMPLATE_LIMITS, type ProposalTemplate, type TemplateChannel, type TemplateKind } from "@/lib/proposal-templates";
+import { ChannelIcon, DeleteTemplateDialog, KindIcon, TemplateDialog } from "./template-dialog";
 import { VariableText } from "./variable-highlight";
 import { useTemplateError } from "./use-template-error";
 
 type Filter = "all" | TemplateChannel;
+type KindFilter = "all" | TemplateKind;
 type DialogState = { kind: "create" } | { kind: "duplicate"; preset: MessageModelPreset } | { kind: "edit"; template: ProposalTemplate } | { kind: "delete"; template: ProposalTemplate } | null;
+
+// Filas sin `kind` (migración sin aplicar) son propuestas.
+const kindOf = (item: ProposalTemplate): TemplateKind => item.kind ?? "proposal";
 
 const ICON_BUTTON = `inline-grid size-10 place-items-center rounded-lg text-(color:--ash-700) hover:bg-(--ash-100) hover:text-(color:--ink) ${FOCUS}`;
 
@@ -27,6 +31,9 @@ function TemplateCard({ template, onEdit, onDelete }: { template: ProposalTempla
         <div className="flex items-start gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-(color:--line) bg-(--ash-50) px-2.5 py-1 text-xs font-semibold text-(color:--ash-800)">
             <ChannelIcon channel={template.channel} size={14} />{t(`channel.${template.channel}`)}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-(--ash-150) px-2.5 py-1 text-xs font-semibold text-(color:--ash-800)">
+            <KindIcon kind={kindOf(template)} size={14} />{t(`kind.${kindOf(template)}`)}
           </span>
           <span className="flex-1" />
           <button type="button" className={ICON_BUTTON} aria-label={t("editNamed", { name: template.name })} title={t("edit")} onClick={onEdit}><Pencil size={17} aria-hidden="true" /></button>
@@ -87,6 +94,7 @@ export function TemplatesView() {
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [dialog, setDialog] = useState<DialogState>(null);
   const request = useRef(0);
 
@@ -97,6 +105,7 @@ export function TemplatesView() {
     setTemplates(null);
     setError("");
     setFilter("all");
+    setKindFilter("all");
     setDialog(null);
   }
 
@@ -128,13 +137,21 @@ export function TemplatesView() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  // Las predefinidas sirven para cualquier canal: cuentan en todos los filtros y en el contador.
-  const counts = useMemo(() => ({
-    all: (templates?.length ?? 0) + presets.length,
-    gmail: (templates?.filter((item) => item.channel === "gmail").length ?? 0) + presets.length,
-    whatsapp: (templates?.filter((item) => item.channel === "whatsapp").length ?? 0) + presets.length,
-  }), [templates, presets]);
-  const visible = useMemo(() => (templates ?? []).filter((item) => filter === "all" || item.channel === filter), [templates, filter]);
+  // Las predefinidas son de tipo propuesta y sirven para cualquier canal: cuentan en todos los canales, solo con tipo Todos/Propuestas.
+  const showPresets = kindFilter !== "followup";
+  const counts = useMemo(() => {
+    const own = templates ?? [];
+    const presetCount = (kind: KindFilter) => (kind === "followup" ? 0 : presets.length);
+    const byKind = (kind: KindFilter, channel: Filter) => own.filter((item) => (kind === "all" || kindOf(item) === kind) && (channel === "all" || item.channel === channel)).length + presetCount(kind);
+    return {
+      // Contador de arriba y chips de canal: respetan el tipo elegido.
+      all: byKind(kindFilter, "all"),
+      channel: { all: byKind(kindFilter, "all"), gmail: byKind(kindFilter, "gmail"), whatsapp: byKind(kindFilter, "whatsapp") },
+      // Chips de tipo: respetan el canal elegido.
+      kind: { all: byKind("all", filter), proposal: byKind("proposal", filter), followup: byKind("followup", filter) },
+    };
+  }, [templates, presets, filter, kindFilter]);
+  const visible = useMemo(() => (templates ?? []).filter((item) => (filter === "all" || item.channel === filter) && (kindFilter === "all" || kindOf(item) === kindFilter)), [templates, filter, kindFilter]);
 
   const upsert = (saved: ProposalTemplate) => {
     setTemplates((list) => [saved, ...(list ?? []).filter((item) => item.id !== saved.id)]);
@@ -171,29 +188,39 @@ export function TemplatesView() {
 
       {ready && hasBusiness ? (
         <>
+          <div role="group" aria-label={t("kindFilterLabel")} className="mb-3 flex flex-wrap gap-2">
+            {(["all", ...TEMPLATE_KINDS] as const).map((item) => (
+              <button key={item} type="button" aria-pressed={kindFilter === item} onClick={() => setKindFilter(item)}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${FOCUS} ${kindFilter === item ? "border-(color:--lime-dark) bg-(--lime) text-(color:--ink)" : "border-(color:--line) bg-(--paper) text-(color:--ash-800) hover:bg-(--ash-50)"}`}>
+                {item === "all" ? t("kindAll") : <><KindIcon kind={item} size={14} />{t(`kindPlural.${item}`)}</>}
+                <span className={`text-xs tabular-nums ${kindFilter === item ? "text-(color:--ash-800)" : "text-(color:--muted)"}`}>{counts.kind[item]}</span>
+              </button>
+            ))}
+          </div>
           <div role="group" aria-label={t("filterLabel")} className="mb-4 flex flex-wrap gap-2">
             {(["all", ...TEMPLATE_CHANNELS] as const).map((item) => (
               <button key={item} type="button" aria-pressed={filter === item} onClick={() => setFilter(item)}
                 className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold ${FOCUS} ${filter === item ? "border-(color:--ash-950) bg-(--ash-950) text-(color:--paper)" : "border-(color:--line) bg-(--paper) text-(color:--ash-800) hover:bg-(--ash-50)"}`}>
                 {item === "all" ? t("filterAll") : <><ChannelIcon channel={item} size={14} />{t(`channel.${item}`)}</>}
-                <span className={`text-xs tabular-nums ${filter === item ? "text-(color:--ash-300)" : "text-(color:--muted)"}`}>{counts[item]}</span>
+                <span className={`text-xs tabular-nums ${filter === item ? "text-(color:--ash-300)" : "text-(color:--muted)"}`}>{counts.channel[item]}</span>
               </button>
             ))}
           </div>
 
-          {templates?.length === 0 ? <p className="mb-4 text-sm text-(color:--muted)">{t("noOwn")}</p> : null}
+          {kindFilter === "followup" && visible.length === 0 ? <p className="mb-4 text-sm text-(color:--muted)">{t("noFollowups")}</p> : null}
+          {kindFilter !== "followup" && templates?.length === 0 ? <p className="mb-4 text-sm text-(color:--muted)">{t("noOwn")}</p> : null}
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {visible.map((template) => (
               <TemplateCard key={template.id} template={template} onEdit={() => setDialog({ kind: "edit", template })} onDelete={() => setDialog({ kind: "delete", template })} />
             ))}
-            {presets.map((preset) => (
+            {(showPresets ? presets : []).map((preset) => (
               <PresetCard key={preset.id} preset={preset} onDuplicate={() => setDialog({ kind: "duplicate", preset })} />
             ))}
           </ul>
         </>
       ) : null}
 
-      {dialog?.kind === "create" ? <TemplateDialog template={null} initialChannel={filter === "all" ? "gmail" : filter} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
+      {dialog?.kind === "create" ? <TemplateDialog template={null} initialChannel={filter === "all" ? "gmail" : filter} initialKind={kindFilter === "all" ? "proposal" : kindFilter} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "duplicate" ? <TemplateDialog key={dialog.preset.id} template={null} seed={{ name: t("copyName", { name: dialog.preset.name }).slice(0, TEMPLATE_LIMITS.name), body: dialog.preset.text }} initialChannel={filter === "all" ? "gmail" : filter} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "edit" ? <TemplateDialog key={dialog.template.id} template={dialog.template} initialChannel={dialog.template.channel} businessName={businessName} businessDomain={businessDomain} onClose={() => setDialog(null)} onSaved={upsert} /> : null}
       {dialog?.kind === "delete" ? <DeleteTemplateDialog key={dialog.template.id} template={dialog.template} onClose={() => setDialog(null)} onDeleted={remove} /> : null}

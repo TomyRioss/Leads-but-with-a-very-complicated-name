@@ -2,9 +2,9 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { LoaderCircle, PenLine, Sparkles } from "lucide-react";
+import { BellRing, LoaderCircle, PenLine, Send, Sparkles } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
-import { TEMPLATE_CHANNELS, TEMPLATE_LIMITS, TEMPLATE_VARIABLES, templateBodyLimit, unknownVariables, type ProposalTemplate, type TemplateChannel, type TemplateVariable } from "@/lib/proposal-templates";
+import { TEMPLATE_CHANNELS, TEMPLATE_KINDS, TEMPLATE_LIMITS, TEMPLATE_VARIABLES, templateBodyLimit, unknownVariables, type ProposalTemplate, type TemplateChannel, type TemplateKind, type TemplateVariable } from "@/lib/proposal-templates";
 import { FOCUS, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson } from "@/app/workspace/workspace-ui";
 import { DIALOG, DIALOG_ERROR, useModalDialog } from "@/app/[locale]/negocios/business-edit-dialog";
 import { useTemplateError } from "./use-template-error";
@@ -15,6 +15,11 @@ const FIELD = `w-full rounded-lg border border-(color:--line) bg-(--paper) px-3 
 const FIELD_LABEL = "text-xs font-semibold text-(color:--ash-800)";
 const SEGMENT = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60";
 
+// Selección nueva en lima con texto --ink (resaltado de estados activos).
+const SEGMENT_ON = "border-(color:--lime-dark) bg-(--lime) text-(color:--ink)";
+
+export const KindIcon = ({ kind, size = 16 }: { kind: TemplateKind; size?: number }) => (kind === "followup" ? <BellRing size={size} aria-hidden="true" className="shrink-0" /> : <Send size={size} aria-hidden="true" className="shrink-0" />);
+
 export function ChannelIcon({ channel, size = 16 }: { channel: TemplateChannel; size?: number }) {
   return channel === "whatsapp"
     ? <SiWhatsapp size={size} aria-hidden="true" className="shrink-0 text-[#25D366]" />
@@ -24,21 +29,24 @@ export function ChannelIcon({ channel, size = 16 }: { channel: TemplateChannel; 
 type Form = { name: string; subject: string; body: string };
 type Mode = "manual" | "ai";
 
-/** Crear (con `template` ausente) o editar una plantilla. Crear permite escribirla a mano o pedirle el borrador a Leadtita; `seed` precarga nombre y mensaje (duplicar un predefinido). */
-export function TemplateDialog({ template, seed, initialChannel, businessName, businessDomain = "", onClose, onSaved }: {
+/** Crear (con `template` ausente) o editar una plantilla. Crear elige el tipo (propuesta o seguimiento) y permite escribirla a mano o pedirle el borrador a Leadtita; `seed` precarga nombre y mensaje (duplicar un predefinido). */
+export function TemplateDialog({ template, seed, initialChannel, initialKind = "proposal", businessName, businessDomain = "", onClose, onSaved }: {
   template: ProposalTemplate | null;
   seed?: { name: string; body: string };
   initialChannel: TemplateChannel;
+  initialKind?: TemplateKind;
   businessName: string;
   businessDomain?: string;
   onClose: () => void;
   onSaved: (template: ProposalTemplate) => void;
 }) {
   const t = useTranslations("Templates.dialog");
+  const tKind = useTranslations("Templates.kind");
   const errorMessage = useTemplateError();
   const id = useId();
   const editing = template !== null;
   const [channel, setChannel] = useState<TemplateChannel>(template?.channel ?? initialChannel);
+  const [kind, setKind] = useState<TemplateKind>(template?.kind ?? initialKind);
   const [mode, setMode] = useState<Mode>("manual");
   const [form, setForm] = useState<Form>({ name: template?.name ?? seed?.name ?? "", subject: template?.subject ?? "", body: template?.body ?? seed?.body ?? "" });
   const [brief, setBrief] = useState("");
@@ -73,7 +81,7 @@ export function TemplateDialog({ template, seed, initialChannel, businessName, b
     setError("");
     const result = await requestJson<{ draft: { name: string; subject: string; body: string } }>("/api/proposal-templates/generate", {
       method: "POST",
-      body: JSON.stringify({ channel, instruction: brief.trim() }),
+      body: JSON.stringify({ channel, kind, instruction: brief.trim() }),
     });
     setBusy("");
     if (!result.ok) return setError(errorMessage(result.error, result.status, t("errGenerate")));
@@ -96,7 +104,7 @@ export function TemplateDialog({ template, seed, initialChannel, businessName, b
     setError("");
     const result = await requestJson<{ template: ProposalTemplate }>(editing ? `/api/proposal-templates/${encodeURIComponent(template.id)}` : "/api/proposal-templates", {
       method: editing ? "PATCH" : "POST",
-      body: JSON.stringify(editing ? { name, ...(gmail ? { subject } : {}), body } : { channel, name, subject: gmail ? subject : "", body }),
+      body: JSON.stringify(editing ? { name, ...(gmail ? { subject } : {}), body } : { channel, kind, name, subject: gmail ? subject : "", body }),
     });
     setBusy("");
     if (result.ok && result.data.template) onSaved(result.data.template);
@@ -111,8 +119,20 @@ export function TemplateDialog({ template, seed, initialChannel, businessName, b
 <div className="grid min-w-0 grid-cols-1 gap-4 lg:col-start-1">
         <h2 id={titleId} className="text-xl font-semibold tracking-tight">{editing ? t("editTitle") : t("createTitle")}<span className="text-(color:--lime-dark)" aria-hidden="true">.</span></h2>
 
-        {editing ? null : (
+        {editing ? (
+          <p className="flex items-center gap-2 text-xs text-(color:--muted)">
+            {t("kind")}: <span className="inline-flex items-center gap-1.5 rounded-full border border-(color:--line) bg-(--ash-50) px-2.5 py-1 font-semibold text-(color:--ash-800)"><KindIcon kind={template.kind} size={14} />{tKind(template.kind)}</span>
+          </p>
+        ) : (
           <>
+            <div role="group" aria-label={t("kind")} className="flex gap-2">
+              {TEMPLATE_KINDS.map((item) => (
+                <button key={item} type="button" aria-pressed={kind === item} disabled={Boolean(busy)} onClick={() => setKind(item)}
+                  className={`${SEGMENT} ${FOCUS} ${kind === item ? SEGMENT_ON : "border-(color:--line) bg-(--paper) hover:bg-(--ash-50)"}`}>
+                  <KindIcon kind={item} />{tKind(item)}
+                </button>
+              ))}
+            </div>
             <div role="group" aria-label={t("channel")} className="flex gap-2">
               {TEMPLATE_CHANNELS.map((item) => (
                 <button key={item} type="button" aria-pressed={channel === item} disabled={Boolean(busy)} onClick={() => setChannel(item)}

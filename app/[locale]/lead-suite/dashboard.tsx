@@ -12,6 +12,7 @@ import { invalidateLeadSuite, prefetch, useSwr } from "@/lib/client/use-swr";
 import { CONTACTED_LEADS_LIMIT, type ContactedLead, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { CardPager, CONTACTED_PAGE_SIZE, PENDING_PAGE_SIZE, REPLIES_PAGE_SIZE, usePagedItems } from "./card-pager";
 import { AutoUpdateToggle } from "./auto-update-toggle";
+import { FollowupsPanel } from "./followups-panel";
 import { channelIcons, ContactForm, ContactList, type ContactFormTarget } from "./contact-form";
 import { LeadSuiteLeads } from "./leads-list";
 import { LeadSuiteMetricsTab } from "./metrics-tab";
@@ -284,7 +285,7 @@ export function LeadSuiteDashboard() {
         </div>
 
         <div className="ls-panels">
-          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={tab !== "summary"}><AutoUpdateToggle /><div aria-live="polite" className="flex min-w-0 flex-col gap-5">{summary}</div></section>
+          <section role="tabpanel" id="ls-panel-summary" aria-labelledby="ls-tab-summary" className="ls-panel" hidden={tab !== "summary"}><AutoUpdateToggle /><FollowupsPanel /><div aria-live="polite" className="flex min-w-0 flex-col gap-5">{summary}</div></section>
           <section role="tabpanel" id="ls-panel-leads" aria-labelledby="ls-tab-leads" className="ls-panel" hidden={tab !== "leads"}>
             <LeadSuiteLeads refreshKey={reloadKey} onSaved={load} />
           </section>

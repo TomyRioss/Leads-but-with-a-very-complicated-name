@@ -7,8 +7,8 @@ test.use({ contextOptions: { reducedMotion: "reduce" } });
 const ID = "aaaaaaaaaaaaaaa";
 const user = { id: "pt-e2e", email: "pt@example.com", name: "PT", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const business = { id: "b1", name: "Loruppa", domain: "loruppa.com", summary: "Catálogo digital", location: "Colombia", country: "Colombia", headline: "", valueProps: [], buyerSearches: [], competitors: [], created: "2026-11-20T10:00:00.000Z" };
-const template = (id: string, channel: "gmail" | "whatsapp", name: string, body: string, updated: string) => ({
-  id, businessId: "b1", channel, name, subject: channel === "gmail" ? "Hola {nombre_lead}" : "", body, created: updated, updated,
+const template = (id: string, channel: "gmail" | "whatsapp", name: string, body: string, updated: string, kind: "proposal" | "followup" = "proposal") => ({
+  id, businessId: "b1", channel, kind, name, subject: channel === "gmail" ? "Hola {nombre_lead}" : "", body, created: updated, updated,
 });
 const seed = () => [
   template("t1", "gmail", "Primer contacto", "Hola {nombre_lead}, somos {mi_negocio}.", "2026-11-24T10:00:00.000Z"),
@@ -40,7 +40,7 @@ async function mockApi(page: Page, options: Options = {}) {
       return route.fulfill({ json: { businessId: noBusiness ? "" : "b1", templates: noBusiness ? [] : list } });
     }
     if (url.pathname === "/api/proposal-templates" && method === "POST") {
-      const created = { ...template(`n${list.length + 1}aaaaaaaaaaaaa`.slice(0, 15), body.channel, body.name, body.body, "2026-11-25T10:00:00.000Z"), subject: body.subject };
+      const created = { ...template(`n${list.length + 1}aaaaaaaaaaaaa`.slice(0, 15), body.channel, body.name, body.body, "2026-11-25T10:00:00.000Z", body.kind), subject: body.subject };
       list.unshift(created);
       return route.fulfill({ status: 201, json: { template: created } });
     }
@@ -74,6 +74,22 @@ const routes: [string, "GET" | "POST" | "PATCH" | "DELETE", string][] = [
 for (const [feature, method, path] of routes) {
   test(`${feature} exige sesión`, async ({ request }) => {
     const response = await request.fetch(path, { method, data: method === "GET" || method === "DELETE" ? undefined : {} });
+    expect(response.status()).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+  });
+}
+
+// Con ?kind válido o inválido sin sesión, el 401 llega antes que la validación (nunca toca datos).
+for (const [feature, method, path] of [
+  ["LISTAR PLANTILLAS por tipo seguimiento", "GET", "/api/proposal-templates?kind=followup"],
+  ["LISTAR PLANTILLAS por tipo inválido", "GET", "/api/proposal-templates?kind=otro"],
+  ["CREAR PLANTILLA de seguimiento", "POST", "/api/proposal-templates"],
+  ["CREAR PLANTILLA de tipo inválido", "POST", "/api/proposal-templates"],
+  ["CREAR PLANTILLA CON LEADTITA de seguimiento", "POST", "/api/proposal-templates/generate"],
+] as const) {
+  test(`${feature} exige sesión`, async ({ request }) => {
+    const data = feature.includes("inválido") ? { channel: "whatsapp", kind: "otro" } : { channel: "whatsapp", kind: "followup", name: "x", subject: "", body: "x" };
+    const response = await request.fetch(path, { method, data: method === "GET" ? undefined : data });
     expect(response.status()).toBe(401);
     expect(await response.json()).toEqual({ error: "unauthorized" });
   });
@@ -140,7 +156,7 @@ test("PLANTILLAS PROPUESTAS > Crear (a mano): guarda una plantilla de WhatsApp",
   await dialog.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("heading", { name: "Oferta rápida" })).toBeVisible();
   const post = calls.find((call) => call.method === "POST" && call.path === "/api/proposal-templates");
-  expect(post?.body).toEqual({ channel: "whatsapp", name: "Oferta rápida", subject: "", body: "Hola {nombre_lead}" });
+  expect(post?.body).toEqual({ channel: "whatsapp", kind: "proposal", name: "Oferta rápida", subject: "", body: "Hola {nombre_lead}" });
 });
 
 test("PLANTILLAS PROPUESTAS > Crear: Gmail pide asunto", async ({ page }) => {
@@ -169,7 +185,7 @@ test("PLANTILLAS PROPUESTAS > Crear con Leadtita: genera un borrador editable y 
   await dialog.getByLabel("Nombre de la plantilla").fill("Demo corta");
   await dialog.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByRole("heading", { name: "Demo corta" })).toBeVisible();
-  expect(calls.find((call) => call.path === "/api/proposal-templates/generate")?.body).toEqual({ channel: "gmail", instruction: "invitar a una demo" });
+  expect(calls.find((call) => call.path === "/api/proposal-templates/generate")?.body).toEqual({ channel: "gmail", kind: "proposal", instruction: "invitar a una demo" });
   expect((calls.find((call) => call.method === "POST" && call.path === "/api/proposal-templates")?.body as { name: string }).name).toBe("Demo corta");
 });
 
@@ -255,7 +271,7 @@ test("PLANTILLAS PROPUESTAS > Duplicar predefinida: abre el diálogo con el text
   await expect(page.getByRole("heading", { name: "SaaS (copia)" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "SaaS", exact: true, level: 2 })).toBeVisible();
   await expect(page.getByText("4 plantillas", { exact: true })).toBeVisible();
-  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ channel: "whatsapp", name: "SaaS (copia)", subject: "", body: "Hola [nombre], mi versión editada" });
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({ channel: "whatsapp", kind: "proposal", name: "SaaS (copia)", subject: "", body: "Hola [nombre], mi versión editada" });
 });
 
 test("PLANTILLAS PROPUESTAS: la predefinida muestra el contexto de uso desplegable", async ({ page }) => {
@@ -392,4 +408,67 @@ test("PLANTILLAS PROPUESTAS: en móvil las predefinidas se ven, cuentan y no des
   for (const name of PRESETS) await expect(page.getByRole("heading", { name, level: 2 })).toBeAttached();
   await expect(page.getByRole("button", { name: "Duplicar Desarrollo Web" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+const FOLLOWUP = template("t3", "whatsapp", "Recordatorio amable", "Hola {nombre_lead}, ¿pudiste ver mi mensaje?", "2026-11-22T10:00:00.000Z", "followup");
+
+test("PLANTILLAS PROPUESTAS: filtra por tipo, con badge, y las predefinidas solo cuentan en Propuestas", async ({ page }) => {
+  await mockApi(page, { templates: [...seed(), FOLLOWUP] });
+  await page.goto("/campanas?tab=plantillas");
+  await expect(page.getByText("6 plantillas", { exact: true })).toBeVisible();
+  const kinds = page.getByRole("group", { name: "Filtrar por tipo" });
+  await expect(kinds.getByRole("button", { name: /Todos/ })).toContainText("6");
+  await expect(kinds.getByRole("button", { name: /Propuestas/ })).toContainText("5");
+  await expect(kinds.getByRole("button", { name: /Seguimientos/ })).toContainText("1");
+  await kinds.getByRole("button", { name: /Seguimientos/ }).click();
+  await expect(page.getByRole("heading", { name: "Recordatorio amable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Primer contacto" })).toHaveCount(0);
+  await expect(page.locator("[data-preset]")).toHaveCount(0);
+  await expect(page.getByText("1 plantilla", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Recordatorio amable" }).getByText("Seguimiento", { exact: true })).toBeVisible();
+  await kinds.getByRole("button", { name: /Propuestas/ }).click();
+  await expect(page.getByRole("heading", { name: "Recordatorio amable" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Primer contacto" })).toBeVisible();
+  await expect(page.locator("[data-preset]")).toHaveCount(3);
+});
+
+test("PLANTILLAS PROPUESTAS > Crear: elige el tipo Seguimiento, arranca con el tipo del filtro y lo envía", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("group", { name: "Filtrar por tipo" }).getByRole("button", { name: /Seguimientos/ }).click();
+  await page.getByRole("button", { name: "Crear" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  const type = dialog.getByRole("group", { name: "Tipo" });
+  await expect(type.getByRole("button", { name: "Seguimiento" })).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("button", { name: "WhatsApp" }).click();
+  await dialog.getByLabel("Nombre de la plantilla").fill("Retomar");
+  await dialog.getByLabel("Mensaje").fill("Hola, ¿viste mi mensaje?");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByRole("heading", { name: "Retomar" })).toBeVisible();
+  expect(calls.find((call) => call.method === "POST" && call.path === "/api/proposal-templates")?.body).toEqual({ channel: "whatsapp", kind: "followup", name: "Retomar", subject: "", body: "Hola, ¿viste mi mensaje?" });
+});
+
+test("PLANTILLAS PROPUESTAS > Crear con Leadtita envía el tipo; Editar muestra el tipo sin poder cambiarlo", async ({ page }) => {
+  const calls = await mockApi(page, { templates: [FOLLOWUP] });
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Crear" }).click();
+  let dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await dialog.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Seguimiento" }).click();
+  await dialog.getByRole("button", { name: "Con Leadtita" }).click();
+  await dialog.getByRole("button", { name: "Generar con Leadtita" }).click();
+  await expect(dialog.getByText("Borrador de Leadtita. Revisalo y guardalo.")).toBeVisible();
+  expect(calls.find((call) => call.path === "/api/proposal-templates/generate")?.body).toEqual({ channel: "gmail", kind: "followup", instruction: "" });
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await page.getByRole("button", { name: "Editar Recordatorio amable" }).click();
+  dialog = page.getByRole("dialog", { name: "Editar plantilla" });
+  await expect(dialog.getByRole("group", { name: "Tipo" })).toHaveCount(0);
+  await expect(dialog.getByText("Seguimiento", { exact: true })).toBeVisible();
+});
+
+test("PLANTILLAS PROPUESTAS > Duplicar predefinida: el tipo es siempre Propuesta", async ({ page }) => {
+  await mockApi(page, { templates: [FOLLOWUP] });
+  await page.goto("/campanas?tab=plantillas");
+  await page.getByRole("button", { name: "Duplicar SaaS" }).click();
+  const dialog = page.getByRole("dialog", { name: /Nueva plantilla/ });
+  await expect(dialog.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Propuesta" })).toHaveAttribute("aria-pressed", "true");
 });

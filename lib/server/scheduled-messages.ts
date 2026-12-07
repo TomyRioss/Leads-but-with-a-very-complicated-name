@@ -13,6 +13,7 @@ import { logTeamActivity } from "@/lib/server/teams/activity";
 import { cleanBusinessId } from "@/lib/send-business";
 import { withScope, type BusinessScope, type Owner } from "@/lib/server/business-scope";
 import type { PendingPayload } from "@/lib/server/lead-suite-agent";
+import { followupBlock } from "@/lib/server/followups";
 
 // "Programados": emails and WhatsApp messages scheduled from Leadtita cards. Rows live in PocketBase (server-only);
 // /api/scheduled/dispatch, called every minute by the WhatsApp worker, sends the due ones through the same paths as
@@ -21,8 +22,10 @@ import type { PendingPayload } from "@/lib/server/lead-suite-agent";
 export type ScheduledChannel = "email" | "whatsapp";
 export type ScheduledStatus = "scheduled" | "sending" | "queued" | "sent" | "delivered" | "failed" | "cancelled";
 /** `businessId`: business the message goes out through ("" on rows created before it was stored). */
-export type ScheduledMessage = { id: string; businessId: string; channel: ScheduledChannel; leadId: string; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string };
-type Row = { id: string; user: string; business?: string; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string; /** Quien programó (miembro que envía); vacío = el dueño. */ sender?: string };
+/** "followup" = seguimiento automático de Lead Suite (lo crea lib/server/followups-run.ts; no cuenta contra los programados del plan). */
+export type ScheduledKind = "manual" | "followup";
+export type ScheduledMessage = { id: string; businessId: string; kind: ScheduledKind; /** Posición del seguimiento (1..5); 0 en los manuales. */ followupStep: number; channel: ScheduledChannel; leadId: string; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string };
+type Row = { id: string; user: string; business?: string; /** Vacío (filas anteriores a la migración 1798400000) = manual. */ kind?: ScheduledKind; followup_step?: number; channel: ScheduledChannel; lead_id: string; lead_name?: string; recipient: string; subject?: string; body: string; send_at: string; status: ScheduledStatus; error?: string; sent_at?: string; updated?: string; /** Quien programó (miembro que envía); vacío = el dueño. */ sender?: string };
 
 export const SCHEDULABLE_KINDS = new Set(["send_email", "send_email_batch", "send_whatsapp_batch"]);
 const RECORDS = "/api/collections/scheduled_messages/records";
@@ -50,7 +53,7 @@ const isoDate = (value?: string) => (value ? new Date(value.replace(" ", "T")).t
 const emailLog = (subject: string, body: string) => `${subject}\n\n${body}`.slice(0, 4000); // same format as leadtita-tools
 
 function toMessage(row: Row): ScheduledMessage {
-  return { id: row.id, businessId: cleanBusinessId(row.business), channel: row.channel, leadId: row.lead_id, leadName: row.lead_name ?? "", recipient: row.recipient, subject: row.subject ?? "", body: row.body, sendAt: isoDate(row.send_at), status: row.status, error: row.error ?? "", sentAt: isoDate(row.sent_at) };
+  return { id: row.id, businessId: cleanBusinessId(row.business), kind: row.kind === "followup" ? "followup" : "manual", followupStep: row.kind === "followup" && typeof row.followup_step === "number" ? row.followup_step : 0, channel: row.channel, leadId: row.lead_id, leadName: row.lead_name ?? "", recipient: row.recipient, subject: row.subject ?? "", body: row.body, sendAt: isoDate(row.send_at), status: row.status, error: row.error ?? "", sentAt: isoDate(row.sent_at) };
 }
 
 /** ISO date at least 30 s and at most 90 days ahead, or null. */
@@ -91,13 +94,23 @@ export async function whatsAppMonthlyUsage(userId: string, businessId?: string) 
  * Schedules left this month for `channel`. Without a plan: 10 across every channel (cancelled ones free their slot).
  * With a plan: its WhatsApp schedule cap; emails stay unlimited. Owners are unlimited.
  */
+/** Los seguimientos automáticos no cuentan contra los programados del plan (sí contra los cupos mensuales de WhatsApp y correo). Sin la migración no hay filas followup: se cuenta todo. */
+async function countManualRows(userId: string, filter: string) {
+  try {
+    return await countRows(userId, `${filter} && kind != "followup"`);
+  } catch (error) {
+    if (error instanceof PocketBaseRequestError && error.status === 400) return countRows(userId, filter);
+    throw error;
+  }
+}
+
 export async function schedulesLeft(userId: string, channel: ScheduledChannel | "any" = "any") {
   const [user, limits] = await Promise.all([pocketBaseFetch<{ role?: string }>(`/api/collections/users/records/${encodeURIComponent(userId)}?fields=role`), getPlanLimits(userId)]);
   if (user.role === "owner") return Infinity;
   const since = `status != "cancelled" && created >= ${quote(pbDate(monthStartIso()))}`;
-  if (!limits.hasPlan) return Math.max(0, limits.scheduledMonthly - await countRows(userId, since));
+  if (!limits.hasPlan) return Math.max(0, limits.scheduledMonthly - await countManualRows(userId, since));
   if (channel !== "whatsapp") return Infinity;
-  return Math.max(0, limits.scheduledMonthly - await countRows(userId, `channel = "whatsapp" && ${since}`));
+  return Math.max(0, limits.scheduledMonthly - await countManualRows(userId, `channel = "whatsapp" && ${since}`));
 }
 
 /** Both caps for `count` new rows. ponytail: check-then-insert; two concurrent schedules can overshoot by one batch. */
@@ -319,7 +332,27 @@ export async function settleScheduledWhatsApp(userId: string, ref: string, outco
   return true;
 }
 
-async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"> {
+/**
+ * Seguimiento automático: justo antes de enviar se vuelve a chequear (regla encendida, tope del plan de hoy, lead sin responder, cerrado ni archivado,
+ * dentro de los 7 días del primer contacto). Si algo lo frena la fila se cancela con el motivo; si el chequeo falla se reintenta en la próxima pasada.
+ */
+async function gateFollowup(row: Row): Promise<"go" | "cancelled" | "retry"> {
+  try {
+    const reason = await followupBlock(row);
+    if (!reason) return "go";
+    await patchRow(row.id, { status: "cancelled", error: reason });
+    return "cancelled";
+  } catch {
+    await patchRow(row.id, { status: "scheduled" }).catch(() => undefined);
+    return "retry";
+  }
+}
+
+async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry" | "cancelled"> {
+  if (row.kind === "followup") {
+    const gate = await gateFollowup(row);
+    if (gate !== "go") return gate;
+  }
   // Always the row's own business, never the active one; rows without it (older data) keep sending through the active business.
   const business = cleanBusinessId(row.business) || undefined;
   // Quien programó (un vendedor) envía por su cuenta resuelta AHORA: el toggle del dueño y las conexiones se vuelven a validar al despachar.
@@ -415,7 +448,7 @@ export async function dispatchDue(deadline: number, now = Date.now()) {
   for (const row of (await pocketBaseFetch<{ items: { id: string }[] }>(`${RECORDS}?${stale}`)).items) await patchRow(row.id, { status: "failed", error: "interrupted" }).catch(() => undefined);
 
   const dueFilter = `status = "scheduled" && send_at <= ${quote(pbDate(new Date(now).toISOString()))}`;
-  const counts = { sent: 0, queued: 0, failed: 0, retry: 0, deferred: 0 };
+  const counts = { sent: 0, queued: 0, failed: 0, retry: 0, deferred: 0, cancelled: 0 };
   // Pages until DUE_BATCH eligible rows: an account with many due emails (one per tick) must not fill the page and hold back the others.
   const { picked, deferred } = await collectDue(async (page) => (await pocketBaseFetch<{ items: Row[] }>(`${RECORDS}?${new URLSearchParams({ filter: dueFilter, sort: "send_at", page: String(page), perPage: String(DUE_BATCH), skipTotal: "1" })}`)).items, DUE_BATCH, DUE_MAX_PAGES);
   counts.deferred = deferred;

@@ -5,7 +5,7 @@ import { guardActive } from "@/lib/server/teams/guard";
 import { json, readJson } from "@/lib/server/workspace/http";
 import { isRecordId } from "@/lib/server/workspace/mapping";
 
-// PATCH  /api/proposal-templates/<id> {name?, subject?, body?} → 200 { template } | 400 invalid_request | 404 not_found (id inválido o plantilla ajena)
+// PATCH  /api/proposal-templates/<id> {name?, subject?, body?} → 200 { template } | 400 invalid_request | 404 not_found (id inválido o plantilla ajena). El canal y el tipo (kind) no se editan.
 // DELETE /api/proposal-templates/<id> → 200 { deletedId } | 404 not_found
 type Context = { params: Promise<{ id: string }> };
 

@@ -70,3 +70,16 @@ export const CUSTOM_PLAN_WHATSAPP = LEADTA_WHATSAPP;
 export function getSubscriptionPlan(id: string) {
   return findPlan(subscriptionPlans, id);
 }
+
+/** Seguimiento automático (Lead Suite): todo paso cae como máximo a los FOLLOWUP_MAX_DAYS días del PRIMER contacto con el lead. */
+export const FOLLOWUP_MAX_DAYS = 7;
+/** Sin plan: 1 seguimiento por lead, al día siguiente del primer contacto. */
+export const FOLLOWUP_FREE_MAX_STEPS = 1;
+export const FOLLOWUP_FREE_STEPS: readonly number[] = [1];
+/** Con plan: hasta 5 seguimientos configurables, todos dentro de FOLLOWUP_MAX_DAYS. */
+export const FOLLOWUP_PAID_MAX_STEPS = 5;
+/** Días sugeridos al activar con plan. */
+export const FOLLOWUP_DEFAULT_STEPS: readonly number[] = [1, 3, 7];
+/** Tope de seguimientos por lead según el plan; al bajar de plan se vuelve a evaluar al enviar. */
+export const followupMaxSteps = (hasPlan: boolean): number => (hasPlan ? FOLLOWUP_PAID_MAX_STEPS : FOLLOWUP_FREE_MAX_STEPS);
+
