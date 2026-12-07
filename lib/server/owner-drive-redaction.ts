@@ -1,4 +1,6 @@
-import { MAX_CHAT_TURN_ACTIONS } from "@/lib/leadtita-limits";
+// Relative path with extension: the node selfcheck cannot resolve the "@/" alias. Remove the directive if tsconfig enables allowImportingTsExtensions.
+// @ts-expect-error TS5097: ".ts" import path (needed by node --experimental-strip-types)
+import { MAX_CHAT_TURN_ACTIONS } from "../leadtita-limits.ts";
 
 // Google API Limited Use: owner views must not disclose assistant output produced from Google Drive content.
 // A Leadtita turn counts as Drive-derived when it read a Drive file (`drive_file` action) or when it is the assistant
