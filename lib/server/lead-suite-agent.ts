@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { completionTokenCap, isChatContentWithinLimit, MAX_TOOL_RESULT_CHARS, modelCallTimeoutMs, truncateWithMarker } from "@/lib/leadtita-limits";
+import { completionTokenCap, isChatContentWithinLimit, MAX_BATCH_LEADS, MAX_TOOL_RESULT_CHARS, modelCallTimeoutMs, truncateWithMarker } from "@/lib/leadtita-limits";
 import { signData, verifyData } from "@/lib/server/secrets";
 import { CONTACT_CHANNELS, CONTACT_STATUSES, rankLeadsByText, type ContactChannel, type ContactStatus, type LeadContact, type LeadMatch } from "@/lib/lead-suite";
 import { applyLeadtitaChange, changeOwner, commercialProfilePrompt, LEADTITA_PROMPT, leadtitaTools, revalidateLeadtitaExtra, runLeadtitaTool, type InternalCall } from "@/lib/server/leadtita-tools";
@@ -636,7 +636,7 @@ const idArg = (value: unknown) => (typeof value === "string" && RECORD_ID.test(v
  * with the same ownership checks as the chat (unknown or foreign ids stay unresolved → "Unknown leadRef").
  */
 export async function runMcpAgentTool(opts: { userId: string; scope?: BusinessScope; locale: "es" | "en"; timeZone: string }, name: string, args: Record<string, unknown>): Promise<{ result: unknown; actions: LeadSuiteAction[] }> {
-  const items = Array.isArray(args.items) ? args.items.slice(0, 25) : [];
+  const items = Array.isArray(args.items) ? args.items.slice(0, MAX_BATCH_LEADS + 1) : [];
   const leadIds = [...new Set([...idArg(args.leadRef), ...items.flatMap((item) => idArg(item && typeof item === "object" ? (item as Record<string, unknown>).leadRef : undefined))])];
   const contactId = idArg(args.contactRef)[0];
   const batchId = idArg(args.batchRef)[0];

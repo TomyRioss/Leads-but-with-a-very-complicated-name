@@ -1,15 +1,14 @@
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
-import { MAX_CHAT_REPLY_CHARS } from "@/lib/leadtita-limits";
+import { MAX_CHAT_REPLY_CHARS, MAX_CHAT_TURN_ACTIONS } from "@/lib/leadtita-limits";
 import type { LeadSuiteChatResult } from "@/lib/server/lead-suite-agent";
 
 const COLLECTION = "leadtita_chat_turns";
 const RECORDS = `/api/collections/${COLLECTION}/records`;
 // Matches the leadtita_chat_turns.result maxSize (migration 1798200000).
 const MAX_RESULT_BYTES = 4_000_000;
-const MAX_ACTIONS = 20;
 const USER_ID = /^[A-Za-z0-9]{15}$/;
 const CLIENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const ERROR_CODES = new Set(["chat_failed", "unavailable", "ai_unavailable", "aborted", "context_full", "result_too_large", "result_invalid"]);
+const ERROR_CODES = new Set(["chat_failed", "unavailable", "ai_unavailable", "aborted", "context_full", "result_too_large", "result_invalid", "too_many_actions"]);
 const ACTION_TYPES = new Set([
   "pending_change",
   "lead_candidates",
@@ -82,13 +81,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function validateResult(value: unknown): LeadSuiteChatResult {
   const reply = isRecord(value) && typeof value.reply === "string" ? value.reply : "";
   const actions = isRecord(value) && Array.isArray(value.actions) ? value.actions : [];
-  const actionTypes = actions.slice(0, MAX_ACTIONS).map((action) => isRecord(action) && typeof action.type === "string" ? action.type.slice(0, 80) : "invalid");
+  const actionTypes = actions.slice(0, MAX_CHAT_TURN_ACTIONS).map((action) => isRecord(action) && typeof action.type === "string" ? action.type.slice(0, 80) : "invalid");
   const fail = (issue: ChatTurnResultIssue, bytes: number | null = null): never => {
     throw new ChatTurnResultError(issue, reply.length, actions.length, bytes, actionTypes);
   };
   if (!isRecord(value) || typeof value.reply !== "string" || !Array.isArray(value.actions)) fail("invalid_shape");
   if (reply.length > MAX_CHAT_REPLY_CHARS) fail("reply_too_long");
-  if (actions.length > MAX_ACTIONS) fail("too_many_actions");
+  if (actions.length > MAX_CHAT_TURN_ACTIONS) fail("too_many_actions");
   if (!actions.every((action) => isRecord(action) && typeof action.type === "string" && ACTION_TYPES.has(action.type))) fail("unknown_action");
   for (const action of actions) {
     if (!isRecord(action) || action.type !== "custom_mcp_proposal") continue;

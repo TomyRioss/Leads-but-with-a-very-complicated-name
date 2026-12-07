@@ -117,7 +117,7 @@ export async function POST(request: Request) {
             console.error("Lead Suite chat failed", error);
           }
           const code = error instanceof CustomMcpSchemaError ? "mcp_schema" : error instanceof ChatTurnResultError
-            ? error.issue === "result_too_large" || error.issue === "reply_too_long" || error.issue === "too_many_actions" ? "result_too_large" : "result_invalid"
+            ? error.issue === "too_many_actions" ? "too_many_actions" : error.issue === "result_too_large" || error.issue === "reply_too_long" ? "result_too_large" : "result_invalid"
             : chatFailureCode(error, request.signal.aborted);
           const outcome: ChatTurnOutcome = { status: "failed", errorCode: code };
           await finishChatTurn(session.user.id, body.conversationId as string, body.turnId as string, outcome).catch(() => undefined);

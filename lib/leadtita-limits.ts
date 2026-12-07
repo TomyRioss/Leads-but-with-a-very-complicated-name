@@ -5,6 +5,11 @@ export const MAX_CHAT_MESSAGE_CHARS = 2000;
 /** Assistant replies can be very long; they come back as history and must be stored (stored-result byte cap: leadtita-chat-turns.ts). */
 export const MAX_CHAT_REPLY_CHARS = 1_000_000;
 
+/** Leads per batch action of Leadtita (drafts per `suggest_batch_messages`, leads of an analyzed batch): one card each. */
+export const MAX_BATCH_LEADS = 45;
+/** Actions one chat turn may carry: a full batch of cards plus a few others (connect, confirmations). Stored result: leadtita-chat-turns.ts. */
+export const MAX_CHAT_TURN_ACTIONS = MAX_BATCH_LEADS + 5;
+
 /** Route maxDuration in seconds: Vercel's maximum on the Hobby plan (the route must export the same literal: Next needs a static value). */
 export const CHAT_ROUTE_MAX_DURATION_S = 300;
 /** Safety margin so the stream still closes with a failure code before Vercel kills the function. */
