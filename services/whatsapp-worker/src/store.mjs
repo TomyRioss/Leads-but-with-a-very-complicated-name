@@ -61,7 +61,7 @@ function makeWriter(file, getData) {
  *   // month/sentMonth here are legacy (per-session counter) and only seed `accounts` on upgrade.
  *   users: { [businessId]: { queue: Item[], sentRefs: string[], failedRefs?: string[], nextAt: number, month?: string, sentMonth?: number } },
  *   owners: { [businessId]: ownerId },                       // leadta user who owns the business
- *   accounts: { [ownerId]: { month: string, sentMonth: number } }, // monthly cap, shared across the owner's businesses
+ *   accounts: { [ownerId]: { month: string, sentMonth: number, limit?: number } }, // monthly counter, shared across the owner's businesses; limit = plan cap last reported by the app
  *   callbacks: { id, payload, attempts, nextAt }[]
  * }
  */

@@ -3,6 +3,7 @@
 import { config, logger } from './config.mjs';
 import { state, saveState, rememberContact } from './store.mjs';
 import { emitCallback } from './callbacks.mjs';
+import { monthlyRoom } from './limits.mjs';
 
 const MAX_SENT_REFS = 2000;
 const MAX_SEND_ATTEMPTS = 3;
@@ -67,7 +68,7 @@ export function userState(businessId) {
   return u;
 }
 
-/** Monthly counter of the session's owner account, with month rollover. */
+/** Monthly counter of the session's owner account, with month rollover. `limit` = plan cap sent by the app (see limits.mjs); never fixed here. */
 function accountState(businessId) {
   const id = accountOf(businessId);
   const mo = thisMonth();
@@ -81,6 +82,26 @@ function accountState(businessId) {
   return a;
 }
 
+/** The account's monthly cap as last reported by the app; null = unknown (nothing is sent until the app reports it). */
+export function accountLimit(businessId) {
+  const limit = accountState(businessId).limit;
+  return Number.isInteger(limit) && limit >= 0 ? limit : null;
+}
+
+/** Stores the cap the app reported for the session's owner account and wakes every queue of that account (the cap may have grown). */
+export function setAccountLimit(businessId, limit) {
+  const account = accountState(businessId);
+  if (account.limit === limit) return;
+  account.limit = limit;
+  saveState();
+  const owner = accountOf(businessId);
+  for (const id of Object.keys(state.users)) {
+    if (accountOf(id) !== owner) continue;
+    clearTimer(id);
+    pump(id);
+  }
+}
+
 export function stats(businessId) {
   const account = accountOf(businessId);
   const known = state.accounts[account] || state.users[businessId];
@@ -88,7 +109,7 @@ export function stats(businessId) {
   for (const [id, u] of Object.entries(state.users)) {
     if (accountOf(id) === account) queued += u.queue.length;
   }
-  return { sentThisMonth: known ? accountState(businessId).sentMonth : 0, monthlyLimit: config.monthlyLimit, queued };
+  return { sentThisMonth: known ? accountState(businessId).sentMonth : 0, monthlyLimit: known ? accountLimit(businessId) ?? 0 : 0, queued };
 }
 
 export function isKnownRef(businessId, ref) {
@@ -110,7 +131,7 @@ export function messageStatus(businessId, ref) {
 function etaFor(businessId, u, idx) {
   const now = Date.now();
   const avg = (config.minDelayMs + config.maxDelayMs) / 2;
-  const remaining = Math.max(0, config.monthlyLimit - accountState(businessId).sentMonth);
+  const remaining = monthlyRoom(accountLimit(businessId), accountState(businessId).sentMonth);
   let ms;
   if (idx < remaining) {
     ms = Math.max(0, u.nextAt - now) + idx * avg;
@@ -159,7 +180,9 @@ export function pump(businessId) {
   if (!u || !u.queue.length) return;
   const sock = sessions?.getSocket(businessId);
   if (!sock) return; // waits until session connects (sessions calls pump on open)
-  if (accountState(businessId).sentMonth >= config.monthlyLimit) return wakeIn(businessId, Math.min(msUntilNextMonth(), 2_147_000_000));
+  const limit = accountLimit(businessId);
+  if (limit === null) return; // cap unknown: waits for the app to report it (setAccountLimit pumps again)
+  if (monthlyRoom(limit, accountState(businessId).sentMonth) === 0) return wakeIn(businessId, Math.min(msUntilNextMonth(), 2_147_000_000));
   const wait = u.nextAt - Date.now();
   if (wait > 0) return wakeIn(businessId, wait);
   busy.add(businessId);

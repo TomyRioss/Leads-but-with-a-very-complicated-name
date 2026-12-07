@@ -341,6 +341,32 @@
         "label": "Sellers can use the business WhatsApp",
         "hint": "Off: each seller sends only from their own connected WhatsApp."
       }
+    },
+    "sendLimits": {
+      "title": "Sending limits",
+      "intro": "Optional. Limit how much is sent per day from each business account and how much each seller can send. Your plan's monthly quota always applies. Leave a field empty for no limit.",
+      "loading": "Loading sending limits",
+      "accountsTitle": "Daily maximum per account",
+      "accountsHint": "Counts everything sent by all the sellers who use the business account, added together.",
+      "gmail": {
+        "label": "Business Gmail",
+        "short": "Gmail"
+      },
+      "whatsapp": {
+        "label": "Business WhatsApp",
+        "short": "WhatsApp"
+      },
+      "dailyCap": "Maximum per day",
+      "sentToday": "{count} sent today in total",
+      "sellersTitle": "Limits per seller",
+      "sellersHint": "They apply to everything the seller sends, from the business account or their own. They are enforced when sending, queueing and scheduling.",
+      "sellersEmpty": "Once you add sellers you will be able to set sending limits for them.",
+      "daily": "Per day",
+      "monthly": "Per month",
+      "noCap": "No limit",
+      "used": "Today {today} · This month {month}",
+      "save": "Save",
+      "saving": "Saving"
     }
   }
 }

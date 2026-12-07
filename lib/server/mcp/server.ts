@@ -25,6 +25,8 @@ import { WhatsAppNotConnectedError, WhatsAppUnavailableError, WHATSAPP_TEXT_MAX 
 import { MAX_DELETE_LEADS } from "@/lib/server/leads";
 import { pocketBaseFetch } from "@/lib/server/pocketbase";
 import { rateLimited } from "@/lib/server/rate-limit";
+import { SendCapError } from "@/lib/server/send-caps";
+import { isSendCapCode, sendCapText } from "@/lib/send-caps";
 import { localizedPath, resolveLocale } from "@/lib/server/locale";
 import { parseContactFields } from "@/app/api/lead-suite/contacts/validate";
 import { addMessageModel, listMessageModels, removeMessageModel, updateMessageModel, type MessageModel } from "@/lib/server/leadtita-message-models";
@@ -150,6 +152,7 @@ function confirmErrorText(outcome: Extract<ConfirmOutcome, { ok: false }>, call:
   if (code === "needs_gmail") return connectText("Gmail", call);
   if (code === "needs_whatsapp") return connectText("WhatsApp", call);
   if (code === "no_credits") return `Not enough credits: ${extra?.required ?? "?"} required, ${extra?.available ?? "?"} available. Credits: ${links(call).pricing}`;
+  if (isSendCapCode(code)) return sendCapText(code);
   if (code === "whatsapp_monthly_limit") return `Monthly WhatsApp quota exceeded${extra?.remaining !== undefined ? ` (${extra.remaining} left)` : ""}.`;
   if (code === "stale") return `${outcome.error} Propose it again.`;
   if (code && CONFIRM_TEXT[code]) return CONFIRM_TEXT[code];
@@ -568,7 +571,8 @@ function errorText(error: unknown, call: Call) {
   if (error instanceof WhatsAppNotConnectedError) return connectText("WhatsApp", call);
   if (error instanceof WhatsAppUnavailableError) return CONFIRM_TEXT.whatsapp_unavailable;
   if (error instanceof GmailQuotaError) return CONFIRM_TEXT.gmail_quota;
-  if (error instanceof ScheduleError) return error.code === "not_found" ? "Unknown scheduled message id." : error.code === "not_editable" ? "That message was already sent or cancelled." : CONFIRM_TEXT[error.code] ?? `Invalid request (${error.code}).`;
+  if (error instanceof SendCapError) return sendCapText(error.code);
+  if (error instanceof ScheduleError) return isSendCapCode(error.code) ? sendCapText(error.code) : error.code === "not_found" ? "Unknown scheduled message id." : error.code === "not_editable" ? "That message was already sent or cancelled." : CONFIRM_TEXT[error.code] ?? `Invalid request (${error.code}).`;
   return null;
 }
 

@@ -91,7 +91,7 @@ export type ConfirmedChange = {
   lead?: LeadMatch;
   /** created: boolean for a single manual lead, count for imports. */
   summary?: {
-    batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; replayed?: boolean; limitReached?: boolean;
+    batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; replayed?: boolean; limitReached?: boolean; limitCode?: string;
     /** First rows of a delivered batch, for the result card in the chat. */
     preview?: LeadPreview[];
     calendarUrl?: string; stoppedBy?: string;

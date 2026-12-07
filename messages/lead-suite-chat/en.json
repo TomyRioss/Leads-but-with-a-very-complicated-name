@@ -199,7 +199,6 @@
     "gmailDailyLimitReached": "You've reached your Gmail sending limit (40 per day).",
     "gmailMonthlyLimitReached": "You've reached your plan's monthly Gmail email quota.",
     "quota": {
-      "sentToday": "{count, plural, =0 {Nothing sent today} one {# sent today} other {# sent today}}",
       "gmail": "Gmail",
       "whatsapp": "WhatsApp",
       "today": "{used}/{limit} today",

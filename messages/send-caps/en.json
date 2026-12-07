@@ -1,0 +1,19 @@
+{
+  "SendCaps": {
+    "errors": {
+      "send_cap_email_account_daily": "The daily maximum of this Gmail account, set by the business owner, was reached. Try again tomorrow.",
+      "send_cap_whatsapp_account_daily": "The daily maximum of this WhatsApp number, set by the business owner, was reached. Try again tomorrow.",
+      "send_cap_email_seller_daily": "You reached your daily Gmail sending limit, set by the business owner. Try again tomorrow.",
+      "send_cap_whatsapp_seller_daily": "You reached your daily WhatsApp sending limit, set by the business owner. Try again tomorrow.",
+      "send_cap_email_seller_monthly": "You reached your monthly Gmail sending limit, set by the business owner. It renews next month.",
+      "send_cap_whatsapp_seller_monthly": "You reached your monthly WhatsApp sending limit, set by the business owner. It renews next month."
+    },
+    "meter": {
+      "accountToday": "{channel, select, whatsapp {Business number} other {Business account}}: {count} today",
+      "accountTodayCap": "{channel, select, whatsapp {Business number} other {Business account}}: {count} of {cap} today",
+      "ownToday": "{channel, select, whatsapp {Your number} other {Your account}}: {count} today",
+      "sellerDaily": "Your daily limit: {used} of {cap}",
+      "sellerMonthly": "Your monthly limit: {used} of {cap}"
+    }
+  }
+}

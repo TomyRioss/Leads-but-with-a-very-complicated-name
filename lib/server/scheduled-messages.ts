@@ -3,7 +3,9 @@ import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase
 import { getLeadPainBrief, getUserLead, recordLeadContact } from "@/lib/server/lead-suite";
 import { GmailNotConnectedError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { accountTag, canSendVia, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
-import { recordDailySend } from "@/lib/server/daily-sends";
+import { peekSendCaps, reserveSend } from "@/lib/server/send-caps";
+import { buenosAiresDay } from "@/lib/channel-accounts";
+import { sendCapCode, type SendCapCode, type SendCapKind } from "@/lib/send-caps";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { enqueueWhatsApp, getLeadWhatsApp, getWhatsAppMessageStatus, getWhatsAppSession, WhatsAppNotConnectedError, WHATSAPP_TEXT_MAX } from "@/lib/server/whatsapp";
 import { getPlanLimits } from "@/lib/server/usage-limits";
@@ -39,7 +41,7 @@ const STALE_SENDING_MS = 10 * 60_000;
 
 export class ScheduleError extends Error {
   // Plain field (no parameter property) so the file runs under node --experimental-strip-types.
-  readonly code: "invalid_send_at" | "not_found" | "not_editable" | "invalid" | "recipient_missing" | "needs_gmail" | "needs_whatsapp" | "schedule_limit" | "whatsapp_monthly_limit";
+  readonly code: "invalid_send_at" | "not_found" | "not_editable" | "invalid" | "recipient_missing" | "needs_gmail" | "needs_whatsapp" | "schedule_limit" | "whatsapp_monthly_limit" | SendCapCode;
   constructor(code: ScheduleError["code"]) { super(code); this.code = code; this.name = "ScheduleError"; }
 }
 
@@ -100,10 +102,36 @@ export async function schedulesLeft(userId: string, channel: ScheduledChannel | 
   return Math.max(0, limits.scheduledMonthly - await countRows(userId, `channel = "whatsapp" && ${since}`));
 }
 
+/** [start, end) ISO de un día de Buenos Aires (UTC-3 fijo) y del mes que contiene a `ms`. */
+const dayWindow = (day: string) => [`${day}T03:00:00.000Z`, new Date(Date.parse(`${day}T03:00:00.000Z`) + 86_400_000).toISOString()] as const;
+const monthWindow = (ms: number) => { const start = monthStartIso(ms); return [start, monthStartIso(Date.parse(start) + 32 * 86_400_000)] as const; };
+
+/**
+ * Topes del dueño para este vendedor al programar (diario y mensual del canal): lo ya enviado en ese periodo (solo si el periodo es el actual)
+ * más lo programado pendiente de ese mismo periodo más lo nuevo no puede pasar el tope. El dueño no tiene topes por vendedor; el tope por cuenta
+ * y el de cada día se vuelven a validar al despachar (reserveSend).
+ */
+async function assertSellerSchedule(userId: string, actorId: string | undefined, channel: ScheduledChannel, count: number, sendAt: string, businessId?: string) {
+  if (!actorId || actorId === userId) return;
+  const sendChannel = channel === "whatsapp" ? "whatsapp" : "email";
+  const { caps, usage } = await peekSendCaps({ channel: sendChannel, account: { userId: actorId, personal: true }, actorId, ownerId: userId, businessId });
+  if (!caps.sellerDaily && !caps.sellerMonthly) return;
+  const at = Date.parse(sendAt);
+  const pending = (window: readonly [string, string]) => countRows(userId, `sender = ${quote(actorId)} && channel = ${quote(channel)} && (status = "scheduled" || status = "sending") && send_at >= ${quote(pbDate(window[0]))} && send_at < ${quote(pbDate(window[1]))}`);
+  const checks: [SendCapKind, number, number, boolean, readonly [string, string]][] = [
+    ["seller_daily", caps.sellerDaily, usage.sellerToday, buenosAiresDay(new Date(at)) === buenosAiresDay(), dayWindow(buenosAiresDay(new Date(at)))],
+    ["seller_monthly", caps.sellerMonthly, usage.sellerMonth, monthStartIso(at) === monthStartIso(), monthWindow(at)],
+  ];
+  for (const [kind, cap, used, current, window] of checks) {
+    if (cap > 0 && (current ? used : 0) + await pending(window) + count > cap) throw new ScheduleError(sendCapCode(sendChannel, kind));
+  }
+}
+
 /** Both caps for `count` new rows. ponytail: check-then-insert; two concurrent schedules can overshoot by one batch. */
-async function assertCanSchedule(userId: string, channel: ScheduledChannel, count: number, businessId?: string) {
+async function assertCanSchedule(userId: string, channel: ScheduledChannel, count: number, businessId?: string, seller?: { actorId?: string; sendAt: string }) {
   if (count > await schedulesLeft(userId, channel)) throw new ScheduleError("schedule_limit");
   if (channel === "whatsapp" && count > (await whatsAppMonthlyUsage(userId, businessId)).remaining) throw new ScheduleError("whatsapp_monthly_limit");
+  if (seller) await assertSellerSchedule(userId, seller.actorId, channel, count, seller.sendAt, businessId);
 }
 
 const cleanText = (value: unknown, max: number) => (typeof value === "string" && value.trim() && value.length <= max ? value.trim() : "");
@@ -165,7 +193,7 @@ export async function scheduleFromCard(userId: string, payload: PendingPayload, 
   const ofLead = rows.length ? await leadBusinesses(userId, rows.map((row) => row.leadId)) : new Map<string, string>();
   const active = rows.some((row) => !ofLead.has(row.leadId)) ? (opts.businessId ?? await getActiveBusinessId(userId)) : "";
   const businessOf = (leadId: string) => ofLead.get(leadId) || active;
-  if (rows.length) await assertCanSchedule(userId, rows[0].channel, rows.length, businessOf(rows[0].leadId) || undefined);
+  if (rows.length) await assertCanSchedule(userId, rows[0].channel, rows.length, businessOf(rows[0].leadId) || undefined, { actorId: opts.sender, sendAt });
   for (const row of rows) {
     if (!ID.test(row.leadId) || !row.recipient || !row.body) continue;
     const business = businessOf(row.leadId);
@@ -207,7 +235,7 @@ export async function createScheduled(scope: BusinessScope, input: { channel?: u
   const business = lead.businessId || scope.businessId;
   // Cuenta de quien programa: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya.
   if (!(await canSendVia(channel, { actorId: scope.actorId ?? userId, ownerId: userId, businessId: business || undefined }).catch(() => false))) throw new ScheduleError(channel === "email" ? "needs_gmail" : "needs_whatsapp");
-  await assertCanSchedule(userId, channel, 1, business || undefined);
+  await assertCanSchedule(userId, channel, 1, business || undefined, { actorId: scope.actorId, sendAt });
   const row = await pocketBaseFetch<Row>(RECORDS, {
     method: "POST",
     body: JSON.stringify({ user: userId, ...(business ? { business } : {}), ...(scope.actorId && scope.actorId !== userId ? { sender: scope.actorId } : {}), channel, lead_id: lead.id, lead_name: lead.name.slice(0, 300), recipient, subject, body, send_at: pbDate(sendAt), status: "scheduled", card_ref: `manual:${randomUUID()}` }),
@@ -327,30 +355,38 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
   if (row.channel === "email") {
     const account = await resolveSendAccount("email", { actorId, ownerId: row.user, businessId: business });
     if (!account) { await patchRow(row.id, { status: "failed", error: "needs_gmail" }); return "failed"; }
+    // Topes del dueño (por cuenta y por vendedor): se validan al despachar, no solo al programar (el envío puede caer otro día).
+    const caps = await reserveSend({ channel: "email", account, actorId, ownerId: row.user, businessId: business }, 1);
+    if (!caps.granted) { await patchRow(row.id, { status: "failed", error: caps.code ?? "gmail_daily_limit" }); return "failed"; }
     const quota = await reserveGmailDailyUsage(row.user, 1);
-    if (!quota.granted) { await patchRow(row.id, { status: "failed", error: "gmail_daily_limit" }); return "failed"; }
+    if (!quota.granted) { await caps.settle(0); await patchRow(row.id, { status: "failed", error: "gmail_daily_limit" }); return "failed"; }
     try {
       await sendGmail(account.userId, { to: row.recipient, subject: row.subject ?? "", text: row.body }, account.businessId, account.personal);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
+      await caps.settle(0);
       await patchRow(row.id, { status: "failed", error: error instanceof GmailNotConnectedError ? "needs_gmail" : "send_failed" });
       return "failed";
     }
     await patchRow(row.id, { status: "sent", sent_at: pbDate(new Date().toISOString()), error: "" });
-    void recordDailySend(actorId, "email", 1);
     await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }, { businessId: business, ...accountTag(account) }).catch(() => undefined);
     return "sent";
   }
-  // WhatsApp: handed to the worker queue (spaced, daily cap); the worker's "sent" callback logs the contact.
+  // WhatsApp: handed to the worker queue (spaced, monthly cap of the plan); the worker's "sent" callback logs the contact.
+  let reservation: Awaited<ReturnType<typeof reserveSend>> | null = null;
+  let queued = 0;
   try {
     const account = await resolveSendAccount("whatsapp", { actorId, ownerId: row.user, businessId: business });
     if (!account) throw new WhatsAppNotConnectedError();
+    // Topes del dueño (por número y por vendedor): se validan al despachar, no solo al programar (el envío puede caer otro día).
+    reservation = await reserveSend({ channel: "whatsapp", account, actorId, ownerId: row.user, businessId: business }, 1);
+    if (!reservation.granted) { await patchRow(row.id, { status: "failed", error: reservation.code ?? "send_failed" }); return "failed"; }
     const ref = scheduledWhatsAppRef(row.id);
     const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: row.lead_id, phone: row.recipient, text: row.body }], account.businessId, ownWhatsApp(account));
     if (result.invalid.length) { await patchRow(row.id, { status: "failed", error: "invalid_number" }); return "failed"; }
     if (result.queued.includes(ref)) {
       await patchRow(row.id, { status: "queued", error: "" });
-      void recordDailySend(actorId, "whatsapp", 1);
+      queued = 1;
       return "queued";
     }
     if (result.duplicates.includes(ref)) {
@@ -375,6 +411,8 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
     // Worker hiccup: back to the queue for the next tick.
     await patchRow(row.id, { status: "scheduled" });
     return "retry";
+  } finally {
+    await reservation?.settle(queued);
   }
 }
 

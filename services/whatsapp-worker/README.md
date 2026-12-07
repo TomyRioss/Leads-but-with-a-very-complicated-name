@@ -10,7 +10,7 @@ Standalone Baileys (`baileys@7.0.0-rc14`) service. Each leadta business links it
 | `WHATSAPP_CALLBACK_URL` | required | Next.js endpoint that receives callbacks. |
 | `PORT` | 8787 | |
 | `DATA_DIR` | /data | Holds `queue.json`, `sessions/<businessId>/` (auth) and `users/<businessId>/contacts.json` (the `users` folder name is kept for compatibility; it is keyed by business id). |
-| Monthly message cap | 500 | Per owner account safety cap, shared across the owner's businesses, fixed in code (= highest plan). The app enforces each plan's cap (`lib/plans.ts`) before queueing. The month rolls over at midnight of the 1st, America/Argentina/Buenos_Aires. |
+| Monthly message cap | none (sent by the app) | Per owner account, shared across the owner's businesses. Nothing is fixed in the worker: the app sends the owner's effective plan cap on every session call as `limit=<n>` (see below). The month rolls over at midnight of the 1st, America/Argentina/Buenos_Aires. |
 | `MIN_DELAY_S` / `MAX_DELAY_S` | 45 / 120 | Random gap between two sends from the same business. |
 | `LOG_LEVEL` | warn | pino level. Baileys' own logs stay at warn unless this is set to debug or trace. |
 
@@ -19,6 +19,8 @@ Standalone Baileys (`baileys@7.0.0-rc14`) service. Each leadta business links it
 Every route except `GET /health` requires `Authorization: Bearer <secret>`. `businessId` must be 15 alphanumeric chars (else 400 `invalid_business_id`). Bodies are JSON, up to 64 KB.
 
 Every `/sessions/...` call takes the query param `owner=<userId>` (15 alphanumeric chars, else 400 `invalid_owner`): the leadta user who owns the business. The worker stores the business -> owner binding in `queue.json` and counts the monthly cap on the owner. Without `owner` (legacy callers) the business counts on its own key.
+
+Every `/sessions/...` call also takes `limit=<n>` (integer 0 to 1000000, else 400 `invalid_limit`): the monthly cap of the owner's plan, resolved by the app (`getPlanLimits`, custom plans included). The worker stores the last value per owner account in `queue.json` and updates it on every call. An account that never reported a limit sends nothing: its queue waits until the app reports one (fail safe, no default cap).
 
 - `GET /health` returns `{ ok: true }`.
 - `GET /sessions/:businessId` returns a `SessionState`: `{ status, qr, phone, sentThisMonth, monthlyLimit, queued }`. `sentThisMonth` is the owner account's sends this month; `queued` is the total queued across all the owner's businesses.

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "check": "node --check src/server.mjs && node --check src/sessions.mjs && node --check src/queue.mjs && node --check src/store.mjs && node --check src/callbacks.mjs && node --check src/config.mjs && node --check src/replies.mjs"
+    "check": "node --check src/server.mjs && node --check src/sessions.mjs && node --check src/queue.mjs && node --check src/store.mjs && node --check src/callbacks.mjs && node --check src/config.mjs && node --check src/replies.mjs && node --check src/limits.mjs"
   },
   "dependencies": {
     "baileys": "7.0.0-rc14",

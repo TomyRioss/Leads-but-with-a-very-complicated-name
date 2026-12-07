@@ -341,6 +341,32 @@
         "label": "Los vendedores pueden usar el WhatsApp del negocio",
         "hint": "Apagado: cada vendedor envía solo desde su propio WhatsApp conectado."
       }
+    },
+    "sendLimits": {
+      "title": "Topes de envío",
+      "intro": "Opcional. Limitá cuánto se envía por día desde cada cuenta del negocio y cuánto puede enviar cada vendedor. El cupo mensual de tu plan siempre manda. Dejá el campo vacío para no poner tope.",
+      "loading": "Cargando topes de envío",
+      "accountsTitle": "Máximo por día de cada cuenta",
+      "accountsHint": "Cuenta lo que envían todos los vendedores que usan la cuenta del negocio, sumados.",
+      "gmail": {
+        "label": "Gmail del negocio",
+        "short": "Gmail"
+      },
+      "whatsapp": {
+        "label": "WhatsApp del negocio",
+        "short": "WhatsApp"
+      },
+      "dailyCap": "Máximo por día",
+      "sentToday": "{count} enviados hoy en total",
+      "sellersTitle": "Topes por vendedor",
+      "sellersHint": "Valen para todo lo que envía el vendedor, con la cuenta del negocio o con la suya. Se aplican al enviar, encolar y programar.",
+      "sellersEmpty": "Cuando sumes vendedores vas a poder fijarles topes de envío.",
+      "daily": "Por día",
+      "monthly": "Por mes",
+      "noCap": "Sin tope",
+      "used": "Hoy {today} · Este mes {month}",
+      "save": "Guardar",
+      "saving": "Guardando"
     }
   }
 }

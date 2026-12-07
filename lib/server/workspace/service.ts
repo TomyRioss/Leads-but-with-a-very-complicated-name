@@ -7,7 +7,8 @@ import type { Business, Proposal } from "@/lib/workspace/types";
 import { runBusinessSearch } from "@/lib/server/business-search";
 import { activateLatestBusiness, getActiveBusinessId } from "@/lib/server/workspace/active";
 import { accountTag, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
-import { recordDailySend } from "@/lib/server/daily-sends";
+import { reserveSend } from "@/lib/server/send-caps";
+import { isSendCapCode } from "@/lib/send-caps";
 import { GmailNotConnectedError, GmailQuotaError, isValidEmail, sendGmail } from "@/lib/server/google-gmail";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { recordLeadContact } from "@/lib/server/lead-suite";
@@ -132,6 +133,7 @@ export async function editProposal(userId: string, id: string, rawBody: unknown)
 const sending = new Set<string>();
 const emailLog = (subject: string, body: string) => `${subject}\n\n${body}`.slice(0, 4000); // mismo formato que leadtita-tools
 const SEND_STATUS: Record<string, number> = { needs_whatsapp: 409, needs_gmail: 409, recipient_missing: 409, limit_reached: 429, send_failed: 502 };
+const statusOf = (code: string) => (isSendCapCode(code) ? 429 : SEND_STATUS[code] ?? 502);
 const SENT_PERSIST_RETRY_MS = [150, 400];
 
 /** Marca "sent" con reintentos: el mensaje ya salió, perder este PATCH es lo que reabriría el reenvío. */
@@ -170,7 +172,7 @@ export async function sendProposal(userId: string, id: string, actorId: string =
     if (code) {
       await patchProposal(proposal.id, { status: "failed", error: code });
       marker = "";
-      return fail(SEND_STATUS[code] ?? 502, code);
+      return fail(statusOf(code), code);
     }
     try {
       const saved = await persistSent(proposal.id);
@@ -197,18 +199,21 @@ async function deliverGmail(userId: string, proposal: Proposal, actorId: string)
   if (!account) return "needs_gmail";
   const to = isValidEmail(proposal.to) ? proposal.to : proposal.leadId ? await getLeadEmail(userId, proposal.leadId, businessId) : "";
   if (!to || !isValidEmail(to)) return "recipient_missing";
+  // Topes del dueño (por cuenta y por vendedor) y cupo del plan: se reservan antes de enviar y se devuelven si no sale.
+  const caps = await reserveSend({ channel: "email", account, actorId, ownerId: userId, businessId: businessId || undefined }, 1);
+  if (!caps.granted) return caps.code ?? "limit_reached";
   const quota = await reserveGmailDailyUsage(userId, 1);
-  if (!quota.granted) return "limit_reached";
+  if (!quota.granted) { await caps.settle(0); return "limit_reached"; }
   try {
     await sendGmail(account.userId, { to, subject: proposal.subject, text: proposal.body }, account.businessId, account.personal);
   } catch (error) {
     await quota.settle(0).catch(() => undefined);
+    await caps.settle(0);
     if (error instanceof GmailNotConnectedError) return "needs_gmail";
     if (error instanceof GmailQuotaError) return "limit_reached";
     console.error("Proposal Gmail send failed", error instanceof Error ? error.name : "unknown");
     return "send_failed";
   }
-  void recordDailySend(actorId, "email", 1);
   if (proposal.leadId) {
     await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId, ...accountTag(account) }).catch(() => undefined);
   }
@@ -227,12 +232,16 @@ async function deliverWhatsApp(userId: string, proposal: Proposal, actorId: stri
   if (!phone) return "recipient_missing";
   const quota = await whatsAppMonthlyUsage(userId, businessId).catch(() => null);
   if (quota && quota.remaining < 1) return "limit_reached";
+  // Topes del dueño (por número y por vendedor): se reservan antes de encolar y se devuelven si no se encola.
+  const caps = await reserveSend({ channel: "whatsapp", account, actorId, ownerId: userId, businessId: businessId || undefined }, 1);
+  if (!caps.granted) return caps.code ?? "limit_reached";
   // Ref estable por propuesta: un reintento llega al worker como duplicado y no se manda dos veces.
   const ref = createHash("sha256").update(`proposal:${userId}:${proposal.id}`).digest("hex").slice(0, 40);
+  let queued = 0;
   try {
     const result = await enqueueWhatsApp(account.userId, [{ ref, leadId: proposal.leadId, phone, text: proposal.body }], account.businessId, ownWhatsApp(account));
     if (result.invalid.length) return "recipient_missing";
-    if (result.queued.includes(ref)) { void recordDailySend(actorId, "whatsapp", 1); return ""; }
+    if (result.queued.includes(ref)) { queued = 1; return ""; }
     if (!result.duplicates.includes(ref)) return "send_failed";
     // Ya estaba en el worker: solo cuenta como enviado si no falló allá.
     return (await getWhatsAppMessageStatus(account.userId, ref, account.businessId, ownWhatsApp(account))).status === "failed" ? "send_failed" : "";
@@ -240,5 +249,7 @@ async function deliverWhatsApp(userId: string, proposal: Proposal, actorId: stri
     if (error instanceof WhatsAppNotConnectedError) return "needs_whatsapp";
     console.error("Proposal WhatsApp send failed", error instanceof Error ? error.name : "unknown");
     return "send_failed";
+  } finally {
+    await caps.settle(queued);
   }
 }

@@ -10,6 +10,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, AtSign, Ban, BadgeCheck, Bookmark, Br
 import type { LucideIcon } from "lucide-react";
 import type { ContactChannel, ContactStatus } from "@/lib/lead-suite";
 import { renderMarkdown } from "@/lib/markdown";
+import { isSendCapCode, meterLines, type SendUsageView } from "@/lib/send-caps";
 import { MAX_BATCH_LEADS } from "@/lib/leadtita-limits";
 import { parseLeadRules, type LeadRule } from "@/lib/lead-rules";
 import { findingsForTag } from "@/lib/analysis-format";
@@ -203,7 +204,7 @@ function ElapsedTimer() {
 }
 
 type QuotaChannel = "whatsapp" | "gmail";
-type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null; /** Enviados hoy por quien consulta (informativo, sin tope). */ today?: { email: number; whatsapp: number } };
+type MessageQuotaState = { whatsapp: { used: number; limit: number }; gmail: { used: number; limit: number; period?: "day" | "month" }; ai?: { used: number; limit: number } | null; /** Enviados hoy por cuenta del negocio (todo el equipo), cuenta propia y topes del vendedor (lib/send-caps.ts). */ send?: SendUsageView };
 /** 429 codes from the shared AI gate (lib/server/ai-daily-limit.ts). */
 type AiLimitCode = "ai_daily_limit" | "ai_rate_limit";
 
@@ -369,7 +370,7 @@ const batchHref = (_kind: PendingKind, batchId: string) => `/lead-suite?tab=lead
 /** WhatsAppContact expects an international number; a wa.me link carries the digits. */
 const whatsappPhone = (lead: Pick<LeadPreview, "phone" | "whatsapp">) => lead.phone || (lead.whatsapp.match(/(\d{8,15})/)?.[1] ? `+${lead.whatsapp.match(/(\d{8,15})/)![1]}` : "");
 const RESULT_KINDS: PendingKind[] = ["search_businesses", "import_leads", "topup_batch"];
-type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; calendarUrl?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
+type ConfirmedSummary = { batchId?: string; delivered?: number; charged?: number; tags?: string[]; created?: boolean | number; skipped?: number; failed?: number; queued?: number; refs?: string[]; queuedRefs?: string[]; invalidRefs?: { ref: string; reason: string }[]; preview?: LeadPreview[]; calendarUrl?: string; serviceOffering?: string; commercialSectors?: string; limitReached?: boolean; limitCode?: string; scheduled?: number; sendAt?: string; missing?: number; round?: number; kept?: number; discarded?: number; refunded?: number; unsaved?: number; skippedOwned?: number; alreadyRegisteredNote?: string };
 const SPEND_KINDS: PendingKind[] = ["search_businesses", "analyze_pains", "topup_batch"];
 /** Confirmed cards that send a proposal to a lead (Meta Pixel FirstOutreach). */
 const OUTREACH_KINDS: PendingKind[] = ["send_email", "send_email_batch", "send_whatsapp_batch"];
@@ -1645,6 +1646,9 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
   const assistantMode = useSyncExternalStore(subscribeMode, readMode, () => "seller" as const);
   const permission = useLeadtitaPermission();
   const [messageQuota, setMessageQuota] = useState<MessageQuotaState | null>(null);
+  const tc = useTranslations("SendCaps");
+  /** "Hoy" por número / cuenta del negocio (todo el equipo) y, si el dueño fijó topes para el vendedor, su uso contra ellos. */
+  const sendDetail = (channel: "email" | "whatsapp") => meterLines(messageQuota?.send?.[channel]).map((line) => tc(`meter.${line.key}`, { channel, ...line.values })).join(" · ") || undefined;
   /** Paid plans only have the monthly Gmail cap; the daily one (40) is free-plan only. */
   const gmailLimitKey = messageQuota?.gmail.period === "month" ? "gmailMonthlyLimitReached" : "gmailDailyLimitReached";
   const [mention, setMention] = useState<{ query: string; start: number; end: number } | null>(null);
@@ -2591,7 +2595,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       }
       if (!response.ok) {
         const { code } = (await response.json().catch(() => ({}))) as { code?: string };
-        throw new Error(response.status === 401 ? "session" : code === "gmail_quota" ? "gmailQuota" : code === "whatsapp_unavailable" ? "whatsappUnavailable" : code === "invalid" ? "invalid" : code === "invalid_send_at" ? "invalidSendAt" : code === "schedule_limit" ? "scheduleLimit" : code === "whatsapp_monthly_limit" ? "whatsappMonthlyLimit" : response.status === 429 ? "rate" : response.status === 503 ? "service" : "generic");
+        throw new Error(response.status === 401 ? "session" : code === "gmail_quota" ? "gmailQuota" : code === "whatsapp_unavailable" ? "whatsappUnavailable" : code === "invalid" ? "invalid" : code === "invalid_send_at" ? "invalidSendAt" : code === "schedule_limit" ? "scheduleLimit" : code === "whatsapp_monthly_limit" ? "whatsappMonthlyLimit" : isSendCapCode(code) ? code : response.status === 429 ? "rate" : response.status === 503 ? "service" : "generic");
       }
       const { result } = (await response.json()) as { result?: { leadName?: string; summary?: ConfirmedSummary; next?: ChatAction } };
       const summary = result?.summary ?? {};
@@ -2639,7 +2643,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       // Places the user already had from earlier batches: left out and not charged.
       if (summary.skippedOwned) appendAssistant(t("result.skippedOwned", { count: summary.skippedOwned }));
       if (summary.alreadyRegisteredNote) appendAssistant(summary.alreadyRegisteredNote);
-      if (kind === "send_email_batch" && summary.limitReached) appendAssistant(t(gmailLimitKey));
+      if (kind === "send_email_batch" && summary.limitReached) appendAssistant(isSendCapCode(summary.limitCode) ? tc(`errors.${summary.limitCode}`) : t(gmailLimitKey));
       onActivity?.();
       focusComposer();
       // Next top-up round for a batch still short of leads. Free rounds run on their own (the server caps them and
@@ -2655,7 +2659,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       }
     } catch (error) {
       const key = isOffline(error) ? "offline" : error instanceof Error && (CONFIRM_ERRORS as readonly string[]).includes(error.message) ? error.message : "generic";
-      setCardErrors((current) => ({ ...current, [token]: t(`confirmErrors.${key}`) }));
+      // Tope de envío que fijó el dueño del negocio: el código dice cuál fue (por cuenta o por vendedor, diario o mensual).
+      setCardErrors((current) => ({ ...current, [token]: error instanceof Error && isSendCapCode(error.message) ? tc(`errors.${error.message}`) : t(`confirmErrors.${key}`) }));
       setCards((current) => ({ ...current, [token]: "error" }));
     }
   }
@@ -3420,8 +3425,8 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       <div className="ls-chat__quotas" aria-label={messageQuota ? `${t("quota.whatsapp")}, ${t("quota.gmail")}` : undefined}>
           {/* Desktop/tablet: una sola fila sin wrap y "Programados" (flex-basis 100%) debajo. Móvil: el contador se posiciona bajo los iconos del rincón (columna derecha). */}
           {messageQuota ? <div className="ls-chat__quota-meters flex min-w-0 basis-full flex-nowrap items-center gap-4 max-sm:gap-2 md:items-stretch md:gap-3">
-            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} short={t("quota.count", messageQuota.whatsapp)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.whatsapp.limit - messageQuota.whatsapp.used), limit: messageQuota.whatsapp.limit })} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.whatsapp }) : undefined} compact />
-            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={messageQuota.today ? t("quota.sentToday", { count: messageQuota.today.email }) : undefined} short={t("quota.count", messageQuota.gmail)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.gmail.limit - messageQuota.gmail.used), limit: messageQuota.gmail.limit })} compact />
+            <MessageQuotaMeter channel="whatsapp" {...messageQuota.whatsapp} label={t("quota.whatsapp")} today={t("quota.month", messageQuota.whatsapp)} short={t("quota.count", messageQuota.whatsapp)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.whatsapp.limit - messageQuota.whatsapp.used), limit: messageQuota.whatsapp.limit })} description={t("quota.monthProgress", { channel: t("quota.whatsapp"), ...messageQuota.whatsapp })} detail={sendDetail("whatsapp")} compact />
+            <MessageQuotaMeter channel="gmail" used={messageQuota.gmail.used} limit={messageQuota.gmail.limit} label={t("quota.gmail")} today={t(messageQuota.gmail.period === "month" ? "quota.month" : "quota.today", messageQuota.gmail)} description={t(messageQuota.gmail.period === "month" ? "quota.monthProgress" : "quota.progress", { channel: t("quota.gmail"), ...messageQuota.gmail })} detail={sendDetail("email")} short={t("quota.count", messageQuota.gmail)} ringLabel={t("quota.ringLabel", { remaining: Math.max(0, messageQuota.gmail.limit - messageQuota.gmail.used), limit: messageQuota.gmail.limit })} compact />
             {messageQuota.ai ? <MessageQuotaMeter channel="ai" {...messageQuota.ai} label={t("quota.ai")} today={t("quota.aiTotal", messageQuota.ai)} description={t("quota.aiProgress", messageQuota.ai)} short={t("quota.count", messageQuota.ai)} compact /> : null}
           </div> : null}
           <ScheduledButton><ChannelsControl onChannelsChange={setChannelsReady} /><SendRecommendations /></ScheduledButton>

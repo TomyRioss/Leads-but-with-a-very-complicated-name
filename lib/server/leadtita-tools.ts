@@ -43,7 +43,7 @@ import { ATTACHMENT_LIMITS, attachmentPromptBlock, driveToContext, type Attachme
 import { getConnection, GOOGLE_SCOPES, GoogleNotConnectedError, scopesInclude } from "@/lib/server/google-connections";
 import { GmailNotConnectedError, isValidEmail as isValidGmailAddress, sendGmail, sendGmailBatch } from "@/lib/server/google-gmail";
 import { accountTag, canSendVia, contextOfScope, ownWhatsApp, resolveSendAccount } from "@/lib/server/teams/send-accounts";
-import { recordDailySend } from "@/lib/server/daily-sends";
+import { reserveSend, SendCapError, type SendReservation } from "@/lib/server/send-caps";
 import { reserveGmailDailyUsage } from "@/lib/server/gmail-daily-usage";
 import { parseSendAt } from "@/lib/server/scheduled-messages";
 import { googleCalendarUrl } from "@/lib/calendar-link";
@@ -1377,19 +1377,23 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     }
     const businessId = await sendBusinessId(actorId, payload.leadId).catch(async (error) => { await quota.settle(0).catch(() => undefined); await claim.release(); throw error; });
     let tag: ReturnType<typeof accountTag> = { account: "business" };
+    let caps: SendReservation | null = null;
     try {
       // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya. Sin ninguna usable no se manda.
       const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
       if (!account) throw new GmailNotConnectedError();
       tag = accountTag(account);
+      // Topes del dueño (por cuenta y por vendedor): se reservan antes de enviar.
+      caps = await reserveSend({ channel: "email", account, actorId, ownerId, businessId }, 1);
+      if (!caps.granted) throw new SendCapError(caps.code ?? "send_cap_email_account_daily");
       await sendGmail(account.userId, { to: String(extra.to), subject, text: body }, account.businessId, account.personal);
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
+      await caps?.settle(0);
       // Nothing was sent: free the card so the user can confirm it again.
       await claim.release();
       throw error;
     }
-    void recordDailySend(actorId, "email", 1);
     await markLeadtitaDraftsSent(ownerId, proposalIds);
     const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() }, tag);
     return { kind: payload.kind, leadName: payload.leadName, contact, summary: { delivered: 1 } };
@@ -1412,6 +1416,8 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     const permitted = pending.slice(0, quota.granted);
     let result: Awaited<ReturnType<typeof sendGmailBatch>>;
     let tag: ReturnType<typeof accountTag> = { account: "business" };
+    let caps: SendReservation | null = null;
+    let toSend = permitted;
     try {
       // Los leads de una tarjeta son de un mismo negocio: sale por el Gmail del negocio del primero.
       const businessId = await sendBusinessId(actorId, rows[0]?.leadId);
@@ -1419,9 +1425,16 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
       const account = await resolveSendAccount("email", { actorId, ownerId, businessId });
       if (!account) throw new GmailNotConnectedError();
       tag = accountTag(account);
-      result = await sendGmailBatch(account.userId, permitted.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, account.businessId, account.personal) });
+      // Topes del dueño (por cuenta y por vendedor): se reservan antes de enviar; si no entra ninguno la tarjeta falla con el tope que se alcanzó.
+      if (permitted.length) {
+        caps = await reserveSend({ channel: "email", account, actorId, ownerId, businessId }, permitted.length);
+        if (!caps.granted) throw new SendCapError(caps.code ?? "send_cap_email_account_daily");
+        toSend = permitted.slice(0, caps.granted);
+      }
+      result = await sendGmailBatch(account.userId, toSend.map((row) => ({ to: row.to, subject: row.subject, text: row.body })), { delayMs: EMAIL_BATCH_DELAY_MS, max: EMAIL_BATCH_MAX, send: (uid, input) => sendGmail(uid, input, account.businessId, account.personal) });
     } catch (error) {
       await quota.settle(0).catch(() => undefined);
+      await caps?.settle(0);
       // Nothing was sent: free the card so the user can confirm it again.
       await claim?.release();
       throw error;
@@ -1429,7 +1442,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     // Nothing went out (no quota left, or every send failed): free the card. With any delivery the claim stays so a replay can't resend.
     if (!result.sent) await claim?.release();
     await quota.settle(result.sent).catch(() => undefined);
-    void recordDailySend(actorId, "email", result.sent);
+    await caps?.settle(result.sent);
     for (const item of result.results) {
       if (!item.ok) continue;
       const row = pending[item.index];
@@ -1437,8 +1450,10 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     }
     // Only the rows Gmail accepted: failed or over-limit drafts stay pending in /propuestas.
     await markLeadtitaDraftsSent(ownerId, rowSentDrafts(result.results.filter((item) => item.ok).map((item) => pending[item.index]).filter(Boolean)));
-    const overLimit = pending.length - permitted.length;
-    return { kind: payload.kind, leadName: "", summary: { delivered: result.sent, failed: result.failed, skipped: result.skipped + replayed + overLimit, ...(overLimit ? { limitReached: true } : {}), ...(result.stoppedBy ? { stoppedBy: result.stoppedBy } : {}) } };
+    const overLimit = pending.length - toSend.length;
+    // limitCode: el tope del dueño que recortó el lote (si fue el cupo del plan o de Gmail, no hay código y vale el mensaje de siempre).
+    const cappedBy = caps && caps.granted < permitted.length ? caps.code : null;
+    return { kind: payload.kind, leadName: "", summary: { delivered: result.sent, failed: result.failed, skipped: result.skipped + replayed + overLimit, ...(overLimit ? { limitReached: true, ...(cappedBy ? { limitCode: cappedBy } : {}) } : {}), ...(result.stoppedBy ? { stoppedBy: result.stoppedBy } : {}) } };
   }
 
   // create_meeting
@@ -1522,8 +1537,20 @@ async function applyWhatsApp(actorId: string, payload: PendingPayload): Promise<
   // Cuenta de quien confirma: la del negocio solo si el dueño la habilitó para vendedores; si no, la suya.
   const account = await resolveSendAccount("whatsapp", { actorId, ownerId, businessId });
   if (!account) throw new WhatsAppNotConnectedError();
-  const result = await enqueueWhatsApp(account.userId, items, account.businessId, ownWhatsApp(account));
-  void recordDailySend(actorId, "whatsapp", result.queued.length);
+  // Topes del dueño (por número y por vendedor): la tarjeta entra completa o no entra (como el cupo mensual del plan).
+  const caps = await reserveSend({ channel: "whatsapp", account, actorId, ownerId, businessId }, items.length);
+  if (caps.granted < items.length) {
+    await caps.settle(0);
+    throw new SendCapError(caps.code ?? "send_cap_whatsapp_account_daily");
+  }
+  let result: Awaited<ReturnType<typeof enqueueWhatsApp>>;
+  try {
+    result = await enqueueWhatsApp(account.userId, items, account.businessId, ownWhatsApp(account));
+  } catch (error) {
+    await caps.settle(0);
+    throw error;
+  }
+  await caps.settle(result.queued.length);
   // Queued (or already queued by a replay) messages leave /propuestas as sent; rejected ones stay as drafts.
   const accepted = new Set([...result.queued, ...result.duplicates]);
   await markLeadtitaDraftsSent(ownerId, rowSentDrafts((payload.rows ?? []).filter((_row, index) => accepted.has(items[index].ref))));
