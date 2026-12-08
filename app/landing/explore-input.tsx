@@ -221,8 +221,7 @@ export function ExploreInput({ inline = false }: { inline?: boolean }) {
         {/* Fondo: el pinch (cruce) queda en el centro del recuadro. Lienzo alto (760px) con spread reducido en proporción
             (mismo dibujo que con 440px y 0.23) para que los hilos excitados no toquen el borde; la máscara funde arriba y abajo. */}
         {inline ? null : <div aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[760px] w-screen -translate-x-1/2 -translate-y-1/2 [mask-image:linear-gradient(to_bottom,transparent,black_22%,black_78%,transparent)]">
-          {/* Mobile, táctil o reduced motion: frame fijo del mismo fondo (imagen, sin WebGL). */}
-          <div data-threads-static className="absolute inset-0 bg-size-[100%_100%] bg-no-repeat max-md:bg-[url(/landing/threads-hero.webp)] pointer-coarse:bg-[url(/landing/threads-hero.webp)] motion-reduce:bg-[url(/landing/threads-hero.webp)]" />
+          {/* Mobile, táctil o reduced motion: sin hilos (fondo plano de la sección). */}
           {richMotion ? <WebThreads colors={["#1b6b00", "#2eff00"]} thickness={1.6} brightness={2.4} spread={0.133} pulses={0.3} falloff={0.5} pinch={0.5} position={0.5} lightMode excite={focused ? energy : 0} /> : null}
         </div>}
         {domain && focused && !busy && (

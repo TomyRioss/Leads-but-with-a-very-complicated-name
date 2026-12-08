@@ -7,15 +7,10 @@ import { useRichMotion } from "./use-rich-motion";
 // WebGL solo en escritorio con mouse (useRichMotion): en mobile/reduce el chunk ni se descarga.
 const WebThreads = dynamic(() => import("./web-threads"), { ssr: false });
 
-/** Hilos del cierre: WebGL en escritorio; en mobile, táctil o reduced motion, un frame fijo del mismo dibujo (imagen). */
+/** Hilos del cierre: WebGL solo en escritorio; en mobile, táctil o reduced motion no se muestran (fondo plano). */
 export function ClosingThreads() {
   const richMotion = useRichMotion();
-  return (
-    <div className="absolute inset-0">
-      <div data-threads-static className="absolute inset-0 bg-size-[100%_100%] bg-no-repeat max-md:bg-[url(/landing/threads-closing.webp)] pointer-coarse:bg-[url(/landing/threads-closing.webp)] motion-reduce:bg-[url(/landing/threads-closing.webp)]" />
-      {richMotion ? <LiveThreads /> : null}
-    </div>
-  );
+  return richMotion ? <LiveThreads /> : null;
 }
 
 /**

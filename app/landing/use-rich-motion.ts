@@ -4,8 +4,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * Único caso que monta el fondo WebGL (WebThreads): pantalla >= md (48rem), mouse y sin reduced motion.
- * En el resto (mobile, táctil, reduce) se muestra una imagen fija por CSS, con las variantes
- * max-md / pointer-coarse / motion-reduce (ver THREADS_STATIC_* en los componentes): no se descarga ni corre el WebGL.
+ * En el resto (mobile, táctil, reduce) no se muestran hilos (fondo plano): no se descarga ni corre el WebGL.
  */
 const RICH_MOTION_QUERY = "(min-width: 48rem) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
