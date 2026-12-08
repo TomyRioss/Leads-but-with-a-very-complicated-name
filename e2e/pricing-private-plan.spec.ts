@@ -9,6 +9,7 @@ async function mockApp(page: Page, userId: string | null) {
 }
 
 test("PLAN PRIVADO: usuario asignado ve la tarjeta Prueba con $20 ARS y Suscribirme", async ({ page }) => {
+  test.skip(true, "Plan Prueba desactivado: TEST_PLAN_USER_ID vacío. Reactivar junto con el ID.");
   await mockApp(page, "68nf1u1buxe7bwo");
   await page.goto("/planes");
   const card = page.locator("[data-private-plan=test]");
