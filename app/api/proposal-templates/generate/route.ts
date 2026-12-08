@@ -4,8 +4,8 @@ import { generateTemplateDraft } from "@/lib/server/proposal-templates-generate"
 import { withTemplates } from "@/lib/server/proposal-templates-http";
 import { rateLimited } from "@/lib/server/rate-limit";
 import { guardActive } from "@/lib/server/teams/guard";
-import { getActiveBusiness } from "@/lib/server/workspace/active";
 import { json, readJson } from "@/lib/server/workspace/http";
+import { getBusiness } from "@/lib/server/workspace/repository";
 
 // "Crear con Leadtita": una llamada de IA (deadline propio de 60 s) sobre el negocio activo. NO guarda: devuelve el borrador.
 //   POST /api/proposal-templates/generate {channel, instruction?} → { draft: {channel, name, subject, body} }
@@ -20,10 +20,10 @@ export async function POST(request: Request) {
     if (!input || !isTemplateChannel(input.channel) || (input.instruction !== undefined && typeof input.instruction !== "string")) return json({ error: "invalid_request" }, 400);
     const instruction = (input.instruction ?? "").trim();
     if (instruction.length > TEMPLATE_LIMITS.instruction) return json({ error: "invalid_request" }, 400);
-    // El borrador es parte de crear plantillas: owner y admin (business_config).
-    const grant = await guardActive(user.id, "business_config");
+    // El borrador es parte de crear plantillas: cualquier miembro del negocio activo.
+    const grant = await guardActive(user.id);
     if (!grant.ok) return json({ error: grant.code === "no_active_business" ? "no_business" : grant.code }, grant.status);
-    const business = await getActiveBusiness(user.id);
+    const business = await getBusiness(grant.scope.userId, grant.scope.businessId);
     if (!business) return json({ error: "no_business" }, 409);
     if (rateLimited(`proposal-template-generate:${user.id}`, GENERATE_RATE.max, GENERATE_RATE.windowMs)) return json({ error: "rate_limited" }, 429);
     try {
