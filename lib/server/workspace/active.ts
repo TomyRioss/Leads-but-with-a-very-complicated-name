@@ -98,8 +98,13 @@ export async function ensureActiveBusiness(userId: string, businessId: string): 
 }
 
 /** Servicio que vende el usuario para enfocar análisis: el del negocio activo, o el perfil comercial guardado. "" si falla. */
-export async function activeServiceOffering(userId: string): Promise<string> {
-  const [business, saved] = await Promise.all([getActiveBusiness(userId).catch(() => null), getCommercialProfile(userId).catch(() => ({ serviceOffering: "", commercialSectors: "" }))]);
+export async function activeServiceOffering(userId: string, scope?: BusinessScope): Promise<string> {
+  // Con scope (equipos) el negocio activo puede ser de otro dueño: se lee con scope.userId, no con el actor.
+  const ownerId = scope?.userId ?? userId;
+  const [business, saved] = await Promise.all([
+    (scope ? (scope.businessId ? getBusiness(ownerId, scope.businessId) : Promise.resolve(null)) : getActiveBusiness(userId)).catch(() => null),
+    getCommercialProfile(ownerId).catch(() => ({ serviceOffering: "", commercialSectors: "" })),
+  ]);
   return (business ? profileFromBusiness(business, saved) : saved).serviceOffering;
 }
 

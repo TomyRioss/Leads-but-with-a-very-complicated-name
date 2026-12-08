@@ -18,6 +18,17 @@ export function selectPainReviews(reviews: LeadReview[]): LeadReview[] {
     }));
 }
 
+/**
+ * Pain-analysis focus clause. With the user's offering (active business) it is a mandatory lens: only pains that product/service solves.
+ * `focus` (explicit, e.g. from Leadtita) only narrows inside that offering. Without an offering: previous behavior (free focus).
+ */
+export function painFocusInstruction(focus: string, offering: string): string {
+  const lens = offering.trim();
+  if (!lens) return `Enfoque: ${focus.trim() || "dolores concretos expresados por clientes"}.`;
+  const narrow = focus.trim() && focus.trim() !== lens ? ` Enfoque puntual dentro de esa oferta: ${focus.trim()}.` : "";
+  return `LENTE OBLIGATORIA, lo que vende el usuario: "${lens}". Todo dolor, tag, hallazgo, report y propuesta debe ser un problema que ese producto o servicio resuelve directamente. Descarta los dolores sin relacion con esa oferta aunque esten en las fuentes; si uno la toca solo en parte, reformulalo como el problema que la oferta resuelve sin inventar hechos. Si ninguna evidencia se relaciona con la oferta, deja tags, report y findings vacios e indica la limitacion. Las proposals ofrecen solo lo que vende el usuario.${narrow}`;
+}
+
 /** Stable Google place identity from a saved maps_url: query_place_id, cid or the 0x..:0x.. feature id. "" when unknown. */
 export function placeKeyFromMapsUrl(mapsUrl: string): string {
   const raw = mapsUrl.trim();
