@@ -7,10 +7,11 @@ import { headers } from "next/headers";
 import { cache, Suspense } from "react";
 import { isArgentinaMarket } from "@/lib/market";
 import { isDevEnvironment } from "@/lib/env-features";
-import { CUSTOM_PLAN_WHATSAPP, LEADTA_WHATSAPP, publicPlans, subscriptionPlans } from "@/lib/plans";
+import { CUSTOM_PLAN_WHATSAPP, LEADTA_WHATSAPP, publicPlans, subscriptionPlans, type Plan } from "@/lib/plans";
 import { CREDITS_PER_LEAD } from "@/lib/server/credits";
 import { PlanBadge } from "./plan-badge";
 import { CustomPlanLink, PlansViewContent } from "./pricing-pixel";
+import { PrivatePlans } from "./private-plans";
 import { SubscribeButton } from "./subscribe-button";
 
 /** Título con el punto final en lime, como el logo "Leadta.". */
@@ -49,7 +50,7 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
   setRequestLocale(locale);
   const t = await getTranslations("Pricing");
   const number = new Intl.NumberFormat(locale);
-  const plans = publicPlans(subscriptionPlans).map((plan) => ({
+  const withCopy = (plan: Plan) => ({
     ...plan,
     // ARS principal y USD secundario para todos los visitantes, desde el catálogo.
     price: t("planPrice", { price: number.format(plan.priceArs), currency: "ARS" }),
@@ -62,7 +63,15 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
       t("planScheduled", { count: number.format(plan.limits.scheduledMonthly) }),
       t("agentUsage", { plan: plan.id }),
     ],
-  }));
+  });
+  const plans = publicPlans(subscriptionPlans).map(withCopy);
+  // Planes privados: solo en el panel; el cliente los muestra al usuario asignado (el checkout valida lo mismo con plansForUser).
+  const privatePlans = variant === "app"
+    ? subscriptionPlans.filter((plan) => plan.visibility === "private" && plan.userId).map((plan) => {
+      const card = withCopy(plan);
+      return { id: card.id, name: card.name, userId: plan.userId as string, price: card.price, usdPrice: card.usdPrice, features: card.features, action: <Market>{({ showSubscribe }) => showSubscribe ? <SubscribeButton planId={plan.id} /> : <p className="price-plan-unavailable">{t("customOnly")}</p>}</Market> };
+    })
+    : [];
   const customHref = `https://wa.me/${CUSTOM_PLAN_WHATSAPP}?text=${encodeURIComponent(t("customMessage"))}`;
   const vibe = [
     { icon: Users, text: t("vibeLeads") },
@@ -112,6 +121,7 @@ export async function PriceSections({ locale, variant = "public" }: { locale: st
                 <Market>{({ showSubscribe }) => showSubscribe ? <SubscribeButton planId={plan.id} label={`${plan.name} · ${plan.price} ${t("perMonth")}`} /> : <p className="price-plan-unavailable">{t("customOnly")}</p>}</Market>
               </li>
             ))}
+            {privatePlans.length ? <PrivatePlans plans={privatePlans} /> : null}
             <li className="price-plan">
               <div className="price-plan-top">
                 <h2 className="text-[20px]! font-[680]! leading-[1.3]! tracking-[-.03em]!">{t("customName")}</h2>
