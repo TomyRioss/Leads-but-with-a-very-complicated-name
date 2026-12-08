@@ -1341,6 +1341,18 @@ const ChatMessageItem = memo(function ChatMessageItem({ message, grouped, slice,
             const state = results[action.batchId] ?? {};
             const titleId = `ls-chat-result-${message.id}-${index}`;
             const rows = batchLeads[action.batchId] ?? previewRows(action.preview);
+            // Mismo orden de prioridad que la cadena de mensajes de abajo: pinta en rojo solo el estado que se muestra.
+            const resultIsError = state.downloadError ? true
+              : state.analyze === "busy" ? false
+              : state.save === "error" ? true
+              : state.saved ? false
+              : state.analyze === "done" && state.analyzed ? false
+              : state.analyze === "error" ? true
+              : state.enrich === "done" ? false
+              : state.enrich === "error" ? true
+              : state.wa === "error" || state.waReplace === "error" ? true
+              : state.waReplace === "done" && state.waReplaced ? state.waReplaced.replaced === 0
+              : false;
             return (
               <article key={index} className="ls-chat__result" aria-labelledby={titleId}>
                 <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-0.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -1396,7 +1408,7 @@ const ChatMessageItem = memo(function ChatMessageItem({ message, grouped, slice,
                     </button>
                   ) : null}
                 </div>
-                <p className="ls-chat__result-status" role="status">
+                <p className={`ls-chat__result-status${resultIsError ? " ls-chat__result-status--error" : ""}`} role="status">
                   {state.downloadError ? t("result.downloadError")
                     : state.analyze === "busy" ? (() => {
                       const progress = analysisProgress[action.batchId];
