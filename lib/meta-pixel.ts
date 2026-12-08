@@ -1,6 +1,11 @@
 /** Meta Pixel of Leadta. A constant in code on purpose (project rule: limits and constants live in code, not in .env). */
 export const META_PIXEL_ID = "2888043774911379";
 
+/** The pixel loads only when NEXT_PUBLIC_META_PIXEL_ENABLED=1 (production), so development and tests do not pollute the Meta data. */
+export const isMetaPixelEnabled = () => process.env.NEXT_PUBLIC_META_PIXEL_ENABLED === "1";
+/** Pixel ID: NEXT_PUBLIC_META_PIXEL_ID / META_PIXEL_ID when set, otherwise the constant. */
+export const metaPixelId = () => (process.env.NEXT_PUBLIC_META_PIXEL_ID || process.env.META_PIXEL_ID || "").trim() || META_PIXEL_ID;
+
 /** Query params the confirm route adds to its success redirect so the browser can send one Subscribe event. */
 export const MP_SUBSCRIBED_PARAM = "mp_subscribed";
 export const MP_REF_PARAM = "mp_ref";

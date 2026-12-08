@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withRefreshedSession } from "@/lib/server/auth";
+import { metaContextFromRequest } from "@/lib/server/meta-capi";
 import { sameOrigin } from "@/lib/server/leadtita-conversations";
 import { cancelUserSubscriptions, getCurrentSubscription, startCheckout } from "@/lib/server/subscriptions";
 import { billingAllowed } from "@/lib/server/teams/guard";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   try {
     // Facturación solo del dueño: con un negocio ajeno activo (admin / vendedor) no se inicia el checkout.
     if (!(await billingAllowed(current.user))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-    return withRefreshedSession(NextResponse.json(await startCheckout(current.user, typeof body.planId === "string" ? body.planId : "", backUrl(request))), current.token);
+    return withRefreshedSession(NextResponse.json(await startCheckout(current.user, typeof body.planId === "string" ? body.planId : "", backUrl(request), metaContextFromRequest(request))), current.token);
   } catch (error) {
     return fail(error, "checkout");
   }

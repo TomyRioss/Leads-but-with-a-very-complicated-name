@@ -1,5 +1,6 @@
 import { findPlan, plansForUser, subscriptionPlans } from "@/lib/plans";
 import { sendSubscriptionReceiptEmail } from "@/lib/server/email";
+import { sendMetaPurchase, type MetaRequestContext } from "@/lib/server/meta-capi";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import {
   createPreapproval,
@@ -24,6 +25,11 @@ type SubscriptionRow = {
   status: string;
   price_ars: number;
   monthly_credits: number;
+  // Browser/request data captured at checkout, for the Conversions API Purchase (empty on older rows).
+  meta_fbp?: string;
+  meta_fbc?: string;
+  meta_client_ip?: string;
+  meta_user_agent?: string;
 };
 
 export type CurrentSubscription = { id: string; planId: string; planName: string; status: string; priceArs: number; monthlyCredits: number };
@@ -94,7 +100,8 @@ async function cancelRow(row: SubscriptionRow) {
  * A pending checkout of the same plan is reused, so repeated clicks never leave two payable subscriptions for one plan.
  * Returns the checkout URL (init_point) the browser redirects to.
  */
-export async function startCheckout(user: { id: string; email: string }, planId: string, backUrl: string) {
+export async function startCheckout(user: { id: string; email: string }, planId: string, backUrl: string, context?: MetaRequestContext) {
+  const metaFields = context ? { meta_fbp: context.fbp, meta_fbc: context.fbc, meta_client_ip: context.ip, meta_user_agent: context.ua } : {};
   const plan = plansForUser(subscriptionPlans, user.id).find((item) => item.id === planId);
   if (!plan) throw new SubscriptionError("invalid_plan");
   if (!isMercadoPagoConfigured()) throw new SubscriptionError("payments_unavailable");
@@ -103,7 +110,10 @@ export async function startCheckout(user: { id: string; email: string }, planId:
   if (pending?.checkout_url) {
     // Already paid but not synced yet (webhook/confirm pending): store it instead of sending the payer back to a used checkout.
     const status = toStoredStatus((await getPreapproval(preapprovalIdOf(pending.external_reference)).catch(() => null))?.status);
-    if (status === "creating") return { url: pending.checkout_url };
+    if (status === "creating") {
+      if (context) await patch(pending.id, metaFields).catch(() => undefined); // the payer is about to pay with this browser
+      return { url: pending.checkout_url };
+    }
     await patch(pending.id, { status });
     if (status !== "canceled") throw new SubscriptionError("already_subscribed");
   }
@@ -114,7 +124,7 @@ export async function startCheckout(user: { id: string; email: string }, planId:
   if (!preapproval.id || !preapproval.init_point) throw new SubscriptionError("mercadopago");
   await pocketBaseFetch(RECORDS, {
     method: "POST",
-    body: JSON.stringify({ user: user.id, plan_id: plan.id, external_reference: PREFIX + preapproval.id, checkout_url: preapproval.init_point, status: "creating", price_ars: plan.priceArs, monthly_credits: plan.credits }),
+    body: JSON.stringify({ user: user.id, plan_id: plan.id, external_reference: PREFIX + preapproval.id, checkout_url: preapproval.init_point, status: "creating", price_ars: plan.priceArs, monthly_credits: plan.credits, ...metaFields }),
   });
   return { url: preapproval.init_point };
 }
@@ -157,9 +167,42 @@ export function isAlreadyClaimed(error: unknown) {
   return error instanceof PocketBaseRequestError && error.status === 400 && error.detail.includes("validation_not_unique");
 }
 
+/**
+ * Conversions API Purchase of a credited charge, deduplicated with the browser Purchase: the first charge of a subscription uses
+ * event_id "sub_<preapproval id>" (what the browser sends after the checkout), renewals use "pay_<payment id>".
+ * "First" = no other subscription_payments row for this subscription besides the one just claimed. Never throws and never fails the webhook.
+ */
+async function reportPurchase(row: SubscriptionRow, claimId: string, paymentId: string, amount: number, currency: string, user: { email?: string; phone?: string }) {
+  try {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const params = new URLSearchParams({ filter: `subscription = ${q(row.id)} && id != ${q(claimId)}`, perPage: "1", skipTotal: "1", fields: "id" });
+    const earlier = (await pocketBaseFetch<{ items: { id: string }[] }>(`/api/collections/subscription_payments/records?${params}`)).items.length > 0;
+    const preapprovalId = preapprovalIdOf(row.external_reference);
+    if (!earlier && !preapprovalId) return; // first charge without a preapproval id: no id to match the browser event
+    const plan = findPlan(subscriptionPlans, row.plan_id);
+    await sendMetaPurchase({
+      eventId: earlier ? `pay_${paymentId}` : `sub_${preapprovalId}`,
+      value: amount,
+      currency: currency.toUpperCase(),
+      planId: row.plan_id,
+      planName: plan?.name ?? row.plan_id,
+      email: user.email,
+      phone: user.phone,
+      fbp: row.meta_fbp,
+      fbc: row.meta_fbc,
+      ip: row.meta_client_ip,
+      ua: row.meta_user_agent,
+      eventSourceUrl: "https://leadta.app/leadtita",
+      eventTime: Math.floor(Date.now() / 1000),
+    });
+  } catch (error) {
+    console.error("Leadta Meta Purchase skipped:", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
 /** Credits one approved charge. The unique payment_id row is claimed first, so retries and duplicate events never pay twice. */
 async function creditPayment(row: SubscriptionRow, paymentId: string, amount: number, currency: string) {
-  const user = await pocketBaseFetch<{ credits?: number; email?: string; name?: string }>(`/api/collections/users/records/${row.user}?fields=credits,email,name`);
+  const user = await pocketBaseFetch<{ credits?: number; email?: string; name?: string; phone?: string }>(`/api/collections/users/records/${row.user}?fields=credits,email,name,phone`);
   let claim: { id: string };
   try {
     claim = await pocketBaseFetch<{ id: string }>("/api/collections/subscription_payments/records", {
@@ -180,6 +223,7 @@ async function creditPayment(row: SubscriptionRow, paymentId: string, amount: nu
   }
   await pocketBaseFetch(`/api/collections/subscription_payments/records/${claim.id}`, { method: "PATCH", body: JSON.stringify({ status: "processed" }) });
   if (row.status === "creating" || row.status === "pending") await patch(row.id, { status: "authorized" }).catch(() => undefined);
+  await reportPurchase(row, claim.id, paymentId, amount, currency, user);
   if (!user.email) return;
   // Credits are already granted: a failed email must not fail the webhook (a retry would find the claim and skip it anyway).
   // Argentina only: the receipt goes in Spanish (the webhook has no request locale).

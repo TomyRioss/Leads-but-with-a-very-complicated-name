@@ -29,6 +29,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}/api/status`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
-    env: { PORT: String(PORT), NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "" },
+    env: { PORT: String(PORT), NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: "", NEXT_PUBLIC_META_PIXEL_ENABLED: "1" },
   },
 });
