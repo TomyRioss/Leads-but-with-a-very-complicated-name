@@ -30,8 +30,8 @@ export async function POST(request: Request) {
     if (writeLimited(user.id)) return json({ error: "rate_limited" }, 429);
     const input = parseTemplateInput(await readJson(request));
     if (!input) return json({ error: "invalid_request" }, 400);
-    // Crear plantillas es configurar el negocio: owner y admin (business_config).
-    const grant = await guardActive(user.id, "business_config");
+    // Crear plantillas: cualquier miembro del negocio activo (owner, admin y vendedor). Editar y borrar siguen siendo business_config. La fila cuelga del dueño.
+    const grant = await guardActive(user.id);
     if (!grant.ok) return json({ error: grant.code === "no_active_business" ? "no_business" : grant.code }, grant.status);
     const outcome = await createTemplate(grant.scope.userId, grant.scope.businessId, input);
     return outcome.ok ? json({ template: outcome.value }, 201) : json({ error: outcome.code }, outcome.status);
