@@ -78,25 +78,65 @@ export function buildPurchasePayload(event: MetaPurchase, testEventCode?: string
   };
 }
 
+/** Which user_data keys a Purchase carries, as booleans only (never the values or their hashes). */
+export function metaUserDataPresence(event: Pick<MetaPurchase, "email" | "phone" | "fbp" | "fbc" | "ip" | "ua">) {
+  return {
+    em: Boolean(event.email?.trim()),
+    ph: Boolean(event.phone?.replace(/\D/g, "")),
+    fbp: Boolean(event.fbp),
+    fbc: Boolean(event.fbc),
+    ip: Boolean(event.ip),
+    ua: Boolean(event.ua),
+  };
+}
+
+const LOG_PREFIX = "[meta-capi]";
+const LOG_MAX = 1_000;
+const truncate = (value: string, max = LOG_MAX) => (value.length > max ? `${value.slice(0, max)}...` : value);
+
+/** One structured JSON line per step ("[meta-capi] {...}") so the whole Purchase flow can be followed in Vercel logs. Fields must never hold secrets or personal data. */
+export function logMeta(level: "info" | "error", step: string, fields: Record<string, unknown> = {}) {
+  console[level](`${LOG_PREFIX} ${JSON.stringify({ step, ...fields })}`);
+}
+
 /** Sends one Purchase to the Conversions API. Never throws: failures are logged. Returns whether Meta accepted it. */
 export async function sendMetaPurchase(event: MetaPurchase): Promise<boolean> {
-  if (!isMetaCapiEnabled()) return false;
+  const tokenSet = Boolean(process.env.META_CAPI_ACCESS_TOKEN?.trim());
+  const flagSet = process.env.META_CAPI_ENABLED === "1";
+  if (!flagSet || !tokenSet) {
+    logMeta("info", "send_skipped", { reason: "disabled", flagSet, tokenSet, eventId: event.eventId });
+    return false;
+  }
+  const pixelId = process.env.META_PIXEL_ID?.trim() || META_PIXEL_ID;
+  const token = process.env.META_CAPI_ACCESS_TOKEN!.trim();
+  const testEventCode = process.env.META_TEST_EVENT_CODE?.trim() || undefined;
+  // Any text that could echo the token (network errors, Meta messages) is scrubbed before it reaches the logs.
+  const scrub = (text: string) => truncate(text.split(token).join("[redacted]").split(encodeURIComponent(token)).join("[redacted]"));
+  const startedAt = Date.now();
+  const base = { eventId: event.eventId, graphVersion: META_GRAPH_VERSION, pixelId, testEventCode: testEventCode ?? null, hasTestEventCode: Boolean(testEventCode), userData: metaUserDataPresence(event), value: event.value, currency: event.currency };
+  logMeta("info", "send_start", base);
   try {
-    const pixelId = process.env.META_PIXEL_ID?.trim() || META_PIXEL_ID;
-    const token = process.env.META_CAPI_ACCESS_TOKEN!.trim();
     const response = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(token)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(buildPurchasePayload(event, process.env.META_TEST_EVENT_CODE?.trim() || undefined)),
+      body: JSON.stringify(buildPurchasePayload(event, testEventCode)),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    const durationMs = Date.now() - startedAt;
+    const text = await response.text().catch(() => "");
+    let json: Record<string, unknown> | null = null;
+    try { json = JSON.parse(text) as Record<string, unknown>; } catch { /* not JSON: logged as raw text below */ }
     if (!response.ok) {
-      console.error("Leadta Meta CAPI Purchase rejected:", response.status, (await response.text().catch(() => "")).slice(0, 300));
+      const meta = (json?.error ?? null) as Record<string, unknown> | null;
+      const metaError = meta ? { message: meta.message, type: meta.type, code: meta.code, error_subcode: meta.error_subcode, fbtrace_id: meta.fbtrace_id } : null;
+      logMeta("error", "send_rejected", { ...base, status: response.status, durationMs, metaError: scrub(metaError ? JSON.stringify(metaError) : text) });
       return false;
     }
+    logMeta("info", "send_ok", { ...base, status: response.status, durationMs, events_received: json?.events_received ?? null, messages: json?.messages ?? null, fbtrace_id: json?.fbtrace_id ?? null });
     return true;
   } catch (error) {
-    console.error("Leadta Meta CAPI Purchase failed:", error instanceof Error ? error.message : "unknown error");
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    logMeta("error", "send_failed", { ...base, durationMs: Date.now() - startedAt, timedOut, errorName: error instanceof Error ? error.name : "unknown", error: scrub(error instanceof Error ? error.message : "unknown error") });
     return false;
   }
 }
