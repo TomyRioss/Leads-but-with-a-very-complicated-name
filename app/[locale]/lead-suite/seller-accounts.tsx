@@ -5,19 +5,21 @@ import { useTranslations } from "next-intl";
 import { Building2, CircleAlert, UserRound } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
-import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
+import { maskPhone, WhatsAppConnectCard } from "@/app/whatsapp-connect";
 
 // Cuenta de envío de un vendedor en el popover "Canales": cuenta propia (la suya) o la del negocio (solo si el dueño la habilitó y está conectada).
 // El servidor valida cada envío; esto solo guarda la elección y muestra el estado.
 
 export type ChannelAccountsState = { role: string | null; businessEnabled: boolean; businessConnected: boolean; ownConnected: boolean; selection: "own" | "business" | null; effective: "own" | "business" | null };
 export type AccountsPayload = { businessId: string; role: string | null; channels: { email: ChannelAccountsState; whatsapp: ChannelAccountsState } | null };
+/** Número / Gmail de la cuenta del negocio activo (los status del negocio que ya carga el popover); "" si no se conoce. */
+export type BusinessLabels = { whatsapp: string; gmail: string };
 
 type Channel = "whatsapp" | "gmail";
 const API_CHANNEL = { whatsapp: "whatsapp", gmail: "email" } as const;
 const OPTION = "inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--lime-dark)";
 
-export function SellerAccounts({ accounts, onChanged }: { accounts: AccountsPayload; onChanged: () => void }) {
+export function SellerAccounts({ accounts, businessLabels, onChanged }: { accounts: AccountsPayload; businessLabels?: BusinessLabels; onChanged: () => void }) {
   const t = useTranslations("leadSuiteChat.sellerAccounts");
   const channels = accounts.channels;
   if (!channels) return null;
@@ -27,13 +29,13 @@ export function SellerAccounts({ accounts, onChanged }: { accounts: AccountsPayl
         <strong className="text-[13px] text-(color:--ink)">{t("title")}</strong>
         <span className="text-[12px] text-(color:--ash-600)">{t("hint")}</span>
       </div>
-      <ChannelAccount channel="whatsapp" state={channels.whatsapp} onChanged={onChanged} />
-      <ChannelAccount channel="gmail" state={channels.email} onChanged={onChanged} />
+      <ChannelAccount channel="whatsapp" state={channels.whatsapp} businessLabel={businessLabels?.whatsapp ?? ""} onChanged={onChanged} />
+      <ChannelAccount channel="gmail" state={channels.email} businessLabel={businessLabels?.gmail ?? ""} onChanged={onChanged} />
     </div>
   );
 }
 
-function ChannelAccount({ channel, state, onChanged }: { channel: Channel; state: ChannelAccountsState; onChanged: () => void }) {
+function ChannelAccount({ channel, state, businessLabel, onChanged }: { channel: Channel; state: ChannelAccountsState; businessLabel: string; onChanged: () => void }) {
   const t = useTranslations("leadSuiteChat.sellerAccounts");
   const [ownLabel, setOwnLabel] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -98,7 +100,7 @@ function ChannelAccount({ channel, state, onChanged }: { channel: Channel; state
   return (
     <section className="grid gap-2 rounded-[10px] border border-(color:--line) bg-(--ash-50) p-2.5" aria-labelledby={groupId}>
       <div className="flex items-center gap-2">
-        <Icon size={16} aria-hidden="true" className={channel === "whatsapp" && state.ownConnected ? "text-(--whatsapp)" : "text-(--ash-700)"} />
+        <Icon size={16} aria-hidden="true" className={channel === "whatsapp" && state.effective !== null ? "text-(--whatsapp)" : "text-(--ash-700)"} />
         <strong id={groupId} className="text-[13px] text-(color:--ink)">{name}</strong>
         {state.effective === null ? <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-(color:--ash-700)"><CircleAlert size={13} aria-hidden="true" />{t("noAccount")}</span> : null}
       </div>
@@ -114,6 +116,13 @@ function ChannelAccount({ channel, state, onChanged }: { channel: Channel; state
         ) : null}
       </div>
       {!businessOffered ? <p className="text-[11px] leading-snug text-(color:--ash-600)">{t(state.businessEnabled ? "businessNotConnected" : "businessNotEnabled")}</p> : null}
+      {/* Estado de la cuenta del negocio (número enmascarado / Gmail): sin esto el vendedor solo veía el de su cuenta propia. */}
+      {businessOffered ? (
+        <p className="flex min-w-0 items-center gap-1.5 px-0.5 text-[12px] text-(color:--ash-700)" data-testid={`seller-business-${channel}`}>
+          <Building2 size={13} aria-hidden="true" className="shrink-0" />
+          <span className="min-w-0 truncate">{t("businessConnected")}{businessLabel ? ` · ${channel === "whatsapp" ? maskPhone(businessLabel) : businessLabel}` : ""}</span>
+        </p>
+      ) : null}
 
       <div className="flex min-h-8 items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[12px] text-(color:--ash-700)">

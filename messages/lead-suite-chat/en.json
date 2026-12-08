@@ -701,6 +701,7 @@
       "noAccount": "No account",
       "businessNotEnabled": "The business owner has not enabled their account for sellers: connect yours.",
       "businessNotConnected": "The business account is not connected: use yours.",
+      "businessConnected": "Business account connected",
       "ownConnected": "My account connected",
       "ownDisconnected": "My account not connected",
       "connect": "Connect",

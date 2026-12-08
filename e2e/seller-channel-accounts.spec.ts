@@ -35,8 +35,17 @@ async function mockApi(page: Page, setup: Setup) {
     if (pathname === "/api/lead-suite/chat/usage") return json(route, { whatsapp: { used: 0, limit: 100 }, gmail: { used: 0, limit: 750, period: "month" }, ai: null, send: { email: { business: { today: 3, cap: 0 }, own: { today: 3 }, seller: null }, whatsapp: { business: { today: 30, cap: 50 }, own: null, seller: { today: 4, month: 40, dailyCap: 10, monthlyCap: 100 } } } });
     if (pathname === "/api/businesses") return json(route, { businesses: [{ id: BIZ, name: "Mi negocio", domain: "example.com" }], activeId: BIZ });
     if (pathname === "/api/integrations/accounts") return json(route, { businessId: BIZ, role: "seller", channels: setup });
-    if (pathname === "/api/integrations/whatsapp/status") return json(route, { configured: true, status: searchParams.get("account") === "own" && setup.whatsapp.ownConnected ? "connected" : "disconnected", qrDataUrl: null, phone: null, sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
-    if (pathname === "/api/integrations/google/status") return json(route, { configured: true, connected: setup.email.ownConnected, email: setup.email.ownConnected ? "ana.vende@gmail.com" : "", files: [], features: { drive: false, gmail: setup.email.ownConnected } });
+    // Sin ?account=own: el status del negocio activo (número / Gmail del dueño); con ?account=own: el del vendedor.
+    if (pathname === "/api/integrations/whatsapp/status") {
+      const own = searchParams.get("account") === "own";
+      const connected = own ? setup.whatsapp.ownConnected : setup.whatsapp.businessConnected;
+      return json(route, { configured: true, status: connected ? "connected" : "disconnected", qrDataUrl: null, phone: connected && !own ? "5491122334567" : null, sentThisMonth: 0, monthlyLimit: 100, queued: 0 });
+    }
+    if (pathname === "/api/integrations/google/status") {
+      const own = searchParams.get("account") === "own";
+      const connected = own ? setup.email.ownConnected : setup.email.businessConnected;
+      return json(route, { configured: true, connected, email: connected ? (own ? "ana.vende@gmail.com" : "ventas@negocio.com") : "", files: [], features: { drive: false, gmail: connected } });
+    }
     if (["/api/lead-suite/leads", "/api/lead-suite/chat/message-models", "/api/scheduled"].includes(pathname)) return json(route, { items: [] });
     return json(route, {}, 404);
   });
@@ -59,6 +68,7 @@ test("VENDEDOR: con el toggle del dueño apagado solo ve Mi cuenta y puede conec
   await expect(gmail.getByRole("radio", { name: "Mi cuenta" })).toBeVisible();
   await expect(gmail.getByRole("radio", { name: "Cuenta del negocio" })).toHaveCount(0);
   await expect(gmail).toContainText("El dueño del negocio no habilitó su cuenta para vendedores");
+  await expect(gmail.getByTestId("seller-business-gmail")).toHaveCount(0);
   await expect(gmail.getByRole("link", { name: "Conectar" })).toHaveAttribute("href", /\/api\/integrations\/google\/connect\?.*account=own/);
   if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-off.png` });
 });
@@ -80,6 +90,24 @@ test("VENDEDOR: con el toggle encendido y el negocio conectado elige Cuenta del 
   const wa = page.getByRole("region", { name: "WhatsApp" });
   await expect(wa.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "true");
   if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-on.png` });
+});
+
+test("VENDEDOR: con Cuenta del negocio elegida ve que la del negocio está conectada (número enmascarado y Gmail del negocio)", async ({ page }) => {
+  await mockApi(page, {
+    email: channel({ businessEnabled: true, businessConnected: true, selection: "business", effective: "business" }),
+    whatsapp: channel({ businessEnabled: true, businessConnected: true, selection: "business", effective: "business" }),
+  });
+  await openChannels(page);
+  const wa = page.getByRole("region", { name: "WhatsApp" });
+  await expect(wa.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "true");
+  await expect(wa.getByTestId("seller-business-whatsapp")).toHaveText("Cuenta del negocio conectada · •••• 4567");
+  await expect(wa).not.toContainText("Sin cuenta");
+  const gmail = page.getByRole("region", { name: "Gmail" });
+  await expect(gmail.getByRole("radio", { name: "Cuenta del negocio" })).toHaveAttribute("aria-checked", "true");
+  await expect(gmail.getByTestId("seller-business-gmail")).toHaveText("Cuenta del negocio conectada · ventas@negocio.com");
+  // La cuenta propia sigue visible (sin conectar) para poder vincularla.
+  await expect(gmail).toContainText("Mi cuenta sin conectar");
+  if (SHOTS) await page.getByRole("dialog").screenshot({ path: `${SHOTS}/seller-popover-business.png` });
 });
 
 test("VENDEDOR: el medidor muestra enviados hoy por número/cuenta del negocio y sus topes junto al mensual sin reemplazarlo", async ({ page }) => {
