@@ -72,10 +72,3 @@ test("CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP): muestra los canales del negoci
   await expect.poll(() => calls.google).toBeGreaterThan(before.google);
   await expect.poll(() => calls.whatsapp).toBeGreaterThan(before.whatsapp);
 });
-
-test("CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP): en inglés", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/en/integraciones");
-  await expect(page.getByTestId("integrations-business")).toHaveText("Platorest channels");
-  await expect(page.getByText("Each business connects its own WhatsApp and Gmail.", { exact: false })).toBeVisible();
-});

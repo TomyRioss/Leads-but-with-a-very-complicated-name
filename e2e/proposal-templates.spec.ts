@@ -267,14 +267,6 @@ test("PLANTILLAS PROPUESTAS: la predefinida muestra el contexto de uso desplegab
   await expect(card.getByText("Lo que lo hace funcionar")).toBeVisible();
 });
 
-test("PLANTILLAS PROPUESTAS: las predefinidas salen en inglés con locale en", async ({ page }) => {
-  await mockApi(page, { templates: [] });
-  await page.goto("/en/campanas?tab=plantillas");
-  await expect(page.getByRole("heading", { name: "Web Development", level: 2 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Agencies", level: 2 })).toBeVisible();
-  await expect(page.locator("[data-preset]").first().getByText("Preset", { exact: true })).toBeVisible();
-});
-
 test("PLANTILLAS PROPUESTAS: si la caché del negocio activo quedó vieja, se alinea en vez de cargar para siempre", async ({ page }) => {
   await mockApi(page);
   let listCalls = 0;

@@ -358,19 +358,6 @@ test("ANÁLISIS DEL NEGOCIO: un vendedor del equipo no ve ¿Los datos están mal
   await expect(card.getByRole("button", { name: "¿Los datos están mal?" })).toHaveCount(0);
 });
 
-test("ANÁLISIS DEL NEGOCIO: el formulario también funciona en inglés (Is the data wrong?)", async ({ page }) => {
-  const calls = await mockWorkspace(page, { analysis: generatedAnalysis });
-  await page.goto("/en/campanas");
-  const card = page.getByRole("region", { name: "Loruppa analysis" });
-  await card.getByRole("button", { name: "Is the data wrong?" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("When you save, we update the analysis with this data.")).toBeVisible();
-  await dialog.getByLabel("Name").fill("Loruppa Pro");
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect.poll(() => analysisPosts(calls).length).toBe(1);
-});
-
 test("ANÁLISIS DEL NEGOCIO: si falla la generación automática muestra el error con Reintentar; si falla la carga ofrece Reintentar", async ({ page }) => {
   const calls = await mockWorkspace(page, { analysisGenerate: { status: 502, json: { error: "generate_failed" } } });
   await page.goto("/campanas");
@@ -390,18 +377,11 @@ test("ANÁLISIS DEL NEGOCIO: si falla la generación automática muestra el erro
   await expect(page.getByRole("region", { name: "Análisis de Loruppa" }).getByRole("button", { name: "Reintentar" })).toBeVisible();
 });
 
-test("ANÁLISIS DEL NEGOCIO: no aparece sin campañas y en inglés usa los textos en inglés", async ({ page }) => {
+test("ANÁLISIS DEL NEGOCIO: no aparece sin campañas", async ({ page }) => {
   await mockWorkspace(page, { active: "b2" });
   await page.goto("/campanas");
   await expect(page.getByRole("heading", { name: "PymeRocket todavía no tiene campañas" })).toBeVisible();
   await expect(page.getByRole("region", { name: /Análisis de/ })).toHaveCount(0);
-
-  await page.unrouteAll({ behavior: "ignoreErrors" });
-  await mockWorkspace(page, { analysis: generatedAnalysis });
-  await page.goto("/en/campanas");
-  const card = page.getByRole("region", { name: "Loruppa analysis" });
-  await expect(card.getByRole("region", { name: "Differentiators for your ICP" })).toBeVisible();
-  await expect(card.getByRole("region", { name: "Angles for your proposals" })).toBeVisible();
 });
 
 test("ELIMINAR LEADS DE LA CAMPAÑA SELECCIONADA: Mis campañas ya no muestra la sección de leads ni pide los leads", async ({ page }) => {

@@ -445,7 +445,7 @@ export function AppSidebar({ active, user, onSignOut, signOutError }: AppSidebar
               <span className="text-[13px]">{s("feedback")}</span>
             </button>
             <div className="side-nav-foot">
-              <LanguageSwitcher placement="top-start" />
+              <LanguageSwitcher />
             </div>
           </div>
         </div>

@@ -160,13 +160,10 @@ test("MCP PERSONALIZADO: explica el límite de servidores por alcance", async ({
   expect(calls.post).toHaveProperty("name", "Sexto servidor");
 });
 
-test("MCP PERSONALIZADO: muestra el resultado al volver de OAuth y ofrece traducción inglesa", async ({ page }) => {
+test("MCP PERSONALIZADO: muestra el resultado al volver de OAuth", async ({ page }) => {
   await mockApi(page, { hasActivePlan: true });
   await page.goto("/integraciones?customMcp=connected");
   await expect(page.getByRole("status").filter({ hasText: "Autorización completada. El servidor quedó conectado." })).toBeVisible();
-  await page.goto("/en/integraciones");
-  await expect(page.locator(".custom-mcp-card").getByRole("heading", { name: "Custom MCP servers" })).toBeVisible();
-  await expect(page.locator(".custom-mcp-card").getByText("You haven't connected an MCP server yet.")).toBeVisible();
 });
 
 test("MCP PERSONALIZADO: negocio comparte conexión y bloquea administración a vendedores", async ({ page }) => {

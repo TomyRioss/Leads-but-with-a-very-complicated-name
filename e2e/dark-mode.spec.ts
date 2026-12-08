@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Modo oscuro: botón a la derecha del selector de idioma, persiste en localStorage y se aplica antes del primer paint.
+// Modo oscuro: botón en el header, persiste en localStorage y se aplica antes del primer paint.
 // API simulada en el navegador: ningún request toca PocketBase (e2e corre contra producción).
 const user = { id: "dm-e2e", email: "dark@example.com", name: "Dark", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 
@@ -26,15 +26,12 @@ const contrast = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-test("MODO OSCURO: botón a la derecha del idioma, alterna y persiste al recargar", async ({ page }) => {
+test("MODO OSCURO: botón en el header, alterna y persiste al recargar", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  const language = page.locator("header .language-trigger:not(.theme-toggle)").first();
   const toggle = page.getByRole("button", { name: "Activar modo oscuro" });
   await expect(toggle).toBeVisible();
-  const [langBox, toggleBox] = [await language.boundingBox(), await toggle.boundingBox()];
-  expect(langBox && toggleBox && toggleBox.x >= langBox.x + langBox.width).toBeTruthy();
-  expect(langBox && toggleBox && Math.abs(toggleBox.y + toggleBox.height / 2 - (langBox.y + langBox.height / 2)) < 4).toBeTruthy();
+  await expect(page.locator(".language-trigger:not(.theme-toggle)")).toHaveCount(0);
   expect(await theme(page)).toBe("light");
   const lightBody = await bg(page, "body");
 
@@ -72,15 +69,13 @@ test("MODO OSCURO: texto legible sobre lima y en el contenido (contraste AA)", a
   expect(contrast(await color(page, "h1"), await bg(page, "body"))).toBeGreaterThan(4.5);
 });
 
-test("MODO OSCURO EN LA APP: botón junto al idioma en el sidebar", async ({ page }) => {
+test("MODO OSCURO EN LA APP: botón en el sidebar", async ({ page }) => {
   await mockSession(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/lead-suite");
   const toggle = page.getByRole("button", { name: "Activar modo oscuro" });
   await expect(toggle).toBeVisible();
-  const lang = await page.locator(".language-trigger:not(.theme-toggle)").first().boundingBox();
-  const box = await toggle.boundingBox();
-  expect(lang && box && box.x >= lang.x + lang.width).toBeTruthy();
+  await expect(page.locator(".language-trigger:not(.theme-toggle)")).toHaveCount(0);
   await toggle.click();
   expect(await theme(page)).toBe("dark");
   // Los créditos (fondo lima) mantienen texto oscuro.
@@ -92,7 +87,7 @@ test("MODO OSCURO EN LA APP: botón junto al idioma en el sidebar", async ({ pag
   expect(await theme(page)).toBe("dark");
 });
 
-test("MODO OSCURO: header de la landing entra en móvil chico con idioma + modo oscuro", async ({ page }) => {
+test("MODO OSCURO: header de la landing entra en móvil chico con modo oscuro", async ({ page }) => {
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/");
@@ -102,7 +97,7 @@ test("MODO OSCURO: header de la landing entra en móvil chico con idioma + modo 
   }
 });
 
-test("MODO OSCURO: también en páginas con selector de idioma propio (verificar)", async ({ page }) => {
+test("MODO OSCURO: también en páginas sueltas (verificar)", async ({ page }) => {
   await page.goto("/verificar");
   await expect(page.getByRole("button", { name: "Activar modo oscuro" })).toBeVisible();
 });

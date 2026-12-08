@@ -81,13 +81,6 @@ test("VER MIS CAMPAÑAS: ?campaign=<id> en la URL abre esa campaña", async ({ p
   await expect(page.getByRole("button", { name: /Campaña vieja/ })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("VER MIS CAMPAÑAS: en inglés las tarjetas muestran el conteo de propuestas", async ({ page }) => {
-  await mockExistingAccount(page);
-  await page.goto("/en/campanas");
-  await expect(page.getByRole("button", { name: /Cafeterías/ })).toContainText("10 proposals");
-  await expect(page.getByRole("button", { name: /Gimnasios/ })).toContainText("No proposals");
-});
-
 test("VER MIS CAMPAÑAS: proposalCount null (cuenta con muchas propuestas, sin contar) no dice 'Sin propuestas'", async ({ page }) => {
   // repository.ts: más de 10 páginas de propuestas → las campañas sin conteo llegan con proposalCount null.
   await mockExistingAccount(page, campaigns.map((item) => (item.id === "cOld" ? { ...item, proposalCount: null } : item)));

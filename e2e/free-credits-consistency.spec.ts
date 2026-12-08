@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 // Beneficio de registro real: 50 créditos (signupCredits en app/api/auth/register/route.ts).
 const cases = [
   { name: "es", home: "/", register: "/register", text: /50 créditos gratis/ },
-  { name: "en", home: "/en", register: "/en/register", text: /50 free credits/ },
 ];
 
 for (const c of cases) {

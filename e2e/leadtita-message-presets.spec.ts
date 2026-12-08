@@ -43,7 +43,7 @@ const openMessages = async (page: Page, path = "/leadtita", tab = "Mensajes") =>
   await page.getByRole("tab", { name: tab }).click();
 };
 
-test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Agencias) aparecen sin modelos propios, en es y en en", async ({ page }) => {
+test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Agencias) aparecen sin modelos propios", async ({ page }) => {
   await mockApi(page, []);
   await openMessages(page);
   const presets = page.locator("li[data-preset]");
@@ -68,12 +68,6 @@ test("MODELOS PREDEFINIDOS: las 3 plantillas (Desarrollo Web, SaaS, Agencias) ap
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: "test-results/presets-three-es.png" });
-
-  await page.goto("/en/leadtita");
-  await page.getByRole("tab", { name: "Messages" }).click();
-  await expect(page.locator("li[data-preset]")).toHaveCount(3);
-  for (const name of ["Web Development", "SaaS", "Agencies"]) await expect(page.locator("li[data-preset] strong", { hasText: new RegExp(`^${name}$`) })).toBeVisible();
-  await expect(page.locator("li[data-preset]").nth(2).getByText("Marketing, web development and more")).toBeVisible();
 });
 
 test("MODELOS PREDEFINIDOS: sin modelos propios igual aparece 'Desarrollo Web' con badge, contexto y sin editar/borrar", async ({ page }) => {

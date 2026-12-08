@@ -76,15 +76,6 @@ test("EXPLORAR 5 PASOS: sin sesión el paso 5 muestra la prueba y 'Crear cuenta 
   await expect(page.getByRole("heading", { name: "Crea tu cuenta para enviar" })).toBeVisible();
 });
 
-test("EXPLORAR 5 PASOS: con sesión en inglés el botón dice 'Continue'", async ({ page }) => {
-  await mockApi(page, true);
-  await page.goto("/en/explorar");
-  const button = page.locator("main").getByRole("button", { name: "Continue", exact: true });
-  await expect(button).toBeVisible();
-  await expect(button.locator("svg.lucide-arrow-right")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Create free account" })).toHaveCount(0);
-});
-
 test("EXPLORAR 5 PASOS: con sesión el link 'Volver' lleva a /negocios", async ({ page }) => {
   await mockApi(page, true);
   await page.goto("/explorar");

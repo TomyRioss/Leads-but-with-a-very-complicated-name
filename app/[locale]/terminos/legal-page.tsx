@@ -21,7 +21,7 @@ export async function legalMetadata(locale: string, kind: LegalKind): Promise<Me
   return {
     title: `${t("title")} | Leadta`,
     description: t("description"),
-    alternates: { canonical: url, languages: { es: path("es"), en: path("en"), "x-default": path("es") } },
+    alternates: { canonical: url },
     openGraph: { type: "article", siteName: "Leadta", url, title: `${t("title")} | Leadta`, description: t("description") },
   };
 }

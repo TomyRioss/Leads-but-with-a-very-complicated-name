@@ -1,17 +1,10 @@
 import { defineRouting } from "next-intl/routing";
 
-// Claves = carpetas internas de app/[locale]; el resto de las rutas no se traduce y pasa tal cual.
-// Las URLs viejas /en/terminos y /en/privacidad redirigen solas a /en/terms y /en/privacy.
-const pathnames: Record<string, string | { es: string; en: string }> = {
-  "/terminos": { es: "/terminos", en: "/terms" },
-  "/privacidad": { es: "/privacidad", en: "/privacy" },
-};
-
+// Solo español: el inglés está desactivado. proxy.ts redirige /en y /en/* a la ruta española equivalente.
 export const routing = defineRouting({
-  locales: ["es", "en"],
+  locales: ["es"],
   defaultLocale: "es",
   localePrefix: "as-needed",
-  // Sin prefijo siempre es español: sin detección por Accept-Language ni cookie NEXT_LOCALE; el inglés solo con /en explícito.
+  // Sin detección por Accept-Language ni cookie NEXT_LOCALE.
   localeDetection: false,
-  pathnames,
 });

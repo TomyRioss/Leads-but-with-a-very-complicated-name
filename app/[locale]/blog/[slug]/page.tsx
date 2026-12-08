@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { LandingFooter } from "@/app/landing/footer";
-import type { BlogLocale, BlogPost } from "@/lib/blog";
+import type { BlogPost } from "@/lib/blog";
 import { extractHeadings, renderMarkdown } from "@/lib/markdown";
 import { getPublishedPost, listPublishedPosts } from "@/lib/server/blog";
 import { absoluteUrl, BlogCta, JsonLd, PostCard, PostMeta, safeRead, TagList, toBlogLocale } from "../blog-ui";
@@ -25,29 +25,19 @@ export function generateStaticParams() {
   return [{ slug: "__placeholder__" }];
 }
 
-/** Par en el otro idioma: mismo slug publicado en el otro locale (lectura cacheada). */
-async function alternatePost(locale: BlogLocale, slug: string) {
-  const other: BlogLocale = locale === "es" ? "en" : "es";
-  return (await safeRead("alternate", () => getPublishedPost(other, slug), null)) ? other : null;
-}
-
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { locale, slug } = await params;
   const blogLocale = toBlogLocale(locale);
   const post = await safeRead("post", () => getPublishedPost(blogLocale, slug), null);
   if (!post) return { robots: { index: false, follow: false } };
   const url = absoluteUrl(blogLocale, `/blog/${post.slug}`);
-  const other = await alternatePost(blogLocale, post.slug);
   const title = post.seoTitle || post.title;
   const description = post.seoDescription || post.excerpt;
   const images = post.coverUrl ? [{ url: post.coverUrl, alt: post.coverAlt || post.title }] : undefined;
   return {
     title,
     description,
-    alternates: {
-      canonical: url,
-      languages: other ? { [blogLocale]: url, [other]: absoluteUrl(other, `/blog/${post.slug}`), "x-default": absoluteUrl("es", `/blog/${post.slug}`) } : undefined,
-    },
+    alternates: { canonical: url },
     openGraph: { type: "article", url, title, description, siteName: "Leadta", locale: blogLocale === "es" ? "es_AR" : "en_US", images, publishedTime: post.publishedAt ?? undefined, modifiedTime: post.updated, authors: post.authorName ? [post.authorName] : undefined, tags: post.tags },
     twitter: { card: post.coverUrl ? "summary_large_image" : "summary", title, description, images: post.coverUrl ? [post.coverUrl] : undefined },
   };

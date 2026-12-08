@@ -244,12 +244,6 @@ test.describe("desktop", () => {
     expect(state.posts).toEqual([{ id: "notion", scope: "account" }]);
   });
 
-  test("MARKETPLACE MCP: OAuth fallido en inglés", async ({ page }) => {
-    await setup(page);
-    await page.goto("/en/conectores/marketplace/notion?customMcp=error&customMcpScope=account");
-    await expect(page.getByTestId("mcp-oauth-error-account")).toHaveText("Authorization was not completed. Try again.");
-  });
-
   test("MARKETPLACE MCP: botón + conecta rápido eligiendo alcance sin navegar la tarjeta", async ({ page }) => {
     const state = await setup(page);
     await openGrid(page);
@@ -351,17 +345,6 @@ test.describe("desktop", () => {
     await page.goto("/conectores/marketplace/herramienta-inexistente");
     await expect(page.getByText("Este lead se nos escapó")).toBeVisible();
     await expect(page.getByTestId("mcp-capabilities")).toHaveCount(0);
-  });
-
-  test("MARKETPLACE MCP: en inglés", async ({ page }) => {
-    await setup(page);
-    await page.goto("/en/conectores/marketplace");
-    await expect(page.getByRole("heading", { name: "Tool marketplace" })).toBeVisible();
-    await expect(page.getByTestId("mcp-count")).toHaveText("11 tools");
-    await page.getByTestId("mcp-card-notion").getByRole("link").click();
-    await expect(page).toHaveURL(/\/en\/conectores\/marketplace\/notion$/);
-    await expect(page.getByText("What Leadtita can do")).toBeVisible();
-    await expect(page.getByTestId("mcp-scope-account").getByRole("button", { name: /^Connect Notion/ })).toBeVisible();
   });
 });
 

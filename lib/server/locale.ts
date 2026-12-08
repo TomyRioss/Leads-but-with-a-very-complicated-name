@@ -5,7 +5,8 @@ import errorsEs from "../../messages/errors/es.json" with { type: "json" };
 import searchEn from "../../messages/search/en.json" with { type: "json" };
 import searchEs from "../../messages/search/es.json" with { type: "json" };
 
-export type Locale = (typeof routing.locales)[number];
+// Idiomas con catálogo (no es routing.locales): la app solo sirve español, pero el código de contenido conserva "en" tipado.
+export type Locale = "es" | "en";
 type Namespace = "Errors" | "Email" | "Search";
 
 // Solo se cargan los catálogos que usa el servidor (errores, emails y etiquetas de columnas), no los de toda la app.

@@ -5,7 +5,7 @@ type JsonLdNode = { "@type"?: string | string[]; "@graph"?: JsonLdNode[]; [key: 
 const hasType = (node: JsonLdNode, type: string) =>
   Array.isArray(node["@type"]) ? node["@type"].includes(type) : node["@type"] === type;
 
-for (const path of ["/pricing", "/en/pricing"]) {
+for (const path of ["/pricing"]) {
   test(`SEO DE PRICING: JSON-LD DE PLANES Y BREADCRUMB (${path})`, async ({ page }) => {
     await page.goto(path);
     const raw = await page.locator('script[type="application/ld+json"]').allTextContents();
@@ -41,7 +41,7 @@ for (const path of ["/pricing", "/en/pricing"]) {
     await page.goto(path);
     const footer = page.getByRole("contentinfo");
     await expect(footer).toBeVisible();
-    const [terms, privacy] = path.startsWith("/en") ? ["/en/terms", "/en/privacy"] : ["/terminos", "/privacidad"];
+    const [terms, privacy] = ["/terminos", "/privacidad"];
     await expect(footer.locator(`a[href="${terms}"]`).first()).toBeVisible();
     await expect(footer.locator(`a[href="${privacy}"]`).first()).toBeVisible();
   });

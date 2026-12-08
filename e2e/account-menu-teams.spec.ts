@@ -22,12 +22,3 @@ test("IR A EQUIPOS: menú de la cuenta sin Integraciones y con Equipos hacia /te
   await expect(menu.getByRole("menuitem", { name: "Equipos" })).toHaveAttribute("href", "/teams");
   if (process.env.MENU_SHOT) await page.screenshot({ path: process.env.MENU_SHOT });
 });
-
-test("IR A EQUIPOS: en inglés apunta a /en/teams", async ({ page }) => {
-  await mockSession(page);
-  await page.goto("/en/negocios");
-  await page.getByRole("button", { name: user.email }).click();
-  const menu = page.getByRole("menu", { name: user.email });
-  await expect(menu.getByRole("menuitem", { name: "Teams" })).toHaveAttribute("href", "/en/teams");
-  await expect(menu.getByRole("menuitem", { name: "Integrations" })).toHaveCount(0);
-});

@@ -2,7 +2,7 @@
 
 > Leadta is a web app to find local businesses to contact by category and area, analyze their public information and reach them by WhatsApp and Gmail. (ES: Leadta es una app web para encontrar negocios locales por rubro y zona, analizarlos y contactarlos por WhatsApp y Gmail.)
 
-Available in Spanish (default, no URL prefix) and English (under `/en`).
+Available in Spanish only.
 
 ## What it does
 
@@ -19,21 +19,13 @@ Available in Spanish (default, no URL prefix) and English (under `/en`).
 - Growth: US$50 / ARS 75,000 per month. 1,750 credits per month. Monthly limits: 750 WhatsApp messages, 750 emails, 100 scheduled messages.
 - Custom: tailored to volume and channels, agreed directly over WhatsApp from the pricing page.
 
-## Pages (Spanish)
+## Pages
 
 - [Inicio](https://leadta.app/)
 - [Planes y precios](https://leadta.app/pricing)
 - [Blog](https://leadta.app/blog)
 - [Términos](https://leadta.app/terminos)
 - [Privacidad](https://leadta.app/privacidad)
-
-## Pages (English)
-
-- [Home](https://leadta.app/en)
-- [Pricing](https://leadta.app/en/pricing)
-- [Blog](https://leadta.app/en/blog)
-- [Terms](https://leadta.app/en/terminos)
-- [Privacy](https://leadta.app/en/privacidad)
 
 ## MCP
 

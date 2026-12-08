@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 // Sección "Cómo funciona" de la landing: título, descripción y video vertical.
 const CASES = [
   { path: "/", title: "Cómo funciona", description: "En menos de 5 minutos podes contactar tus primeros clientes potenciales y comenzar a vender tú producto." },
-  { path: "/en", title: "How it works", description: "In less than 5 minutes you can contact your first potential customers and start selling your product." },
 ];
 
 for (const { path, title, description } of CASES) {
