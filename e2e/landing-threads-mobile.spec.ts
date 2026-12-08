@@ -26,8 +26,16 @@ async function expectNoThreads(page: Page, loaded: Awaited<ReturnType<typeof loa
   await page.waitForTimeout(1000);
   await expect(page.locator("canvas")).toHaveCount(0);
   await expect(page.locator("[data-threads-static]")).toHaveCount(0);
+  await expect(page.locator("[data-closing-threads]")).toBeHidden();
   expect(loaded.shaderLoaded()).toBe(false);
   expect(loaded.threadImages).toEqual([]);
+}
+
+/** Espacio entre el botón del cierre y el final de la sección (franja de hilos o padding inferior). */
+async function closingBelowButton(page: Page) {
+  const section = page.locator("section[aria-labelledby='lp-closing-title']");
+  const [button, box] = await Promise.all([section.getByRole("link").boundingBox(), section.boundingBox()]);
+  return box!.y + box!.height - (button!.y + button!.height);
 }
 
 test.describe("mobile", () => {
@@ -38,6 +46,10 @@ test.describe("mobile", () => {
   test("landing mobile: sin hilos (ni canvas, ni imagen fija) y sin chunk del shader", async ({ page }) => {
     await asRealBrowser(page);
     await expectNoThreads(page, await loadLanding(page));
+    // Sin franja vacía de hilos bajo el botón: solo el padding inferior de la sección (72px a 390px).
+    const below = await closingBelowButton(page);
+    expect(below).toBeGreaterThanOrEqual(48);
+    expect(below).toBeLessThanOrEqual(120);
   });
 });
 
@@ -50,6 +62,9 @@ test.describe("desktop", () => {
     await expect(page.locator("canvas").first()).toBeAttached();
     expect(loaded.shaderLoaded()).toBe(true);
     await expect(page.locator("[data-threads-static]")).toHaveCount(0);
+    // La franja del cierre se mantiene en escritorio (altura reservada por CSS desde SSR).
+    await expect(page.locator("[data-closing-threads]")).toBeVisible();
+    expect(await closingBelowButton(page)).toBeGreaterThanOrEqual(260 - 24);
   });
 
   test("landing desktop con reduced motion: sin hilos", async ({ page }) => {
