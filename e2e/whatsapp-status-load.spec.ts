@@ -50,6 +50,8 @@ test("CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP): la tarjeta de WhatsApp no mues
 
 test("CONECTAR INTEGRACIONES (GOOGLE / WHATSAPP): si el estado falla de verdad, la tarjeta ofrece Reintentar", async ({ page }) => {
   let calls = 0;
+  // Primeros pasos del sidebar ya completos: no pide el status y no se come las respuestas con error de la tarjeta.
+  await page.addInitScript((id) => localStorage.setItem(`leadta:onboarding-complete:${id}`, "1"), business.id);
   await mockApi(page, async (route) => {
     calls += 1;
     if (calls <= 2) return route.fulfill({ status: 500, json: { error: "boom" } });
