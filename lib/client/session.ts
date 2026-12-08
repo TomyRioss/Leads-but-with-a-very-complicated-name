@@ -28,6 +28,18 @@ let entry: { at: number; value: Promise<SessionResult>; resolved?: SessionResult
 /** Última sesión con usuario conocida (puede estar vieja): la cuenta y los créditos del sidebar se pintan ya, sin esqueleto. */
 let lastKnown: { email: string; credits: number } | null = null;
 const listeners = new Set<() => void>();
+/** Cuenta de la última respuesta definitiva de la sesión (null = sin sesión). `accountEpoch` sube cada vez que una cuenta conocida deja de serlo. */
+let knownUserId: string | null = null;
+let accountEpoch = 0;
+
+/** Una cuenta conocida cambió por otra o se cerró: todo lo que una pantalla guardó en memoria de esa cuenta debe descartarse. */
+function trackAccount(userId: string | null) {
+  if (knownUserId !== null && userId !== knownUserId) {
+    accountEpoch += 1;
+    listeners.forEach((listener) => listener());
+  }
+  knownUserId = userId;
+}
 
 function setLastKnown(user: { email: string; credits: number } | null) {
   if (user?.email === lastKnown?.email && user?.credits === lastKnown?.credits) return;
@@ -42,6 +54,7 @@ async function fetchSession(): Promise<SessionResult> {
   const user: SessionUser | null = payload.user ?? null;
   // Only a definitive answer (signed in, or signed out) moves Leadtita's local history; server errors leave it alone.
   if (response.ok || response.status === 401) {
+    trackAccount(user ? String(user.id) : null);
     syncHistoryOwner(user ? String(user.id) : null);
     setOwner(user ? String(user.id) : null); // caché SWR de Lead Suite: aislada por usuario
     setLastKnown(user ? toSidebarUser(user) : null);
@@ -91,6 +104,7 @@ const subscribeSession = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+const readAccountEpoch = () => accountEpoch;
 const readSidebarUser = () => lastKnown;
 const serverSidebarUser = () => null;
 
@@ -100,6 +114,14 @@ const serverSidebarUser = () => null;
  */
 export function useSidebarUser() {
   return useSyncExternalStore(subscribeSession, readSidebarUser, serverSidebarUser);
+}
+
+/**
+ * Número que cambia cuando la cuenta de esta pestaña cambia o se cierra (otra pestaña inició sesión con otra cuenta, logout).
+ * Usarlo como `key` de una pantalla con estado en memoria por cuenta (el chat de Leadtita) la remonta vacía.
+ */
+export function useAccountEpoch() {
+  return useSyncExternalStore(subscribeSession, readAccountEpoch, () => 0);
 }
 
 /** Mientras el sidebar está montado: revalida al volver el foco/visibilidad y al cambiar de negocio activo (los créditos son del negocio). */
@@ -153,6 +175,8 @@ export function resetPlanName() {
 
 /** Call on login, logout, or any account change. */
 export function invalidateSession() {
+  trackAccount(null);
+  syncHistoryOwner(null); // el historial de Leadtita de esta cuenta no sobrevive a un logout/cambio de cuenta
   entry = null;
   resetPlanName();
   setLastKnown(null);
