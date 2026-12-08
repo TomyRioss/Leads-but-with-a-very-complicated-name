@@ -8,7 +8,9 @@
   background: var(--ash-50);
   color: var(--ink);
   overflow: hidden;
+  --ls-chat-danger: #b42318; /* rojo local de errores (AA sobre claro); --error global queda ceniza */
 }
+:root[data-theme="dark"] .ls-chat { --ls-chat-danger: #ff8f84; }
 
 
 .ls-chat__log {
@@ -76,7 +78,7 @@
 .ls-chat__tool-progress-icon.is-failed { color: var(--ash-800); }
 .ls-chat__tool-symbol { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 18px; color: var(--ash-700); }
 .ls-chat__draft-batch-send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; color: var(--muted); font-size: 12px; }
-.ls-chat__draft-batch-send [role="alert"] { color: var(--ash-800); }
+.ls-chat__draft-batch-send [role="alert"] { color: var(--ls-chat-danger); }
 .ls-chat__tool-progress-active { padding: 3px 0 0 38px; }
 
 .ls-chat__error {
@@ -85,9 +87,10 @@
   gap: 8px;
   margin: 0 16px 8px;
   padding: 8px 12px;
-  border: 1px solid var(--ash-700);
+  border: 1px solid var(--ls-chat-danger);
   border-radius: 8px;
-  background: var(--ash-200);
+  background: color-mix(in srgb, var(--ls-chat-danger) 9%, var(--paper));
+  color: var(--ls-chat-danger);
   font-size: 13px;
 }
 .ls-chat__error button {
@@ -103,7 +106,7 @@
   cursor: pointer;
   text-decoration: underline;
 }
-.ls-chat__error--context { flex-wrap: wrap; align-items: flex-start; padding: 12px 14px; border-color: var(--lime-dark); background: var(--paper); }
+.ls-chat__error--context { flex-wrap: wrap; align-items: flex-start; padding: 12px 14px; border-color: var(--lime-dark); background: var(--paper); color: var(--ink); }
 .ls-chat__error--context > svg { flex: none; margin-top: 2px; color: var(--lime-dark); }
 .ls-chat__error--context > span { flex: 1 1 260px; line-height: 1.45; }
 .ls-chat__error--context strong { display: block; color: var(--ink); }
@@ -547,7 +550,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__action-status.is-done svg { color: var(--lime-dark); }
 .ls-chat__action.is-cancelled { box-shadow: none; }
 .ls-chat__action.is-cancelled > :not(.ls-chat__action-foot) { opacity: 0.55; }
-.ls-chat__action-error { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.ls-chat__action-error { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ls-chat-danger); font-size: 13.5px; font-weight: 600; }
 .ls-chat__action-error svg, .ls-chat__credit-warning svg { flex: none; }
 .ls-chat__credit-warning { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid var(--ash-300); border-radius: 10px; background: var(--ash-50); color: var(--ash-900); font-size: 13px; line-height: 1.45; }
 .ls-chat__error-link { color: var(--ink); font-weight: 650; text-decoration: underline; text-decoration-color: var(--lime-dark); text-underline-offset: 3px; white-space: nowrap; }
@@ -655,7 +658,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__draft-model-star:focus-visible { outline: 2px solid var(--ash-700); outline-offset: 2px; }
 .ls-chat__draft-model-star:disabled { opacity: .6; cursor: wait; }
 .ls-chat__draft-send-hint, .ls-chat__draft-send-error { color: var(--ash-600); font-size: 12px; line-height: 1.4; }
-.ls-chat__draft-send-error { color: var(--ash-800); }
+.ls-chat__draft-send-error { color: var(--ls-chat-danger); }
 
 /* ───────── Opciones de lead (máx. 3) ───────── */
 .ls-chat__options { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
@@ -764,6 +767,7 @@ a.ls-chat__error-primary:focus-visible { outline: 2px solid var(--ink); outline-
 .ls-chat__draft-batch-picker > span { color: var(--ash-700); font-size: 12px; font-weight: 650; }
 .ls-chat__result-status { margin: 0; color: var(--ash-700); font-size: 13px; font-weight: 600; }
 .ls-chat__result-status:empty { display: none; }
+.ls-chat__result-status--error { color: var(--ls-chat-danger); }
 .ls-chat a:focus-visible { outline: 3px solid var(--ash-950); outline-offset: 2px; }
 @media (max-width: 640px) {
   .ls-chat__result { padding: 14px; }
