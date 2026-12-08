@@ -44,11 +44,16 @@ export const findPlan = (plans: readonly Plan[], id: string) => plans.find((plan
  * Transitional fallback until the external catalog is wired in (see the PocketBase proposal
  * sent with ORQ-1-0044). Existing callers still import these; new code must use the Plan helpers above.
  */
+/** PocketBase user id allowed to check out the private "test" plan. Empty = nobody can (plansForUser ignores empty ids). */
+export const TEST_PLAN_USER_ID = "";
+
 const growthLimits: PlanLimits = { whatsappMonthly: 750, emailMonthly: 750, scheduledMonthly: 100 };
 
 export const subscriptionPlans: readonly Plan[] = [
   { id: "starter", name: "Starter", priceUsd: 15, priceArs: 25_000, credits: 350, limits: { whatsappMonthly: 150, emailMonthly: 150, scheduledMonthly: 20 }, featured: false, visibility: "public", period: PLAN_PERIOD },
   { id: "growth", name: "Growth", priceUsd: 50, priceArs: 75_000, credits: 1_750, limits: growthLimits, featured: true, visibility: "public", period: PLAN_PERIOD },
+  // Prueba: 20 ARS/month to test real Mercado Pago purchases + Meta Purchase. Private: only TEST_PLAN_USER_ID can check it out.
+  { id: "test", name: "Prueba", priceUsd: 0.02, priceArs: 20, credits: 10, limits: { whatsappMonthly: 10, emailMonthly: 10, scheduledMonthly: 2 }, featured: false, visibility: "private", userId: TEST_PLAN_USER_ID, period: PLAN_PERIOD },
 ];
 
 /** Accounts without an active plan (unchanged pre-plan behavior): 10 schedules count every channel; no monthly email cap. */
@@ -58,7 +63,7 @@ export const UNKNOWN_PLAN_LIMITS = growthLimits;
 /** Max owned businesses without an active plan. */
 export const FREE_BUSINESS_LIMIT = 1;
 /** Max owned businesses per plan id. A plan not listed here (legacy, Custom) is unlimited. */
-export const PLAN_BUSINESS_LIMITS: Readonly<Record<string, number>> = { starter: 3, growth: 5 };
+export const PLAN_BUSINESS_LIMITS: Readonly<Record<string, number>> = { starter: 3, growth: 5, test: 1 };
 /** planId null = no active plan. Infinity = no cap. */
 export const businessLimitForPlan = (planId: string | null): number =>
   planId === null ? FREE_BUSINESS_LIMIT : (PLAN_BUSINESS_LIMITS[planId] ?? Infinity);
