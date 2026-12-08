@@ -11,6 +11,7 @@ export const routing = defineRouting({
   locales: ["es", "en"],
   defaultLocale: "es",
   localePrefix: "as-needed",
-  localeDetection: true,
+  // Sin prefijo siempre es español: sin detección por Accept-Language ni cookie NEXT_LOCALE; el inglés solo con /en explícito.
+  localeDetection: false,
   pathnames,
 });
