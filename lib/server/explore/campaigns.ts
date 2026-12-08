@@ -77,12 +77,26 @@ async function campaignsOnce(product: ExploreProduct, competitors: ExploreCompet
   return campaigns;
 }
 
-/** Step 3 with one retry: the cheapest provider sometimes answers a placeholder item (empty strings) that normalizes to nothing. */
+/** Parse/empty-output errors and 5xx are worth one more call; a timeout or abort is not (each retry is a full paid call). */
+function isTransientError(error: unknown) {
+  if (!(error instanceof Error) || error.name === "TimeoutError" || error.name === "AbortError") return false;
+  if (error instanceof SyntaxError) return true;
+  return /^(OpenRouter responded 5\d\d|model response is not JSON|empty model response)/.test(error.message);
+}
+
+/**
+ * Step 3 with one retry: the cheapest provider sometimes answers a placeholder item (empty strings) that normalizes to nothing,
+ * or unparsable/empty output (prod 2026-12-08: "model response is not JSON" once, step failed with no retry).
+ */
 export async function runCampaigns(product: ExploreProduct, competitors: ExploreCompetitors, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreCampaign[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) live?.reset();
-    const campaigns = await campaignsOnce(product, competitors, locale, live);
-    if (campaigns.length) return campaigns;
+    try {
+      const campaigns = await campaignsOnce(product, competitors, locale, live);
+      if (campaigns.length) return campaigns;
+    } catch (error) {
+      if (attempt || !isTransientError(error)) throw error;
+    }
   }
   throw new Error("campaigns: empty result");
 }
