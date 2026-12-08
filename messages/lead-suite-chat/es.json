@@ -701,6 +701,7 @@
       "noAccount": "Sin cuenta",
       "businessNotEnabled": "El dueño del negocio no habilitó su cuenta para vendedores: conecta la tuya.",
       "businessNotConnected": "La cuenta del negocio no está conectada: usa la tuya.",
+      "businessConnected": "Cuenta del negocio conectada",
       "ownConnected": "Mi cuenta conectada",
       "ownDisconnected": "Mi cuenta sin conectar",
       "connect": "Conectar",

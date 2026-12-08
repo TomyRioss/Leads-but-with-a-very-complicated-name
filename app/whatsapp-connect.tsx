@@ -25,7 +25,7 @@ class HttpError extends Error {
 }
 
 /** Only the last 4 digits stay visible. */
-const maskPhone = (phone: string) => {
+export const maskPhone = (phone: string) => {
   const digits = phone.replace(/\D/g, "");
   return digits.length > 4 ? `•••• ${digits.slice(-4)}` : digits;
 };

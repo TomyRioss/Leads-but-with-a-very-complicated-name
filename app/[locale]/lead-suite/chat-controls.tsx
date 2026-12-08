@@ -14,7 +14,7 @@ import { SellerAccounts, type AccountsPayload } from "./seller-accounts";
 export type LeadtitaMode = "seller" | "generator" | "planner";
 export type LeadtitaSalesChannel = "whatsapp" | "gmail" | null;
 
-type WhatsAppStatus = { configured: boolean; status: "disconnected" | "connecting" | "qr" | "connected" };
+type WhatsAppStatus = { configured: boolean; status: "disconnected" | "connecting" | "qr" | "connected"; phone?: string | null };
 type GoogleStatus = { configured: boolean; email?: string; features?: { gmail?: boolean } };
 type Props = {
   /** Connection per channel: true/false when known, null while loading or when the channel isn't offered here. */
@@ -158,7 +158,7 @@ export function ChannelsControl({ onChannelsChange }: Props) {
                 {disconnectRow("gmail")}
             </div>
             ) : null}
-            {isSeller && accounts ? <SellerAccounts accounts={accounts} onChanged={() => setStatusReload((value) => value + 1)} /> : null}
+            {isSeller && accounts ? <SellerAccounts accounts={accounts} businessLabels={{ whatsapp: waStatus?.status === "connected" ? waStatus.phone ?? "" : "", gmail: googleStatus?.features?.gmail ? googleStatus.email ?? "" : "" }} onChanged={() => setStatusReload((value) => value + 1)} /> : null}
             {connectView === "whatsapp" ? <div className="ls-chat__sales-connect-view"><WhatsAppConnectCard compact /></div> : null}
             {connectView === "gmail" ? <div className="ls-chat__sales-connect-view"><p>{t("salesGmailConnectHint")}</p><GoogleFeatureConnectButton feature="gmail" returnTo="/leadtita" className="gdrive-primary" /></div> : null}
           </Popover>
