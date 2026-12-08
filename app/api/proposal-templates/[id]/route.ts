@@ -14,8 +14,8 @@ export async function PATCH(request: Request, context: Context) {
   return withTemplates(request, "template edit", async (user) => {
     if (writeLimited(user.id)) return json({ error: "rate_limited" }, 429);
     if (!isRecordId(id)) return json({ error: "not_found" }, 404);
-    // Editar plantillas = business_config (owner y admin). La plantilla tiene que ser del negocio activo y del dueño.
-    const grant = await guardActive(user.id, "business_config");
+    // Editar y borrar plantillas: cualquier miembro del negocio activo (owner, admin, vendedor). La plantilla tiene que ser del negocio activo y del dueño.
+    const grant = await guardActive(user.id);
     if (!grant.ok) return json({ error: grant.code === "no_active_business" ? "not_found" : grant.code }, grant.code === "no_active_business" ? 404 : grant.status);
     const ownerId = grant.scope.userId;
     const current = await getTemplate(ownerId, id);
@@ -32,7 +32,7 @@ export async function DELETE(request: Request, context: Context) {
   return withTemplates(request, "template delete", async (user) => {
     if (writeLimited(user.id)) return json({ error: "rate_limited" }, 429);
     if (!isRecordId(id)) return json({ error: "not_found" }, 404);
-    const grant = await guardActive(user.id, "business_config");
+    const grant = await guardActive(user.id);
     if (!grant.ok) return json({ error: grant.code === "no_active_business" ? "not_found" : grant.code }, grant.code === "no_active_business" ? 404 : grant.status);
     const ownerId = grant.scope.userId;
     const current = await getTemplate(ownerId, id);
