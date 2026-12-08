@@ -45,7 +45,7 @@ export const findPlan = (plans: readonly Plan[], id: string) => plans.find((plan
  * sent with ORQ-1-0044). Existing callers still import these; new code must use the Plan helpers above.
  */
 /** PocketBase user id allowed to check out the private "test" plan. Empty = nobody can (plansForUser ignores empty ids). */
-export const TEST_PLAN_USER_ID = "68nf1u1buxe7bwo";
+export const TEST_PLAN_USER_ID = "";
 
 const growthLimits: PlanLimits = { whatsappMonthly: 750, emailMonthly: 750, scheduledMonthly: 100 };
 
