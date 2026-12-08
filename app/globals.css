@@ -719,3 +719,17 @@ td.analysis-cell:has(.has-pain-tags) { height: auto; padding-top: 8px; padding-b
   :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-trigger { padding: 0 12px; }
   :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-code, :is(.side-nav[data-collapsed="true"], html[data-side-nav-boot-collapsed] .side-nav:not([data-collapsed])) .side-nav-foot .language-chevron { display: none; }
 }
+
+/* Pantallas bajas (< 800px de alto): menú más denso para que todo, con la fila de Primeros pasos, entre sin scroll. A 800+ no cambia nada. */
+@media (min-width: 901px) and (max-height: 799px) {
+  .side-nav-head { min-height: 56px; }
+  .side-nav-panel { gap: 8px; padding-bottom: 12px; }
+  .side-nav-item { min-height: 38px; }
+  .side-nav-featured { min-height: 42px; }
+  .side-nav-list > li:first-child { margin-bottom: 6px; padding-bottom: 8px; }
+}
+@media (max-width: 900px) and (max-height: 799px) {
+  .side-nav[data-open="true"] .side-nav-panel { gap: 8px; padding-bottom: 8px; }
+  .side-nav-item { min-height: 38px; }
+  .side-nav-list > li:first-child { margin-bottom: 6px; padding-bottom: 8px; }
+}

@@ -9,8 +9,7 @@ const BEFORE = { businessToAccount: 26, menuGap: 2, dividerToLeadtita: 12 };
 test.use({ viewport: { width: 1440, height: 800 } });
 
 async function mockSession(page: Page) {
-  // Primeros pasos plegados: este test mide el espaciado del menú, no la sección de onboarding.
-  await page.addInitScript(() => localStorage.setItem("leadta.sideOnboardingOpen", "0"));
+  // Primeros pasos: los status vacíos ({}) no confirman nada y la fila no se muestra; las medidas la excluyen igual.
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
   await page.route(/\/api\/businesses(\?|$)/, (route) => route.fulfill({ json: { businesses: [business] } }));
