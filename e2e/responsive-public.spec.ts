@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Páginas públicas sin desborde horizontal en móvil, tablet y desktop.
 const WIDTHS = [360, 768, 1280];
-const ROUTES = ["/", "/en", "/pricing", "/blog", "/terminos", "/privacidad", "/no-existe"];
+const ROUTES = ["/", "/pricing", "/blog", "/terminos", "/privacidad", "/no-existe"];
 
 // Filtra las recargas completas del HMR de `next dev`: si otro proceso edita archivos, la recarga rompe la medición.
 test.beforeEach(async ({ page }) => {

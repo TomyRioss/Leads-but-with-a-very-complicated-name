@@ -27,17 +27,13 @@ test("VER LLMS-FULL.TXT", async ({ request }) => {
   expect(body).not.toMatch(/google maps/i);
 });
 
-test("LANDING CONSERVA CANONICAL Y HREFLANG", async ({ page }) => {
+test("LANDING CONSERVA CANONICAL SIN HREFLANG", async ({ page }) => {
   await page.goto("/");
   const head = page.locator("head");
   const canonical = head.locator('link[rel="canonical"]');
   await expect(canonical).toHaveCount(1);
   await expect(canonical).toHaveAttribute("href", /^https?:\/\/[^/]+\/?$|^\/$/);
-  await expect(head.locator('link[rel="alternate"][hreflang="es"]')).toHaveCount(1);
-  const en = head.locator('link[rel="alternate"][hreflang="en"]');
-  await expect(en).toHaveCount(1);
-  await expect(en).toHaveAttribute("href", /\/en$/);
-  await expect(head.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveCount(1);
+  await expect(head.locator('link[rel="alternate"][hreflang]')).toHaveCount(0);
   await expect(head.locator('link[rel="alternate"][type="text/markdown"]')).toHaveAttribute("href", /\/llms-full\.txt$/);
 });
 

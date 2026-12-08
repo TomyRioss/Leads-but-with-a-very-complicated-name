@@ -79,8 +79,6 @@ test("META PIXEL: Subscribe y Purchase una sola vez al volver de Mercado Pago au
 test("META PIXEL: la política de privacidad menciona Meta Pixel", async ({ page }) => {
   await page.goto("/privacidad");
   await expect(page.getByText("Meta Pixel").first()).toBeVisible();
-  await page.goto("/en/privacy");
-  await expect(page.getByText("Meta Pixel").first()).toBeVisible();
 });
 
 // EVENTOS DE EMBUDO. Todo con stub de fbq, sin red real y sin escribir en PocketBase: no se crean cuentas ni negocios.

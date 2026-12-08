@@ -64,7 +64,8 @@ function readXlsxRows(buffer: Buffer): string[][] {
 }
 
 test.describe("pipeline de exportación", () => {
-  for (const locale of ["es", "en"] as const) {
+  // El inglés está desactivado: resolveLocale siempre devuelve español.
+  for (const locale of ["es"] as const) {
     test(`EXPORTAR LEADS CSV/XLSX: ${locale} exporta solo las 7 columnas en orden`, async () => {
       const table = buildExportTable(requestFor(locale), leads);
       expect(table.columns.map((column) => column.label)).toEqual(HEADERS[locale]);

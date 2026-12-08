@@ -8,7 +8,7 @@ const history = [
   { id: 2, role: "assistant", content: "Hola, ¿en qué te ayudo?", at: 2 },
 ];
 
-async function open(page: Page, options: { name?: string; withHistory?: boolean; path?: string } = {}) {
+async function open(page: Page, options: { name?: string; withHistory?: boolean } = {}) {
   const user = { ...baseUser, name: options.name ?? baseUser.name };
   const chatRequests: string[] = [];
   await page.addInitScript(({ user, history, withHistory }) => {
@@ -33,7 +33,7 @@ async function open(page: Page, options: { name?: string; withHistory?: boolean;
     if (path.startsWith("/api/leadtita/conversations")) return json({ ok: true });
     return json({}, 404);
   });
-  await page.goto(options.path ?? "/leadtita");
+  await page.goto("/leadtita");
   return { chatRequests };
 }
 
@@ -66,13 +66,9 @@ test.describe("ESTADO VACÍO DE LEADTITA", () => {
     expect(composer.y + composer.height).toBeLessThan(chat.y + chat.height - 100);
   });
 
-  test("sin nombre el saludo es genérico; en inglés se traduce", async ({ page }) => {
+  test("sin nombre el saludo es genérico", async ({ page }) => {
     await open(page, { name: "" });
     await expect(page.locator(".ls-chat__greeting")).toHaveText("Hola, ¿cómo te ayudo?");
-    const english = await page.context().newPage();
-    await open(english, { path: "/en/leadtita" });
-    await expect(english.locator(".ls-chat__greeting")).toHaveText("Hi Lucía, how can I help?");
-    await expect(chips(english)).toHaveCount(4);
   });
 
   test("móvil 390px: los chips envuelven sin scroll horizontal y el compositor queda visible", async ({ page }) => {

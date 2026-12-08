@@ -17,12 +17,6 @@ test("LOGIN NO INDEXABLE PERO SEGUIBLE", async ({ page }) => {
   expect(await robots.getAttribute("content")).not.toMatch(/nofollow/);
 });
 
-test("SITEMAP INCLUYE /en", async ({ request }) => {
-  const res = await request.get("/sitemap.xml");
-  expect(res.ok()).toBe(true);
-  expect(await res.text()).toMatch(/<loc>[^<]*\/en<\/loc>/);
-});
-
 test("ROBOTS NOMBRA GPTBOT Y BLOQUEA /api/", async ({ request }) => {
   const res = await request.get("/robots.txt");
   expect(res.ok()).toBe(true);
@@ -31,9 +25,11 @@ test("ROBOTS NOMBRA GPTBOT Y BLOQUEA /api/", async ({ request }) => {
   expect(body).toContain("Disallow: /api/");
 });
 
-test("LOGO EN /en/pricing VUELVE A /en", async ({ page }) => {
-  await page.goto("/en/pricing");
-  await expect(
-    page.getByRole("banner").getByRole("link", { name: "Leadta, inicio" }),
-  ).toHaveAttribute("href", "/en");
+test("SITEMAP SOLO EN ESPAÑOL", async ({ request }) => {
+  const res = await request.get("/sitemap.xml");
+  expect(res.ok()).toBe(true);
+  const body = await res.text();
+  expect(body).not.toMatch(/<loc>[^<]*\/en(\/[^<]*)?<\/loc>/);
+  expect(body).not.toContain("hreflang");
+  expect(body).not.toContain("xhtml:link");
 });

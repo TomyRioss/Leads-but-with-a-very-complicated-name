@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   return {
     title: t("pageTitle"),
     description: t("metaDescription"),
-    alternates: { canonical: url, languages: { es: "/pricing", en: "/en/pricing", "x-default": "/pricing" } },
+    alternates: { canonical: url },
     openGraph: { type: "website", siteName: "Leadta", url, title: t("pageTitle"), description: t("metaDescription"), locale: locale === "es" ? "es_AR" : "en_US" },
   };
 }

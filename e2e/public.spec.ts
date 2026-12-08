@@ -8,8 +8,6 @@ test("VER LANDING", async ({ page }) => {
 test("HERO DE LANDING PROMETE 25 CLIENTES POTENCIALES", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("25 clientes potenciales");
-  await page.goto("/en");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("25 potential clients");
 });
 
 test("IR A PLANES DESDE LANDING", async ({ page }) => {
@@ -19,8 +17,6 @@ test("IR A PLANES DESDE LANDING", async ({ page }) => {
   await expect(nav.getByRole("link", { name: "Blog" })).toHaveCount(0);
   await nav.getByRole("link", { name: "Precios" }).click();
   await expect(page).toHaveURL(/\/pricing$/);
-  await page.goto("/en");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Pricing" })).toBeVisible();
 });
 
 test("IR A BLOG DESDE LANDING", async ({ page }) => {
@@ -53,38 +49,11 @@ test("VERIFICACIÓN DE SEGURIDAD EN LOGIN", async ({ page }) => {
   await expect(error).toHaveCSS("color", "rgb(217, 45, 32)");
 });
 
-test("CAMBIAR IDIOMA", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
-  await page.getByRole("option", { name: "English" }).click();
-  await expect(page).toHaveURL(/\/en$/);
-});
-
 test("LINKS LEGALES DEL FOOTER", async ({ page }) => {
   await page.goto("/");
   const footer = page.getByRole("contentinfo");
   await expect(footer.getByRole("link", { name: "Términos y condiciones" })).toHaveAttribute("href", "/terminos");
   await expect(footer.getByRole("link", { name: "Política de privacidad" })).toHaveAttribute("href", "/privacidad");
-});
-
-test("LINKS LEGALES DEL FOOTER EN INGLÉS", async ({ page }) => {
-  await page.goto("/en");
-  const footer = page.getByRole("contentinfo");
-  await expect(footer.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "/en/terms");
-  await expect(footer.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/en/privacy");
-});
-
-test("CAMBIAR IDIOMA SIN RECARGAR EL DOCUMENTO", async ({ page }) => {
-  await page.goto("/en/terms");
-  await page.evaluate(() => { (window as unknown as { __kept: boolean }).__kept = true; });
-  await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
-  await page.getByRole("option", { name: /Español/ }).click();
-  await expect(page).toHaveURL(/\/terminos$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Términos");
-  expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
-  await page.getByRole("banner").getByRole("button", { name: /idioma|language/i }).click();
-  await page.getByRole("option", { name: "English" }).click();
-  await expect(page).toHaveURL(/\/en\/terms$/);
 });
 
 test("VER PLANES Y PRECIOS", async ({ page }) => {
@@ -130,17 +99,21 @@ test("VER PRIVACIDAD", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
-test("VER TÉRMINOS Y PRIVACIDAD EN INGLÉS", async ({ page, request }) => {
-  expect((await page.goto("/en/terms"))?.status()).toBe(200);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/en\/terms$/);
-  expect((await page.goto("/en/privacy"))?.status()).toBe(200);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  for (const [old, next] of [["/en/terminos", "/en/terms"], ["/en/privacidad", "/en/privacy"]]) {
-    const response = await request.get(old, { maxRedirects: 0 });
-    expect(response.status()).toBe(308);
-    expect(response.headers().location).toMatch(new RegExp(`${next}$`));
+test("INGLÉS DESACTIVADO: /en Y /en/* REDIRIGEN A LA RUTA ESPAÑOLA", async ({ request }) => {
+  for (const [from, to] of [["/en", "/"], ["/en/pricing", "/pricing"], ["/en/terms", "/terminos"], ["/en/privacy", "/privacidad"], ["/en/terminos", "/terminos"], ["/en/blog", "/blog"]]) {
+    const response = await request.get(from, { maxRedirects: 0 });
+    expect(response.status(), from).toBe(308);
+    expect(new URL(response.headers().location, "http://localhost").pathname, from).toBe(to);
   }
+  const query = await request.get("/en/pricing?x=1", { maxRedirects: 0 });
+  expect(query.headers().location).toBe("/pricing?x=1");
+});
+
+test("SIN SELECTOR DE IDIOMA", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /idioma|language/i })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "English" })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("button", { name: /modo (oscuro|claro)|dark|light/i })).toHaveCount(1);
 });
 
 test("PÁGINA 404", async ({ page }) => {
@@ -204,20 +177,4 @@ test("CORREGIR DATOS DEL PASO 1", async ({ request }) => {
   // Sin cookie de corrida no se escribe nada (el entorno e2e usa producción).
   const res = await request.patch("/api/explore", { data: { summary: "Prueba", location: "Argentina" } });
   expect(res.status()).toBe(404);
-});
-
-test("TEMA OSCURO SOBREVIVE AL CAMBIO DE IDIOMA", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
-  });
-  await page.addInitScript(() => localStorage.setItem("leadta-theme", "dark"));
-  await page.goto("/pricing");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Cambiar idioma a inglés" }).first().click();
-  await page.getByRole("option", { name: "English" }).click();
-  await expect(page).toHaveURL(/\/en\/pricing$/);
-  await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(errors.filter((e) => e.includes("script tag"))).toEqual([]);
 });

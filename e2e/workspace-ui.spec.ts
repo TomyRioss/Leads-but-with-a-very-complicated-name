@@ -181,13 +181,6 @@ test("ENVIAR PROPUESTA: sin WhatsApp conectado lleva a Integraciones", async ({ 
   await expect(page.getByRole("link", { name: "Ir a Integraciones" })).toHaveAttribute("href", "/integraciones");
 });
 
-test("MIS NEGOCIOS en inglés", async ({ page }) => {
-  await mockWorkspace(page);
-  await page.goto("/en/negocios");
-  await expect(page.getByRole("heading", { name: "My businesses" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "View campaigns" })).toBeVisible();
-});
-
 test("CAMBIAR NEGOCIO ACTIVO: label \"Espacio de Trabajo\" sobre el selector, nombre accesible y oculto al colapsar", async ({ page }) => {
   await mockWorkspace(page);
   await page.goto("/negocios");
@@ -205,14 +198,6 @@ test("CAMBIAR NEGOCIO ACTIVO: label \"Espacio de Trabajo\" sobre el selector, no
   await expect(trigger).toBeVisible();
   await nav.getByRole("button", { name: "Expandir menú lateral" }).click();
   await expect(label).toBeVisible();
-});
-
-test("CAMBIAR NEGOCIO ACTIVO: label en inglés", async ({ page }) => {
-  await mockWorkspace(page);
-  await page.goto("/en/negocios");
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByText("Workspace", { exact: true })).toBeVisible();
-  await expect(nav.getByRole("button", { name: "Workspace: Loruppa", exact: true })).toBeVisible();
 });
 
 test("CAMBIAR NEGOCIO ACTIVO: label en móvil (390)", async ({ page }) => {

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 // Solo lectura: ningún request escribe en PocketBase.
 test.use({ javaScriptEnabled: false });
 
-for (const [route, label] of [["/pricing", "Cargando"], ["/en/pricing", "Loading"]] as const) {
+for (const [route, label] of [["/pricing", "Cargando"]] as const) {
   test(`PANTALLA DE CARGA: ${route} muestra logo, spinner y role=status`, async ({ page }) => {
     await page.goto(route);
     const screen = page.getByRole("status").filter({ hasText: label });
