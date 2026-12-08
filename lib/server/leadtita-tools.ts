@@ -710,7 +710,7 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
   const since = new Date(payload.iat).toISOString();
   // Fingerprint of this exact signed card: a replay of it finds its own batch, a sibling card doesn't.
   const cardKey = createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 32);
-  const { owner } = await changeOwner(userId);
+  const { owner, scope: changeScope } = await changeOwner(userId);
 
   if (payload.kind === "import_leads" || payload.kind === "import_contacts") return applyImport(userId, payload, payload.kind === "import_leads" ? await cardScope(userId, extra) : undefined);
   if (payload.kind === "unsave_saved_leads") {
@@ -729,7 +729,7 @@ export async function applyLeadtitaChange(userId: string, payload: PendingPayloa
     const brief = await getLeadPainBrief(owner, payload.leadId);
     if (!brief) throw new Error("Lead not found.");
     // No focus on the card = the user's service (what /api/analysis falls back to), so the replay guard compares the real focus.
-    const focus = typeof extra.focus === "string" && extra.focus ? extra.focus : await activeServiceOffering(userId);
+    const focus = typeof extra.focus === "string" && extra.focus ? extra.focus : await activeServiceOffering(userId, changeScope);
     // Replayed card: the lead was already analyzed with this focus, don't run (or count) it again.
     if (brief.analyzed && brief.focus === focus) return { kind: payload.kind, leadName: brief.lead.name, summary: { tags: brief.tags } };
     okBody(await (await useCases.analysis())(await sessionUser(userId), { batchId: extra.batchId, action: "pain_points", leadId: payload.leadId, focus }, { locale: call.locale }));
