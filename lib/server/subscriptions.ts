@@ -1,6 +1,6 @@
 import { findPlan, plansForUser, subscriptionPlans } from "@/lib/plans";
 import { sendSubscriptionReceiptEmail } from "@/lib/server/email";
-import { sendMetaPurchase, type MetaRequestContext } from "@/lib/server/meta-capi";
+import { logMeta, metaUserDataPresence, sendMetaPurchase, type MetaRequestContext } from "@/lib/server/meta-capi";
 import { PocketBaseRequestError, pocketBaseFetch } from "@/lib/server/pocketbase";
 import {
   createPreapproval,
@@ -167,20 +167,38 @@ export function isAlreadyClaimed(error: unknown) {
   return error instanceof PocketBaseRequestError && error.status === 400 && error.detail.includes("validation_not_unique");
 }
 
+/** One structured JSON line ("[mp-webhook] {...}") per webhook step, for Vercel logs. Fields must never hold secrets or personal data. */
+export function logMpWebhook(level: "info" | "error", step: string, fields: Record<string, unknown> = {}) {
+  console[level](`[mp-webhook] ${JSON.stringify({ step, ...fields })}`);
+}
+
 /**
  * Conversions API Purchase of a credited charge, deduplicated with the browser Purchase: the first charge of a subscription uses
  * event_id "sub_<preapproval id>" (what the browser sends after the checkout), renewals use "pay_<payment id>".
  * "First" = no other subscription_payments row for this subscription besides the one just claimed. Never throws and never fails the webhook.
  */
 async function reportPurchase(row: SubscriptionRow, claimId: string, paymentId: string, amount: number, currency: string, user: { email?: string; phone?: string }) {
+  const ids = { subscriptionId: row.id, paymentId, preapprovalId: preapprovalIdOf(row.external_reference) ?? null, planId: row.plan_id };
   try {
-    if (!Number.isFinite(amount) || amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      logMeta("info", "purchase_skipped", { ...ids, reason: "bad_amount", amount: Number.isFinite(amount) ? amount : null });
+      return;
+    }
     const params = new URLSearchParams({ filter: `subscription = ${q(row.id)} && id != ${q(claimId)}`, perPage: "1", skipTotal: "1", fields: "id" });
-    const earlier = (await pocketBaseFetch<{ items: { id: string }[] }>(`/api/collections/subscription_payments/records?${params}`)).items.length > 0;
-    const preapprovalId = preapprovalIdOf(row.external_reference);
-    if (!earlier && !preapprovalId) return; // first charge without a preapproval id: no id to match the browser event
+    let earlier: boolean;
+    try {
+      earlier = (await pocketBaseFetch<{ items: { id: string }[] }>(`/api/collections/subscription_payments/records?${params}`)).items.length > 0;
+    } catch (error) {
+      logMeta("error", "purchase_skipped", { ...ids, reason: "query_failed", error: error instanceof Error ? error.message.slice(0, 300) : "unknown error" });
+      return;
+    }
+    const preapprovalId = ids.preapprovalId ?? undefined;
+    if (!earlier && !preapprovalId) { // first charge without a preapproval id: no id to match the browser event
+      logMeta("info", "purchase_skipped", { ...ids, reason: "no_preapproval_id", kind: "first" });
+      return;
+    }
     const plan = findPlan(subscriptionPlans, row.plan_id);
-    await sendMetaPurchase({
+    const event = {
       eventId: earlier ? `pay_${paymentId}` : `sub_${preapprovalId}`,
       value: amount,
       currency: currency.toUpperCase(),
@@ -194,9 +212,12 @@ async function reportPurchase(row: SubscriptionRow, claimId: string, paymentId: 
       ua: row.meta_user_agent,
       eventSourceUrl: "https://leadta.app/leadtita",
       eventTime: Math.floor(Date.now() / 1000),
-    });
+    };
+    logMeta("info", "purchase_decision", { ...ids, kind: earlier ? "renewal" : "first", eventId: event.eventId, value: event.value, currency: event.currency, userData: metaUserDataPresence(event) });
+    const sent = await sendMetaPurchase(event);
+    logMeta(sent ? "info" : "error", "purchase_result", { ...ids, eventId: event.eventId, sent });
   } catch (error) {
-    console.error("Leadta Meta Purchase skipped:", error instanceof Error ? error.message : "unknown error");
+    logMeta("error", "purchase_skipped", { ...ids, reason: "exception", error: error instanceof Error ? error.message.slice(0, 300) : "unknown error" });
   }
 }
 
@@ -210,7 +231,11 @@ async function creditPayment(row: SubscriptionRow, paymentId: string, amount: nu
       body: JSON.stringify({ subscription: row.id, user: row.user, payment_id: paymentId, status: "processing", amount_ars: currency === "ARS" && Number.isFinite(amount) ? amount : 0, credits: row.monthly_credits, balance_before: Math.max(0, user.credits ?? 0) }),
     });
   } catch (error) {
-    if (isAlreadyClaimed(error)) return; // already claimed: credited (or being credited)
+    if (isAlreadyClaimed(error)) { // already claimed: credited (or being credited)
+      logMpWebhook("info", "credit_skipped", { subscriptionId: row.id, paymentId, reason: "already_claimed" });
+      return;
+    }
+    logMpWebhook("error", "credit_failed", { subscriptionId: row.id, paymentId, stage: "claim", error: error instanceof Error ? error.message.slice(0, 300) : "unknown error" });
     throw error; // any other failure: the webhook answers 500 and Mercado Pago retries
   }
   try {
@@ -223,6 +248,7 @@ async function creditPayment(row: SubscriptionRow, paymentId: string, amount: nu
   }
   await pocketBaseFetch(`/api/collections/subscription_payments/records/${claim.id}`, { method: "PATCH", body: JSON.stringify({ status: "processed" }) });
   if (row.status === "creating" || row.status === "pending") await patch(row.id, { status: "authorized" }).catch(() => undefined);
+  logMpWebhook("info", "credit_done", { subscriptionId: row.id, paymentId, credits: row.monthly_credits, amount, currency });
   await reportPurchase(row, claim.id, paymentId, amount, currency, user);
   if (!user.email) return;
   // Credits are already granted: a failed email must not fail the webhook (a retry would find the claim and skip it anyway).
