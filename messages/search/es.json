@@ -74,13 +74,21 @@
   },
   "SidebarOnboarding": {
     "title": "Primeros pasos",
-    "progress": "{done}/{total}",
+    "progress": "{done} de {total}",
     "step": "Paso {n}",
     "completed": "completado",
+    "current": "paso actual",
     "later": "Después",
-    "stepBusiness": "Crear negocio",
-    "stepChannel": "Conectar canal",
-    "stepLeads": "Buscar leads",
-    "laterLabel": "Seguimiento"
+    "laterLabel": "Hacé seguimiento",
+    "stepBusiness": "Creá tu negocio",
+    "hintBusiness": "Contanos qué vendés y a quién.",
+    "ctaBusiness": "Crear negocio",
+    "ctaBusinessResume": "Terminar negocio",
+    "stepChannel": "Conectá un canal",
+    "hintChannel": "WhatsApp o Gmail, para escribirles a tus leads.",
+    "ctaChannel": "Conectar canal",
+    "stepLeads": "Contactá tus leads",
+    "hintLeads": "Pedile leads a Leadtita y escribiles.",
+    "ctaLeads": "Ir a Leadtita"
   }
 }
