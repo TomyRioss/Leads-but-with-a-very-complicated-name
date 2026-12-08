@@ -1,8 +1,5 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { checkBotId } from "botid/server";
-import { EXPLORE_TOKEN_COOKIE } from "@/lib/explore/types";
-import { claimOnSignIn } from "@/lib/server/explore/store";
 import { startSessionCookie, toUserKind, toUserRole } from "@/lib/server/auth";
 import { acceptInvite } from "@/lib/server/teams/invites";
 import { PocketBaseRequestError, pocketBasePublicFetch } from "@/lib/server/pocketbase";
@@ -66,10 +63,9 @@ export async function POST(request: Request) {
     if (auth.record.verified !== true) {
       return NextResponse.json({ code: "EMAIL_NOT_VERIFIED", error: t("emailNotVerified") }, { status: 403 });
     }
-    // Corrida de /explorar del navegador: pasa a esta cuenta, igual que en registro y Google. Nunca rompe el login.
+    // Una corrida anónima de /explorar NO se reclama al iniciar sesión: login es de una cuenta que ya existe y la corrida solo
+    // pasa a una cuenta nueva (registro) o cuando el visitante la completa dentro del flujo (/api/explore/claim).
     const kind = toUserKind(auth.record.kind);
-    const exploreToken = (await cookies()).get(EXPLORE_TOKEN_COOKIE)?.value;
-    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, auth.record.id, kind) : false;
     // Invitación a un equipo: suma la membresía a esta cuenta. Un fallo de la invitación nunca rompe el login (se informa en inviteError).
     const inviteToken = typeof body.invite === "string" ? body.invite.trim().slice(0, 200) : "";
     let inviteError = "";
@@ -85,7 +81,6 @@ export async function POST(request: Request) {
       ...(inviteToken ? { invited: !inviteError, ...(inviteError ? { inviteError } : {}) } : {}),
     });
     startSessionCookie(response, auth.token);
-    if (clearExplore) response.cookies.set(EXPLORE_TOKEN_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 0 });
     return response;
   } catch (error) {
     if (error instanceof PocketBaseRequestError && [400, 401, 403].includes(error.status)) {

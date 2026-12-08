@@ -112,6 +112,8 @@ export async function GET(request: NextRequest) {
     const inviteToken = request.cookies.get(inviteCookie)?.value ?? "";
     const result = await pocketBaseFetch<PocketBaseList>(`/api/collections/users/records?${query.toString()}`);
     let user = result.items[0];
+    // Solo una cuenta creada en este callback es un registro: ahí se reclama la corrida anónima de /explorar.
+    const isNewAccount = !user;
     if (!user) {
       // Cuenta nueva con invitación: se valida antes de crearla (un mail distinto al de la invitación por mail no entra).
       if (inviteToken) {
@@ -163,10 +165,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Corrida anónima de /explorar: sus leads pasan al usuario. Nunca rompe el login; la cookie se borra al responder
-    // salvo que la corrida siga sin terminar (queda ligada a la cuenta y se completa al terminar).
+    // Corrida anónima de /explorar: solo en un registro nuevo sus leads pasan al usuario; el login de una cuenta existente no la reclama.
+    // Nunca rompe el login; la cookie se borra al responder salvo que la corrida siga sin terminar (queda ligada a la cuenta y se completa al terminar).
     const exploreToken = request.cookies.get(EXPLORE_TOKEN_COOKIE)?.value;
-    const clearExplore = exploreToken ? await claimOnSignIn(exploreToken, user.id, toUserKind(user.kind)) : false;
+    const clearExplore = exploreToken && isNewAccount ? await claimOnSignIn(exploreToken, user.id, toUserKind(user.kind)) : false;
 
     const auth = await pocketBaseFetch<PocketBaseAuth>(`/api/collections/users/impersonate/${encodeURIComponent(user.id)}`, {
       method: "POST",
