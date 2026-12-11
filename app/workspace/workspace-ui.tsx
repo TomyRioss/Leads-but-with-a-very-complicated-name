@@ -6,6 +6,7 @@ import { CircleAlert, Loader2, type LucideProps } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { isSendCapCode } from "@/lib/send-caps";
 import { LeadSuiteSidebar } from "@/app/[locale]/lead-suite/lead-suite-sidebar";
+import { notifyInsufficientCredits } from "@/lib/client/insufficient-credits";
 
 // Piezas compartidas de "Mis negocios / Mis campañas / Mis propuestas" (contrato: lib/workspace/types.ts).
 export const CARD = "rounded-xl border border-(color:--line) bg-(--paper) p-5 sm:p-6";
@@ -47,7 +48,7 @@ export function useErrorMessage() {
     if (isSendCapCode(error)) return caps(error);
     if (status === 401) return t("unauthorized");
     if (error && !/^[a-z0-9_]+$/.test(error)) return error;
-    if (status === 402) return t("insufficient_credits");
+    if (status === 402) { notifyInsufficientCredits(); return t("insufficient_credits"); }
     if (status === 404) return t("not_found");
     if (status === 409) return t("credit_busy");
     if (status === 429) return t("rate_limited");

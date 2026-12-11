@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Tab "Reporte semanal" de /lead-suite con la API simulada (page.route): nada llega al servidor real (datos de producción).
 // El endpoint real se prueba solo por su bloqueo sin sesión.
-const user = { id: "ls-weekly-e2e", email: "weekly@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
+const user = { id: "ls-weekly-e2e", email: "weekly@example.com", name: "LS", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const HOUR_MS = 3_600_000;
 const RANKS = ["Terribles", "Malos", "Regulares", "Buenos", "Muy buenos", "Increíbles", "Magistrales"];
 

@@ -1,0 +1,15 @@
+{
+  "CreditsGate": {
+    "title": "Te quedaste sin créditos.",
+    "intro": "Elige un plan para seguir buscando leads y contactándolos. Los créditos se renuevan cada mes.",
+    "introLow": "Te quedan {credits, plural, one {# crédito} other {# créditos}}. Elige un plan para no frenar tu prospección.",
+    "close": "Cerrar",
+    "later": "Ahora no",
+    "seeAll": "Ver todos los planes",
+    "current": "Tu plan actual",
+    "featured": "Recomendado",
+    "subscribe": "Pagar {plan}",
+    "opening": "Abriendo el pago…",
+    "error": "No pudimos abrir el pago. Prueba de nuevo."
+  }
+}

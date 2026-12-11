@@ -8,10 +8,29 @@ import { trackMetaEvent } from "@/lib/client/meta-pixel";
 import { findPlan, subscriptionPlans } from "@/lib/plans";
 import { resetCurrentPlan, useCurrentPlan } from "./current-plan";
 
-const ERRORS: Record<string, string> = {
+export const ERRORS: Record<string, string> = {
   already_subscribed: "errorAlreadySubscribed",
   payments_unavailable: "errorNotConfigured",
 };
+
+/** Crea la suscripción en Mercado Pago y manda el navegador al checkout. "login" = sin sesión; "redirect" = ya navega. */
+export async function startCheckout(planId: string): Promise<"login" | "redirect" | { error: string }> {
+  // Meta Pixel InitiateCheckout fires on the click itself, before the checkout request.
+  const plan = findPlan(subscriptionPlans, planId); // plans outside the catalog (custom) are sent without value
+  trackMetaEvent("InitiateCheckout", { content_ids: [planId], ...(plan ? { value: plan.priceArs, currency: "ARS" } : {}) });
+  try {
+    const response = await fetch("/api/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId }) });
+    const payload = await response.json().catch(() => ({})) as { url?: string; error?: string };
+    if (response.status === 401) return "login";
+    if (response.ok && payload.url?.startsWith("https://")) {
+      window.location.assign(payload.url);
+      return "redirect";
+    }
+    return { error: payload.error ?? "" };
+  } catch {
+    return { error: "" };
+  }
+}
 
 /** Sends the browser to the Mercado Pago checkout for `planId` (back_url returns to /api/subscriptions/confirm). Signed-out visitors go to login. */
 export function SubscribeButton({ planId }: { planId: string; label?: string }) {
@@ -39,20 +58,10 @@ export function SubscribeButton({ planId }: { planId: string; label?: string }) 
   async function subscribe() {
     setBusy(true);
     setError("");
-    // Meta Pixel InitiateCheckout fires on the click itself, before the checkout request.
-    const plan = findPlan(subscriptionPlans, planId); // plans outside the catalog (custom) are sent without value
-    trackMetaEvent("InitiateCheckout", { content_ids: [planId], ...(plan ? { value: plan.priceArs, currency: "ARS" } : {}) });
-    try {
-      const response = await fetch("/api/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planId }) });
-      const payload = await response.json().catch(() => ({})) as { url?: string; error?: string };
-      if (response.status === 401) return router.push("/login");
-      if (response.ok && payload.url?.startsWith("https://")) {
-        return window.location.assign(payload.url); // stays busy while leaving
-      }
-      setError(t(ERRORS[payload.error ?? ""] ?? "errorGeneric"));
-    } catch {
-      setError(t("errorGeneric"));
-    }
+    const result = await startCheckout(planId);
+    if (result === "login") return router.push("/login");
+    if (result === "redirect") return; // stays busy while leaving
+    setError(t(ERRORS[result.error] ?? "errorGeneric"));
     setBusy(false);
   }
 

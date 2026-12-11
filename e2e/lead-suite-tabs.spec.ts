@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // /lead-suite con la API simulada: nada llega al servidor real (datos de producción).
-const user = { id: "ls-tabs-e2e", email: "tabs@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
+const user = { id: "ls-tabs-e2e", email: "tabs@example.com", name: "LS", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 
 test("LEAD SUITE DASHBOARD: pestañas Resumen primero y Contactados", async ({ page }) => {
   await page.addInitScript((email) => { try { localStorage.setItem(`leadta:whatsNew:whatsapp-gmail:${email}`, "1"); } catch { /* sin storage */ } }, user.email);

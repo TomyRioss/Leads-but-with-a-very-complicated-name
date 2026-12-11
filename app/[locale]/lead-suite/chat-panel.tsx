@@ -45,6 +45,7 @@ import { LEAD_DRAG_TYPE, LeadMentionPopover, MENTION_LEAD_EVENT, readDraggedLead
 import { SiGmail, SiGoogledrive, SiWhatsapp } from "react-icons/si";
 import { trackMetaOnce } from "@/lib/client/meta-pixel";
 import { trackFirstOutreach } from "@/lib/client/meta-pixel-session";
+import { notifyInsufficientCredits } from "@/lib/client/insufficient-credits";
 import "./chat-panel.css";
 
 // Leadtita page shortcuts: one click sends the prompt with its mode/channel; channel ones open the connect step first if needed.
@@ -432,7 +433,7 @@ const subscribeNarrow = (onChange: () => void) => {
 type CardState = "busy" | "done" | "cancelled" | "error" | "no_credits" | "expired" | "needs_gmail" | "needs_whatsapp";
 /** Cards whose content the user can edit before confirming (their own email draft / meeting). */
 const EDITABLE_KINDS: PendingKind[] = ["send_email", "create_meeting"];
-/** The "?" button in the page corner asks LeadtitaOnboarding to replay the tour. */
+/** The "?" button in the page corner asks LeadtitaVideo to open the tutorial video. */
 export const LEADTITA_TOUR_EVENT = "leadta:leadtita-tour";
 /** Batch sends show every recipient and message for review before confirming. */
 const BATCH_SEND_KINDS: PendingKind[] = ["send_email_batch", "send_whatsapp_batch"];
@@ -2579,6 +2580,7 @@ export function LeadSuiteChat({ onActivity, variant = "panel" }: { onActivity?: 
       const confirmCode: { code?: string; error?: string } = response.ok ? {} : await response.clone().json().catch(() => ({}));
       if (confirmCode.code === "member_cap_exceeded" || confirmCode.error === "member_cap_exceeded") throw new Error("memberCap");
       if (response.status === 402) {
+        notifyInsufficientCredits();
         const { available = 0, required = 0 } = (await response.json().catch(() => ({}))) as { available?: number; required?: number };
         setBalance(available);
         setCardErrors((current) => ({ ...current, [token]: t("confirmErrors.noCredits", { available, required }) }));

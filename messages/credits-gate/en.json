@@ -1,0 +1,15 @@
+{
+  "CreditsGate": {
+    "title": "You ran out of credits.",
+    "intro": "Pick a plan to keep finding and contacting leads. Credits renew every month.",
+    "introLow": "You have {credits, plural, one {# credit} other {# credits}} left. Pick a plan to keep prospecting.",
+    "close": "Close",
+    "later": "Not now",
+    "seeAll": "See all plans",
+    "current": "Your current plan",
+    "featured": "Recommended",
+    "subscribe": "Pay {plan}",
+    "opening": "Opening checkout…",
+    "error": "We could not open the checkout. Try again."
+  }
+}

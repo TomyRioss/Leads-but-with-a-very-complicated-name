@@ -10,6 +10,7 @@ import { CampaignBanner } from "@/app/campaign-banner";
 import { SupportBanner } from "@/app/support-banner";
 import { MetaPixel } from "@/app/meta-pixel";
 import { TrialGate } from "@/app/trial-gate";
+import { CreditsGate } from "@/app/credits-gate";
 import { StaleClientRecovery } from "@/app/stale-client-recovery";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "react-phone-number-input/style.css";
@@ -69,6 +70,7 @@ export default async function RootLayout({ children, params }: { children: React
           <SupportBanner />
           <CampaignBanner />
           <TrialGate />
+          <CreditsGate />
           <StaleClientRecovery />
           {children}
         </NextIntlClientProvider>

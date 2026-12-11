@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // /lead-suite?tab=metrics con la API simulada: nada llega al servidor real (datos de producción).
-const user = { id: "ls-heat-e2e", email: "heat@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
+const user = { id: "ls-heat-e2e", email: "heat@example.com", name: "LS", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const delta = { value: 1, previous: 1 };
 const grid = () => Array.from({ length: 7 }, (_, day) => Array.from({ length: 24 }, (_, hour) => (day + hour) % 3 === 0 ? (hour % 5) + 1 : 0));
 const metrics = {

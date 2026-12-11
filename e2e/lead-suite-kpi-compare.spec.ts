@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 // /lead-suite?tab=metrics con la API simulada: nada llega al servidor real (datos de producción).
-const user = { id: "ls-kpi-e2e", email: "kpi@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
+const user = { id: "ls-kpi-e2e", email: "kpi@example.com", name: "LS", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const delta = { value: 1, previous: 1 };
 const zeros = () => Array.from({ length: 7 }, () => Array<number>(24).fill(0));
 const week = (extra: object) => ({ contacts: 0, replyRate: null, avgReplyHours: null, overdue: null, bestChannel: null, bestHour: null, ...extra });

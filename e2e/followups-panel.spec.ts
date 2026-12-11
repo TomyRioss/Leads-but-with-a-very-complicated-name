@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // "Seguimiento automático" en Lead Suite, con la API simulada: nada llega al servidor real (datos de producción).
-const user = { id: "ls-follow-e2e", email: "follow@example.com", name: "LS", credits: 0, role: "user", access: "ok", trialEndsAt: "" };
+const user = { id: "ls-follow-e2e", email: "follow@example.com", name: "LS", credits: 120, role: "user", access: "ok", trialEndsAt: "" };
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const metrics = { range: { from: daysAgo(30), to: daysAgo(0) }, totalContactedLeads: 12, contactsInRange: 18, leadsContactedInRange: 12, byChannel: { whatsapp: 10, email: 6, phone: 2, instagram: 0, linkedin: 0, in_person: 0, other: 0 }, byStatus: { not_contacted: 0, contacted: 7, replied: 3, meeting: 1, won: 1, lost: 0 }, byWeek: [], byCategory: [], byHour: Array(24).fill(0), replyRate: 0.42, pendingFollowUps: [] };
 
