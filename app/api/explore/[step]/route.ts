@@ -171,8 +171,9 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ step: 
         if (error instanceof PrerequisiteError) send({ error: error.message === "not_found" ? "not_found" : "prerequisite" });
         else if (error instanceof NoLeadsError) send({ error: "no_leads" });
         else {
-          console.error(`Explore step ${step} failed:`, error instanceof Error ? error.message : "unknown");
-          send({ error: "step_failed" });
+          console.error(`Explore step ${step} failed:`, error instanceof Error ? `${error.name}: ${error.message}` : "unknown");
+          // A provider that kept timing out (after the retry in exploreJson) gets its own message: retrying later usually works.
+          send({ error: error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError") ? "step_timeout" : "step_failed" });
         }
       }
       if (open) controller.close();

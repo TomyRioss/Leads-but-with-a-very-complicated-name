@@ -49,6 +49,7 @@
       "proposals": "Writing personalized proposals…"
     },
     "stepError": "We couldn't complete this step.",
+    "stepTimeout": "This step took longer than expected. Try again.",
     "noLeadsCampaign": "We found no businesses with WhatsApp or email for this campaign. Pick another one and search again.",
     "pickCampaign": "Pick the campaign and we'll find clients for it.",
     "searchWithCampaign": "Find clients for {campaign}",

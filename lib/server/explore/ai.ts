@@ -54,11 +54,7 @@ function parseContent(raw: unknown): unknown {
   return JSON.parse(trimmed.slice(start, end + 1));
 }
 
-/**
- * Runs one OpenRouter completion and returns the parsed JSON object (unvalidated: callers normalize it).
- * Throws on missing key, HTTP error, timeout or unparsable output; the message is for server logs only.
- */
-export async function exploreJson(opts: {
+type ExploreJsonOptions = {
   name: string;
   schema: Record<string, unknown>;
   system: string;
@@ -77,7 +73,48 @@ export async function exploreJson(opts: {
    * writes the JSON straight away and never calls web_search (answers from memory: empty or invented lists).
    */
   research?: boolean;
-}): Promise<Record<string, unknown>> {
+  /** Overall budget across attempts (default 2 x timeoutMs): a retry only starts with at least RETRY_MIN_MS left and is capped to what is left. */
+  totalMs?: number;
+  /** Total tries for a transient failure (default 2 = one retry). Callers that already retry with their own budget pass 1. */
+  attempts?: number;
+};
+
+const RETRY_MIN_MS = 30_000;
+
+/**
+ * Transient provider failures worth another try: our own per-attempt timeout (a hung provider; normal answers take 15-60 s),
+ * 429/5xx, dropped connections and unparsable/empty output. Never a rejected key/credit (401-403), a missing key or an exhausted deadline.
+ */
+export function isTransientAiError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError" || error.name === "AbortError") return true;
+  if (error instanceof SyntaxError) return true;
+  if (error instanceof TypeError) return true; // fetch failed / stream cut (undici wraps the network cause)
+  return /^(OpenRouter responded (429|5\d\d)|OpenRouter stream error|model response is not JSON|empty model response|empty research response)/.test(error.message);
+}
+
+/**
+ * Runs one OpenRouter completion and returns the parsed JSON object (unvalidated: callers normalize it).
+ * `timeoutMs` bounds each attempt; a transient failure (see isTransientAiError) is retried once with a fresh deadline and
+ * `live` reset. Anything else throws at once. Throws on missing key, HTTP error, timeout or unparsable output; the message is for server logs only.
+ */
+export async function exploreJson(opts: ExploreJsonOptions): Promise<Record<string, unknown>> {
+  const attempts = Math.max(1, opts.attempts ?? 2);
+  const perAttempt = opts.timeoutMs ?? 90_000;
+  const startedAt = Date.now();
+  const totalMs = opts.totalMs ?? perAttempt * attempts;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await exploreJsonOnce({ ...opts, timeoutMs: Math.min(perAttempt, totalMs - (Date.now() - startedAt)) });
+    } catch (error) {
+      if (attempt >= attempts || !isTransientAiError(error) || totalMs - (Date.now() - startedAt) < RETRY_MIN_MS) throw error;
+      console.warn(`Explore AI ${opts.step ?? opts.name} attempt ${attempt} failed, retrying:`, error instanceof Error ? `${error.name}: ${error.message.slice(0, 160)}` : "unknown");
+      opts.live?.reset();
+    }
+  }
+}
+
+async function exploreJsonOnce(opts: ExploreJsonOptions): Promise<Record<string, unknown>> {
   const tools = opts.tools ?? [];
   const deadline = Date.now() + (opts.timeoutMs ?? 90_000);
   const required = Array.isArray(opts.schema.required) ? opts.schema.required as string[] : [];

@@ -12,6 +12,14 @@ const RETRY_BELOW = 6;
 // Fewer locals than this also triggers the one retry; a result with none is never cached.
 const RETRY_BELOW_LOCAL = 2;
 const MIN_LOCAL = 4; // asked for in the prompt
+// Two passes (web research, then the streamed JSON with 10-16 competitors, each with summary + differentiators) take 60-130 s.
+// Prod/dev 2026-12-11: the old 120 s limit cut healthy runs at 122 s ("step_failed") with no retry.
+// exploreJson retries a transient failure (hung provider, 5xx, unparsable output) once inside TOTAL_MS; the poor-answer retry
+// below only starts early enough to finish inside the route's maxDuration (300 s).
+const ATTEMPT_MS = 170_000;
+const TOTAL_MS = 250_000;
+const STEP_BUDGET_MS = 280_000;
+const QUALITY_RETRY_MAX_ELAPSED_MS = 110_000;
 const SCOPES: readonly CompetitorScope[] = ["local", "international"];
 const SUMMARY_MAX = 240; // what the competitor does: 1-2 short sentences
 const ITEM_DIFFERENTIATORS_MAX = 3; // product vs that competitor
@@ -97,8 +105,8 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
   ].join(" ");
   const user = `Product: ${product.name}\nWebsite: ${product.domain || "(none)"}\nSummary: ${product.summary}\nMarket: ${market || "(unknown: infer it from the website domain and the language)"}`;
   // research: web_search only runs without a strict json_schema (see exploreJson). maxTokens: 16 items ≈ +300 output tokens over 8; exploreJson keeps an 8000 floor anyway (thinking tokens).
-  const ask = async (): Promise<ExploreCompetitors> => {
-    const result = await exploreJson({ name: "explore_competitors", schema, system, user, tools: [webSearchTool(4)], maxToolCalls: 5, maxTokens: 2500, timeoutMs: 120_000, research: true, live, effort: EFFORT, step: "competitors" });
+  const ask = async (attemptMs: number, totalMs: number, attempts: number): Promise<ExploreCompetitors> => {
+    const result = await exploreJson({ name: "explore_competitors", schema, system, user, tools: [webSearchTool(4)], maxToolCalls: 5, maxTokens: 2500, timeoutMs: attemptMs, totalMs, attempts, research: true, live, effort: EFFORT, step: "competitors" });
     const seen = new Set(product.domain ? [product.domain] : []);
     const competitors = (Array.isArray(result.competitors) ? result.competitors : []).flatMap((item): ExploreCompetitor[] => {
       // With web_search on, the model sometimes returns bare domains ("wix.com") instead of {name, domain, scope}.
@@ -120,10 +128,11 @@ export async function runCompetitors(product: ExploreProduct, locale: ExploreLoc
       competitors,
     };
   };
-  let value = await ask();
-  if (!value.headline || value.competitors.length < RETRY_BELOW || localCount(value) < RETRY_BELOW_LOCAL) {
+  const startedAt = Date.now();
+  let value = await ask(ATTEMPT_MS, TOTAL_MS, 2);
+  if (Date.now() - startedAt < QUALITY_RETRY_MAX_ELAPSED_MS && (!value.headline || value.competitors.length < RETRY_BELOW || localCount(value) < RETRY_BELOW_LOCAL)) {
     live?.reset();
-    const second = await ask().catch(() => null); // The first answer still counts if the retry fails.
+    const second = await ask(Math.min(ATTEMPT_MS, STEP_BUDGET_MS - (Date.now() - startedAt)), STEP_BUDGET_MS - (Date.now() - startedAt), 1).catch(() => null); // The first answer still counts if the retry fails.
     // Better = more locals (up to the minimum), then more competitors.
     const rank = (v: ExploreCompetitors) => Math.min(localCount(v), RETRY_BELOW_LOCAL) * 100 + v.competitors.length;
     if (second?.headline && (!value.headline || rank(second) > rank(value))) value = second;

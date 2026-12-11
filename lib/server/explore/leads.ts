@@ -152,7 +152,7 @@ async function describeLeads(leads: ExploreLead[], locale: ExploreLocale, budget
   ].join(" ");
   const user = leads.map((lead) => `${lead.id} | ${lead.name} | ${lead.category} | ${lead.address} | source: ${lead.description || "-"}`).join("\n");
   try {
-    const result = await exploreJson({ name: "explore_lead_descriptions", schema, system, user, maxTokens: 60 * leads.length + 200, timeoutMs: Math.min(budgetMs, 60_000), effort: DESCRIPTIONS_EFFORT, step: "lead_descriptions" });
+    const result = await exploreJson({ name: "explore_lead_descriptions", schema, system, user, maxTokens: 60 * leads.length + 200, timeoutMs: Math.min(budgetMs, 60_000), attempts: 1, effort: DESCRIPTIONS_EFFORT, step: "lead_descriptions" });
     const byId = new Map(leads.map((lead) => [lead.id, lead]));
     for (const item of Array.isArray(result.items) ? result.items : []) {
       const record = item && typeof item === "object" ? item as Record<string, unknown> : {};

@@ -49,7 +49,7 @@ async function campaignsOnce(product: ExploreProduct, competitors: ExploreCompet
     `Value propositions: ${competitors.valueProps.join("; ")}`,
     `Market: ${product.location || product.country || "(unknown)"}`,
   ].join("\n");
-  const result = await exploreJson({ name: "explore_campaigns", schema, system, user, maxTokens: 3000, live, effort: EFFORT, step: "campaigns" });
+  const result = await exploreJson({ name: "explore_campaigns", schema, system, user, maxTokens: 3000, timeoutMs: ATTEMPT_MS, live, effort: EFFORT, step: "campaigns" });
 
   const ids = new Set<string>();
   const campaigns = (Array.isArray(result.campaigns) ? result.campaigns : []).flatMap((item): ExploreCampaign[] => {
@@ -77,26 +77,23 @@ async function campaignsOnce(product: ExploreProduct, competitors: ExploreCompet
   return campaigns;
 }
 
-/** Parse/empty-output errors and 5xx are worth one more call; a timeout or abort is not (each retry is a full paid call). */
-function isTransientError(error: unknown) {
-  if (!(error instanceof Error) || error.name === "TimeoutError" || error.name === "AbortError") return false;
-  if (error instanceof SyntaxError) return true;
-  return /^(OpenRouter responded 5\d\d|model response is not JSON|empty model response)/.test(error.message);
-}
+// Per attempt: exploreJson already retries a transient failure (timeout, 5xx, unparsable output) once.
+// The empty-list retry only starts when little time was spent, so the step stays inside the route's maxDuration (300 s).
+const EMPTY_RETRY_MAX_ELAPSED_MS = 60_000;
+// Normal runs take 25-40 s; a provider that hangs is cut at 75 s and exploreJson retries it (dev 2026-12-11: runs hung 90+ s and only the retry saved them).
+const ATTEMPT_MS = 75_000;
 
 /**
- * Step 3 with one retry: the cheapest provider sometimes answers a placeholder item (empty strings) that normalizes to nothing,
- * or unparsable/empty output (prod 2026-12-08: "model response is not JSON" once, step failed with no retry).
+ * Step 3 with one retry when the cheapest provider answers a placeholder item (empty strings) that normalizes to nothing.
+ * Transient provider failures are retried inside exploreJson.
  */
 export async function runCampaigns(product: ExploreProduct, competitors: ExploreCompetitors, locale: ExploreLocale, live?: ExploreLive): Promise<ExploreCampaign[]> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt) live?.reset();
-    try {
-      const campaigns = await campaignsOnce(product, competitors, locale, live);
-      if (campaigns.length) return campaigns;
-    } catch (error) {
-      if (attempt || !isTransientError(error)) throw error;
-    }
+  const startedAt = Date.now();
+  let campaigns = await campaignsOnce(product, competitors, locale, live);
+  if (!campaigns.length && Date.now() - startedAt < EMPTY_RETRY_MAX_ELAPSED_MS) {
+    live?.reset();
+    campaigns = await campaignsOnce(product, competitors, locale, live);
   }
-  throw new Error("campaigns: empty result");
+  if (!campaigns.length) throw new Error("campaigns: empty result");
+  return campaigns;
 }

@@ -74,7 +74,7 @@ export async function runResearch(input: ExploreInput, locale: ExploreLocale, li
     tools: web ? [webFetchTool(2, [domain]), webSearchTool(1)] : [],
     maxToolCalls: 3,
     maxTokens: 1200,
-    timeoutMs: 120_000,
+    timeoutMs: 120_000, totalMs: 240_000, // Per attempt; exploreJson retries a transient failure once inside totalMs.
     research: web, // Tools only run without a strict json_schema (see exploreJson); text/services have no tools.
     live,
     effort: EFFORT,

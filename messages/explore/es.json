@@ -49,6 +49,7 @@
       "proposals": "Escribiendo propuestas personalizadas…"
     },
     "stepError": "No pudimos completar este paso.",
+    "stepTimeout": "Este paso tardó más de lo esperado. Probá de nuevo.",
     "noLeadsCampaign": "No encontramos negocios con WhatsApp o email para esta campaña. Elegí otra y volvé a buscar.",
     "pickCampaign": "Elegí la campaña y buscamos clientes para ella.",
     "searchWithCampaign": "Buscar clientes para {campaign}",

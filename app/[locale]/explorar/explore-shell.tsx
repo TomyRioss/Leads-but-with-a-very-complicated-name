@@ -250,7 +250,7 @@ export function ExploreShell({ manualAdvance = false }: { manualAdvance?: boolea
         setCampaignConfirmed(false);
         if (!holding.current) setView("campaigns");
       } else {
-        setErrors((prev) => ({ ...prev, [step]: t("stepError") }));
+        setErrors((prev) => ({ ...prev, [step]: t(error instanceof Error && error.message === "step_timeout" ? "stepTimeout" : "stepError") }));
         if (!holding.current) setView(step);
       }
     } finally {

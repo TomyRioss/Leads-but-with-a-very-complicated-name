@@ -80,7 +80,7 @@ export async function runProposals(product: ExploreProduct, campaign: ExploreCam
       city: city(lead.address),
       website: lead.website ? "yes" : "no",
     })}`;
-    const result = await exploreJson({ name: "explore_proposal", schema, system, user, timeoutMs, effort: channel === "gmail" ? EMAIL_EFFORT : WHATSAPP_EFFORT, step: "proposal" });
+    const result = await exploreJson({ name: "explore_proposal", schema, system, user, timeoutMs, attempts: 1, effort: channel === "gmail" ? EMAIL_EFFORT : WHATSAPP_EFFORT, step: "proposal" });
     const body = typeof result.body === "string" ? result.body.trim().slice(0, 1200) : "";
     if (!body) throw new Error("proposals: empty body");
     const proposal: ExploreProposal = { leadId: lead.id, channel, to, subject: channel === "gmail" ? str(result.subject, 80) : "", body };
