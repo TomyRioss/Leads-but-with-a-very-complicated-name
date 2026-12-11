@@ -61,7 +61,7 @@ export const FREE_LIMITS: PlanLimits = { whatsappMonthly: 100, emailMonthly: Inf
 /** ponytail: an active subscription whose plan isn't in this catalog (legacy or Custom) gets Growth caps. Add Custom caps to the catalog when one is agreed. */
 export const UNKNOWN_PLAN_LIMITS = growthLimits;
 /** Max owned businesses without an active plan. */
-export const FREE_BUSINESS_LIMIT = 1;
+export const FREE_BUSINESS_LIMIT = 2;
 /** Max owned businesses per plan id. A plan not listed here (legacy, Custom) is unlimited. */
 export const PLAN_BUSINESS_LIMITS: Readonly<Record<string, number>> = { starter: 3, growth: 5, test: 1 };
 /** planId null = no active plan. Infinity = no cap. */
