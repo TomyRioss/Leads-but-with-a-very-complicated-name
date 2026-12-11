@@ -62,7 +62,11 @@
     },
     "modeLabel": "Mode",
     "salesLabel": "Channels",
-    "modes": { "seller": "Seller", "generator": "Generator", "planner": "Planner" },
+    "modes": {
+      "seller": "Seller",
+      "generator": "Generator",
+      "planner": "Planner"
+    },
     "modeHints": {
       "seller": "Offers, messages and objections.",
       "generator": "Find and qualify prospects.",
@@ -710,7 +714,23 @@
       "disconnectYes": "Yes, disconnect",
       "disconnectNo": "Cancel",
       "disconnectError": "Could not disconnect. Try again.",
-      "saveError": "Could not save the account. Try again."
+      "saveError": "Could not save the account. Try again.",
+      "share": {
+        "title": "Share my WhatsApp with owners and admins",
+        "none": {
+          "label": "No",
+          "hint": "Nobody else sees your WhatsApp chats. Your emails and proposals stay visible to them."
+        },
+        "chats": {
+          "label": "View chats",
+          "hint": "They can see your conversations, not reply."
+        },
+        "manage": {
+          "label": "Manage",
+          "hint": "They can see and reply with your WhatsApp. Their messages are marked with their name."
+        },
+        "saveError": "Could not save the setting. Try again."
+      }
     },
     "salesDisconnectAsk": {
       "whatsapp": "Disconnect WhatsApp?",

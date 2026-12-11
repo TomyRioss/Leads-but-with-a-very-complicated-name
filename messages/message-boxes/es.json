@@ -57,6 +57,24 @@
       "count": "{count, plural, =0 {Sin enviados} one {#{plus} enviado} other {#{plus} enviados}}"
     },
     "statusSent": "Enviado",
-    "statusReplied": "Respondió"
+    "statusReplied": "Respondió",
+    "scopeLabel": "Ver",
+    "scopeAll": "Todos",
+    "scopeMine": "Personal",
+    "authorYou": "Vos",
+    "authorFrom": "De",
+    "authorBy": "Por {name}",
+    "viewThread": "Ver conversación",
+    "sentDetailAt": "Enviado el {date}",
+    "detailTo": "Para",
+    "detailSubject": "Asunto",
+    "detailBody": "Mensaje",
+    "back": "Volver a la lista",
+    "sentReadOnly": "Los mensajes enviados no se pueden editar.",
+    "sellerLabel": "Vendedor",
+    "sellerAll": "Todos",
+    "sellerUnnamed": "Vendedor",
+    "sellerChip": "Chat de {name}",
+    "sellerChipManage": "Chat de {name} · puedes responder"
   }
 }

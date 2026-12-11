@@ -19,7 +19,9 @@ export type WhatsAppEnqueueResult = { queued: string[]; duplicates: string[]; in
 export type WhatsAppMessageStatus = { status: "queued" | "sent" | "failed" | "unknown"; connection: WhatsAppStatus };
 
 /** `false` = the business' session; a string = the member's own session, counted on this payer's (business owner's) monthly quota. */
-export type OwnWhatsApp = string | false;
+/** Sesión de un número concreto (whatsapp_numbers): clave de sesión del worker + cuenta (dueño del negocio) a la que cuenta el cupo mensual. */
+export type WhatsAppSessionRef = { sessionId: string; payerId: string };
+export type OwnWhatsApp = string | false | WhatsAppSessionRef;
 
 export const WHATSAPP_BATCH_MAX = 10;
 export const WHATSAPP_TEXT_MAX = 1500;
@@ -116,6 +118,8 @@ export function workerSessionPath(businessId: string, ownerId: string, suffix = 
  */
 async function sessionPath(userId: string, suffix = "", params?: URLSearchParams, businessId?: string, personal: OwnWhatsApp = false) {
   if (!RECORD_ID.test(userId)) throw new Error("Invalid user id.");
+  // A specific number (whatsapp_numbers): its own session key, any kind; the business/personal arguments are not used to find it.
+  if (personal && typeof personal === "object") return workerSessionPath(personal.sessionId, personal.payerId, suffix, params, await workerMonthlyLimit(personal.payerId));
   // A member's own WhatsApp: the worker session is keyed by the member's user id, but its owner account is the business owner's (the payer).
   if (personal) return workerSessionPath(userId, personal, suffix, params, await workerMonthlyLimit(personal));
   const business = businessId ? (await getBusiness(userId, businessId))?.id ?? "" : await getActiveBusinessId(userId);
@@ -142,6 +146,12 @@ export const getWhatsAppMessageStatuses = async (userId: string, refs: string[],
   const query = new URLSearchParams(refs.map((ref) => ["ref", ref]));
   return worker<{ statuses: Record<string, WhatsAppMessageStatus["status"]>; connection: WhatsAppStatus }>(await sessionPath(userId, "/messages", query, businessId));
 };
+/** Foto de perfil del contacto vista desde esa sesión (URL del CDN de WhatsApp, vence); null si no tiene o es privada. `phone` = solo dígitos. */
+export async function getWhatsAppProfilePicture(userId: string, phone: string, businessId?: string, personal: OwnWhatsApp = false): Promise<string | null> {
+  if (!/^[1-9][0-9]{7,14}$/.test(phone)) return null;
+  const { url } = await worker<{ url: string | null }>(await sessionPath(userId, "/profile-picture", new URLSearchParams({ phone }), businessId, personal));
+  return typeof url === "string" && url.startsWith("https://") ? url : null;
+}
 export const startWhatsAppSession = async (userId: string, businessId?: string, personal: OwnWhatsApp = false) => worker<WhatsAppSession>(await sessionPath(userId, "/start", undefined, businessId, personal), { method: "POST" });
 const PAIRING_TIMEOUT_MS = 20_000;
 /** Vinculación por número: el worker abre la sesión si hace falta y devuelve el código de 8 caracteres. `phone` = solo dígitos (E.164 sin +). */

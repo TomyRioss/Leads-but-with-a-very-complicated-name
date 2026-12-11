@@ -85,7 +85,33 @@
         "rate_limited": "You sent many messages in a row. Wait a minute.",
         "lead_not_found": "We couldn't find this lead in the active business.",
         "invalid_request": "Check the message before sending it.",
-        "send_failed": "We couldn't send the message. Try again."
+        "send_failed": "We couldn't send the message. Try again.",
+        "seller_whatsapp_offline": "The seller's WhatsApp is disconnected: nothing can be sent now.",
+        "forbidden": "You no longer have permission to reply from this WhatsApp.",
+        "not_found": "We could not find this chat."
+      },
+      "shared": {
+        "badge": "{name}'s chat",
+        "readOnly": "{name} shared their chats with you: read only.",
+        "takeControl": "Take control",
+        "takeControlHint": "You will reply from {name}'s WhatsApp: messages go out with their number and are marked as sent by you.",
+        "controlling": "You are replying from {name}'s WhatsApp",
+        "release": "Release control",
+        "replyAs": "Reply as {name} (WhatsApp)",
+        "seller": "{name} (seller)",
+        "manager": "{name} (owner/admin)",
+        "managerUnknown": "Owner/admin",
+        "you": "You (owner/admin)",
+        "revoked": "{name} stopped sharing this chat with you.",
+        "queued": "Message queued. It goes out from {name}'s WhatsApp.",
+        "noInfo": "This lead has no saved contact details.",
+        "info": {
+          "phone": "Phone",
+          "email": "Email",
+          "website": "Website",
+          "category": "Category",
+          "address": "Address"
+        }
       }
     },
     "pagerLabel": "{section} pagination",

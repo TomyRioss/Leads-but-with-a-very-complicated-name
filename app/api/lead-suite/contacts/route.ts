@@ -1,9 +1,25 @@
 import { NextResponse } from "next/server";
 import { deleteLeadContact, getLeadContact, getUserLead, listLeadContacts, recordLeadContact } from "@/lib/server/lead-suite";
 import type { LeadContact, LeadMatch } from "@/lib/lead-suite";
+import type { BusinessScope } from "@/lib/business-scope";
+import { PocketBaseRequestError } from "@/lib/server/pocketbase";
+import { listSharedSellers } from "@/lib/server/teams/whatsapp-share";
+import { visibleToManagerClause } from "@/lib/whatsapp-share";
 import { errorTranslator } from "@/lib/server/locale";
 import { logTeamActivity } from "@/lib/server/teams/activity";
 import { isId, parseContactFields, addMeetingLink, parseMeetingRequest, requireScope, serverError } from "./validate";
+
+/** Dueño/admin no ven el WhatsApp personal de vendedores que no lo compartieron (el resto del historial sí). Sin la migración de cuentas (400) no hay cuentas personales que ocultar. */
+async function listHistory(scope: BusinessScope, leadId: string) {
+  if ((scope.role ?? "owner") === "seller") return listLeadContacts(scope, { leadId, perPage: 50 });
+  const sharers = await listSharedSellers(scope.businessId);
+  try {
+    return await listLeadContacts(scope, { leadId, perPage: 50, extraFilter: visibleToManagerClause(sharers.map((seller) => seller.id), JSON.stringify) });
+  } catch (error) {
+    if (!(error instanceof PocketBaseRequestError) || error.status !== 400) throw error;
+    return listLeadContacts(scope, { leadId, perPage: 50 });
+  }
+}
 
 /** Historial de contactos de un lead del negocio activo (más nuevo primero). */
 export async function GET(request: Request) {
@@ -14,7 +30,7 @@ export async function GET(request: Request) {
   if (!isId(leadId)) return NextResponse.json({ error: t("generic") }, { status: 400 });
   try {
     if (!(await getUserLead(auth.scope, leadId))) return NextResponse.json({ error: t("generic") }, { status: 404 });
-    const { items } = await listLeadContacts(auth.scope, { leadId, perPage: 50 });
+    const { items } = await listHistory(auth.scope, leadId);
     return NextResponse.json({ businessId: auth.scope.businessId, items }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return serverError(request, "contact history", error);

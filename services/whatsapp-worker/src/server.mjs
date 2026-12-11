@@ -165,6 +165,29 @@ async function postCheck(businessId, body) {
   return { results };
 }
 
+// Foto de perfil de un contacto (la ve la sesión vinculada). Las URLs del CDN de WhatsApp vencen: se cachean 1 h (también "sin foto").
+const PICTURE_TTL_MS = 3600_000;
+const PICTURE_CACHE_MAX = 5000;
+const pictureCache = new Map();
+
+async function getProfilePicture(businessId, phone) {
+  const sock = getSocket(businessId);
+  if (!sock) throw new HttpError(409, 'not_connected');
+  const key = `${businessId}:${phone}`;
+  const hit = pictureCache.get(key);
+  if (hit && Date.now() - hit.at < PICTURE_TTL_MS) return { url: hit.url };
+  let url = null;
+  try {
+    url = (await sock.profilePictureUrl(`${phone}@s.whatsapp.net`, 'preview')) || null;
+  } catch {
+    url = null; // sin foto, privada o número inexistente
+  }
+  pictureCache.delete(key);
+  pictureCache.set(key, { url, at: Date.now() });
+  if (pictureCache.size > PICTURE_CACHE_MAX) pictureCache.delete(pictureCache.keys().next().value);
+  return { url };
+}
+
 async function route(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const parts = url.pathname.split('/').filter(Boolean);
@@ -197,6 +220,12 @@ async function route(req, res) {
     const refs = url.searchParams.getAll('ref');
     if (!refs.length || refs.length > 25 || refs.some((ref) => !/^[a-f0-9]{40}$/.test(ref))) return send(res, 400, { error: 'invalid_refs' });
     return send(res, 200, { statuses: Object.fromEntries(refs.map((ref) => [ref, messageStatus(businessId, ref)])), connection: getState(businessId).status });
+  }
+
+  if (action === 'profile-picture' && parts.length === 3 && req.method === 'GET') {
+    const phone = url.searchParams.get('phone') ?? '';
+    if (!PHONE_RE.test(phone)) throw new HttpError(400, 'invalid_phone');
+    return send(res, 200, await getProfilePicture(businessId, phone));
   }
 
   if (!action && req.method === 'GET') return send(res, 200, getState(businessId));

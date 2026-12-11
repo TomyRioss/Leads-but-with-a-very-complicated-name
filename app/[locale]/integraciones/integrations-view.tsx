@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { AlertTriangle, Blocks, Check, ChevronDown, Copy, LoaderCircle, RefreshCw, Unplug, Server, Plus, X } from "lucide-react";
 import { GoogleDriveConnect, GoogleFeatureCard } from "@/app/google-drive-connect";
-import { WhatsAppConnectCard } from "@/app/whatsapp-connect";
+import { WhatsAppNumbersCard } from "@/app/whatsapp-numbers";
 import { ACTIVE_BUSINESS_EVENT } from "@/app/app-sidebar";
 import { mcpSignal, toolState, useMcpConnections, type McpConnectionsState, type McpScope } from "@/app/[locale]/conectores/marketplace/use-mcp-connections";
 import { useCustomMcp } from "@/app/[locale]/conectores/use-custom-mcp";
@@ -41,7 +41,7 @@ export function IntegrationsView({ returnTo = "/integraciones" }: { returnTo?: "
       <div className="integrations-grid" key={generation}>
         <GoogleDriveConnect returnTo={returnTo} />
         <GoogleFeatureCard feature="gmail" returnTo={returnTo} />
-        <WhatsAppConnectCard />
+        <WhatsAppNumbersCard />
         {returnTo === "/integraciones" && <><CustomMcpCard businessId={business?.id ?? ""} businessName={business?.name ?? ""} /><ConnectedAppsCard /></>}
       </div>
     </>

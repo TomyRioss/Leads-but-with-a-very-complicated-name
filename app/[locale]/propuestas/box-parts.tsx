@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import Image from "next/image";
 import { useFormatter, useTranslations } from "next-intl";
 import { Loader2, Search, type LucideIcon } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
@@ -41,23 +42,43 @@ function Segments<T extends string>({ label, value, options, onChange, labelOf }
   );
 }
 
+type SellerFilterProps = {
+  /** Vendedores que compartieron su WhatsApp (solo dueño/admin); con ninguno el filtro no se muestra. */
+  sellers: readonly { id: string; name: string }[];
+  seller: string;
+  onSeller: (value: string) => void;
+};
+
 type FiltersProps = {
   account: AccountFilter;
   accountOptions: readonly AccountFilter[];
   onAccount: (value: AccountFilter) => void;
   channel: ChannelFilter;
   onChannel: (value: ChannelFilter) => void;
+  sellerFilter?: SellerFilterProps;
+  /** Outbox de dueño/admin: alternador Todos / Personal (solo si el servidor lo permite). */
+  scope?: { value: "all" | "mine"; onChange: (value: "all" | "mine") => void } | null;
 };
 
-/** Alternador de cuenta (solo si el rol tiene más de una) y de canal. */
-export function BoxFilters({ account, accountOptions, onAccount, channel, onChannel }: FiltersProps) {
+/** Alternador de cuenta (solo si el rol tiene más de una), de canal y, para dueño/admin, de vendedor. */
+export function BoxFilters({ account, accountOptions, onAccount, channel, onChannel, sellerFilter, scope }: FiltersProps) {
   const t = useTranslations("MessageBoxes");
   const accountLabel = (value: AccountFilter) => t(value === "all" ? "accountAll" : value === "own" ? "accountOwn" : "accountBusiness");
   const channelLabel = (value: ChannelFilter) => t(value === "all" ? "channelAll" : value === "whatsapp" ? "channelWhatsapp" : "channelEmail");
   return (
     <div role="group" aria-label={t("filtersAria")} className="mt-3 flex flex-wrap items-center gap-2">
+      {scope ? <Segments label={t("scopeLabel")} value={scope.value} options={["all", "mine"] as const} onChange={scope.onChange} labelOf={(value) => t(value === "all" ? "scopeAll" : "scopeMine")} /> : null}
       {accountOptions.length > 1 ? <Segments label={t("accountLabel")} value={account} options={accountOptions} onChange={onAccount} labelOf={accountLabel} /> : null}
       <Segments label={t("channelLabel")} value={channel} options={["all", "whatsapp", "email"] as const} onChange={onChannel} labelOf={channelLabel} />
+      {sellerFilter && sellerFilter.sellers.length > 0 ? (
+        <Segments
+          label={t("sellerLabel")}
+          value={sellerFilter.seller}
+          options={["all", ...sellerFilter.sellers.map((item) => item.id)]}
+          onChange={sellerFilter.onSeller}
+          labelOf={(value) => (value === "all" ? t("sellerAll") : sellerFilter.sellers.find((item) => item.id === value)?.name || t("sellerUnnamed"))}
+        />
+      ) : null}
     </div>
   );
 }
@@ -131,6 +152,13 @@ export function ChannelMark({ channel, decorative }: { channel: BoxChannel | "gm
     : <SiGmail size={16} {...a11y} className="mt-0.5 shrink-0 text-[#EA4335]" />;
 }
 
+/** Quién envió el ítem (modo Todos de dueño/admin): "Vos" o el nombre. Sin nombre no se muestra. */
+export function AuthorChip({ author }: { author?: { name: string; mine: boolean } }) {
+  const t = useTranslations("MessageBoxes");
+  if (!author || (!author.mine && !author.name)) return null;
+  return <Badge tone={author.mine ? "tintLime" : "neutral"} data-author={author.mine ? "me" : "other"}>{author.mine ? t("authorYou") : t("authorBy", { name: author.name })}</Badge>;
+}
+
 export function AccountChip({ account }: { account: BoxAccount }) {
   const t = useTranslations("MessageBoxes");
   return <Badge tone={account === "own" ? "tintLime" : "outline"} data-account={account}>{t(account === "own" ? "accountChipOwn" : "accountChipBusiness")}</Badge>;
@@ -149,6 +177,25 @@ export function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? "").join("") || "?";
 }
 
+/** Avatar redondo: la foto de perfil de WhatsApp si el servidor la tiene; si no carga (sin foto, privada, error) cae a las iniciales. */
+export function Avatar({ name, src, size = 36 }: { name: string; src?: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const [lastSrc, setLastSrc] = useState(src);
+  // Otra fila reutilizando el componente (misma posición, otro lead): se vuelve a intentar la foto nueva.
+  if (src !== lastSrc) {
+    setLastSrc(src);
+    setFailed(false);
+  }
+  return (
+    <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-(--ash-150) text-xs font-semibold text-(color:--ash-800)" aria-hidden="true" data-avatar={src && !failed ? "photo" : "initials"}>
+      {initials(name)}
+      {src && !failed ? (
+        <Image src={src} alt="" width={size} height={size} unoptimized loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="absolute inset-0 size-full object-cover" />
+      ) : null}
+    </span>
+  );
+}
+
 type RowButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { [attribute: `data-${string}`]: string | undefined };
 
 type RowProps = {
@@ -161,6 +208,8 @@ type RowProps = {
   preview?: string;
   badges?: ReactNode;
   channel: ReactNode;
+  /** Foto de perfil (URL de la API); sin ella o si falla, iniciales. */
+  avatarSrc?: string;
   /** Fila abierta en el detalle (solo escritorio): se resalta en lime. */
   current?: boolean;
   dense?: boolean;
@@ -168,7 +217,7 @@ type RowProps = {
 };
 
 /** Fila única: avatar con iniciales, nombre + fecha, contacto, vista previa, insignias y logo del canal a la derecha. */
-export function BoxRow({ name, date, dateTime, meta, preview, badges, channel, current, dense, buttonProps }: RowProps) {
+export function BoxRow({ name, date, dateTime, meta, preview, badges, channel, avatarSrc, current, dense, buttonProps }: RowProps) {
   return (
     <li className="border-b border-(color:--ash-150) last:border-b-0">
       <button
@@ -177,7 +226,7 @@ export function BoxRow({ name, date, dateTime, meta, preview, badges, channel, c
         {...buttonProps}
         className={`flex w-full items-start gap-3 py-3 text-left -outline-offset-2 focus-visible:outline-2 focus-visible:outline-(color:--ink) ${padX(dense)} ${current ? "min-[901px]:bg-[color-mix(in_srgb,var(--lime)_22%,var(--paper))] min-[901px]:shadow-[inset_3px_0_0_var(--lime-dark)]" : "hover:bg-(--ash-50)"}`}
       >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-(--ash-150) text-xs font-semibold text-(color:--ash-800)" aria-hidden="true">{initials(name)}</span>
+        <Avatar name={name} src={avatarSrc} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
@@ -234,16 +283,16 @@ export function BoxBody({ children, dense }: { children: ReactNode; dense?: bool
   return <div className={`border-t border-(color:--line) pt-4 pb-6 ${padX(dense)}`}>{children}</div>;
 }
 
-type BoxState<T> = { items: T[] | null; nextCursor: string | null; meta: Pick<BoxPage<T>, "accountOptions" | "account" | "accountReady" | "emailSync"> | null; error: string; loadingMore: boolean };
+type BoxState<T> = { items: T[] | null; nextCursor: string | null; meta: Pick<BoxPage<T>, "accountOptions" | "account" | "accountReady" | "emailSync" | "sellers" | "scope" | "canToggleScope"> | null; error: string; loadingMore: boolean };
 const EMPTY = { items: null, nextCursor: null, meta: null, error: "", loadingMore: false } as const;
 
-type BoxArgs<T> = { endpoint: "inbox" | "outbox"; account: AccountFilter; channel: ChannelFilter; q?: string; keyOf: (item: T) => string; atOf: (item: T) => string };
+type BoxArgs<T> = { endpoint: "inbox" | "outbox"; account: AccountFilter; channel: ChannelFilter; q?: string; /** Solo Inbox de dueño/admin: "all" o el id de un vendedor. */ seller?: string; /** Solo Outbox de dueño/admin: Todos (default) o Personal. */ scope?: "all" | "mine" | null; keyOf: (item: T) => string; atOf: (item: T) => string };
 
 /**
  * Carga paginada de /api/lead-suite/<endpoint> del negocio activo: la primera página al entrar o cambiar de filtro/negocio (las respuestas viejas se descartan)
  * y "Ver más" con el cursor del servidor. Inbox une por lead (queda la respuesta más reciente), Outbox por id.
  */
-export function useMessageBox<T>({ endpoint, account, channel, q = "", keyOf, atOf }: BoxArgs<T>) {
+export function useMessageBox<T>({ endpoint, account, channel, q = "", seller = "all", scope = null, keyOf, atOf }: BoxArgs<T>) {
   const errorMessage = useErrorMessage();
   const t = useTranslations("MessageBoxes");
   const router = useRouter();
@@ -254,9 +303,11 @@ export function useMessageBox<T>({ endpoint, account, channel, q = "", keyOf, at
   const url = useCallback((cursor?: string) => {
     const search = new URLSearchParams({ account, channel });
     if (q) search.set("q", q);
+    if (seller !== "all") search.set("seller", seller);
+    if (scope) search.set("scope", scope);
     if (cursor) search.set("cursor", cursor);
     return `/api/lead-suite/${endpoint}?${search}`;
-  }, [account, channel, endpoint, q]);
+  }, [account, channel, endpoint, q, scope, seller]);
 
   const load = useCallback(async () => {
     const request = ++requestRef.current;
@@ -273,8 +324,8 @@ export function useMessageBox<T>({ endpoint, account, channel, q = "", keyOf, at
       if (result.status === 401) return router.replace("/");
       return setState((current) => ({ ...EMPTY, meta: current.meta, error: errorMessage(result.error, result.status) }));
     }
-    const { items, nextCursor, accountOptions, account: effective, accountReady, emailSync } = result.data;
-    setState({ items: mergePage<T>([], items, keyOf, atOf), nextCursor, meta: { accountOptions, account: effective, accountReady, emailSync }, error: "", loadingMore: false });
+    const { items, nextCursor, accountOptions, account: effective, accountReady, emailSync, sellers, scope: appliedScope, canToggleScope } = result.data;
+    setState({ items: mergePage<T>([], items, keyOf, atOf), nextCursor, meta: { accountOptions, account: effective, accountReady, emailSync, sellers, scope: appliedScope, canToggleScope }, error: "", loadingMore: false });
   }, [atOf, businessId, errorMessage, keyOf, router, t, url]);
 
   const loadMore = useCallback(async () => {

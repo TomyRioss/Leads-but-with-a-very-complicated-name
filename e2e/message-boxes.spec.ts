@@ -203,7 +203,7 @@ test("OUTBOX: enviados del más nuevo al más viejo, búsqueda, filtros y hilo; 
   await tabs.getByRole("link", { name: "Enviados" }).click();
   await expect(page).toHaveURL(/\/propuestas\?view=sent$/);
   await expect.poll(() => names(page, "Mensajes enviados")).toEqual(["Pizzería Don Carlos", "Café Armenia", "Ferretería Sur"]);
-  await expect(page.getByRole("list", { name: "Mensajes enviados" })).toContainText("Menú digital");
+  await expect(page.locator("[data-sent-detail]")).toContainText("Pizzería Don Carlos");
   await shot(page, "outbox-sent-desktop");
   await expect(nav(page).getByRole("link", { name: "Outbox" })).toHaveAttribute("aria-current", "page");
 
@@ -218,7 +218,8 @@ test("OUTBOX: enviados del más nuevo al más viejo, búsqueda, filtros y hilo; 
   await expect.poll(() => names(page, "Mensajes enviados")).toEqual(["Ferretería Sur"]);
   expect(calls.some((call) => call.startsWith("outbox") && call.includes("q=ferreter"))).toBe(true);
 
-  await page.getByRole("button", { name: "Abrir la conversación con Ferretería Sur" }).click();
+  await expect(page.locator("[data-sent-detail]")).toContainText("Ferretería Sur");
+  await page.getByRole("button", { name: "Ver conversación" }).click();
   await expect(page.getByTestId("ls-reply-thread")).toBeVisible();
 });
 

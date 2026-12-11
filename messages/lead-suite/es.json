@@ -85,7 +85,33 @@
         "rate_limited": "Enviaste muchos mensajes seguidos. Espera un minuto.",
         "lead_not_found": "No encontramos este lead en el negocio activo.",
         "invalid_request": "Revisa el mensaje antes de enviarlo.",
-        "send_failed": "No pudimos enviar el mensaje. Prueba de nuevo."
+        "send_failed": "No pudimos enviar el mensaje. Prueba de nuevo.",
+        "seller_whatsapp_offline": "El WhatsApp del vendedor está desconectado: no se puede enviar ahora.",
+        "forbidden": "Ya no tienes permiso para responder desde este WhatsApp.",
+        "not_found": "No encontramos este chat."
+      },
+      "shared": {
+        "badge": "Chat de {name}",
+        "readOnly": "{name} compartió sus chats contigo: solo puedes leerlos.",
+        "takeControl": "Tomar control",
+        "takeControlHint": "Responderás desde el WhatsApp de {name}: los mensajes salen con su número y quedan marcados como enviados por ti.",
+        "controlling": "Respondes desde el WhatsApp de {name}",
+        "release": "Dejar el control",
+        "replyAs": "Responder como {name} (por WhatsApp)",
+        "seller": "{name} (vendedor)",
+        "manager": "{name} (dueño/admin)",
+        "managerUnknown": "Dueño/admin",
+        "you": "Tú (dueño/admin)",
+        "revoked": "{name} dejó de compartir este chat contigo.",
+        "queued": "Mensaje en cola. Sale desde el WhatsApp de {name}.",
+        "noInfo": "Este lead no tiene datos de contacto guardados.",
+        "info": {
+          "phone": "Teléfono",
+          "email": "Correo",
+          "website": "Sitio web",
+          "category": "Categoría",
+          "address": "Dirección"
+        }
       }
     },
     "pagerLabel": "Paginación de {section}",

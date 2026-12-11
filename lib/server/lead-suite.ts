@@ -314,7 +314,7 @@ async function requireLead(owner: Owner, leadId: string) {
  * Registra un contacto. El contacto cuelga del negocio del lead (el de su lote): un envío por el WhatsApp/Gmail de otro negocio no lo mueve.
  * `opts.businessId` solo se usa si el lote del lead todavía no tiene negocio (datos sin backfill).
  */
-export async function recordLeadContact(owner: Owner, input: RecordContactInput, opts: { businessId?: string; /** Cuenta de envío (Inbox/Outbox); `sender` = miembro dueño de la cuenta personal. Sin migración 1797700000 PocketBase ignora ambos. */ account?: "own" | "business"; sender?: string } = {}): Promise<LeadContact> {
+export async function recordLeadContact(owner: Owner, input: RecordContactInput, opts: { businessId?: string; /** Cuenta de envío (Inbox/Outbox); `sender` = miembro dueño de la cuenta personal. Sin migración 1797700000 PocketBase ignora ambos. */ account?: "own" | "business"; sender?: string; /** Quien envió (id de usuario); sin migración 1798700000 PocketBase lo ignora. Por defecto el actor del scope. */ author?: string; /** Inbox compartido: quien respondió desde la cuenta de otro. */ sentBy?: string } = {}): Promise<LeadContact> {
   const userId = ownerUserId(owner);
   const lead = await requireLead(owner, input.leadId);
   const businessId = lead.businessId || opts.businessId || "";
@@ -327,6 +327,7 @@ export async function recordLeadContact(owner: Owner, input: RecordContactInput,
       lead: lead.id,
       user: userId,
       ...(businessId ? { business: businessId } : {}),
+      ...((opts.author ?? (typeof owner === "string" ? "" : owner.actorId ?? "")) ? { author: opts.author ?? (typeof owner === "string" ? "" : owner.actorId) } : {}),
       ...(opts.account ? { account: opts.account, sender: opts.account === "own" ? opts.sender ?? "" : "" } : {}),
       channel: normalizeChannel(input.channel),
       message: (input.message ?? "").slice(0, 4000),
@@ -433,11 +434,12 @@ export async function deleteLeadContact(owner: Owner, contactId: string): Promis
 
 export async function listLeadContacts(
   owner: Owner,
-  opts: { leadId?: string; from?: string; to?: string; page?: number; perPage?: number },
+  opts: { leadId?: string; from?: string; to?: string; page?: number; perPage?: number; /** Cláusula PocketBase extra (ya armada y con valores escapados por el llamador). */ extraFilter?: string },
 ): Promise<{ items: LeadContact[]; page: number; totalPages: number }> {
   // Contacts carry `user` and `business`, so filtering by them is the ownership check (solo userId: todos los negocios del usuario).
   const filters: string[] = [];
   if (opts.leadId) filters.push(`lead = ${quote(opts.leadId)}`);
+  if (opts.extraFilter) filters.push(opts.extraFilter);
   const from = validIso(opts.from);
   const to = validIso(opts.to);
   if (from) filters.push(`contacted_at >= ${quote(toPbDate(from))}`);

@@ -402,7 +402,7 @@ async function sendRow(row: Row): Promise<"sent" | "queued" | "failed" | "retry"
       return "failed";
     }
     await patchRow(row.id, { status: "sent", sent_at: pbDate(new Date().toISOString()), error: "" });
-    await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }, { businessId: business, ...accountTag(account) }).catch(() => undefined);
+    await recordLeadContact(row.user, { leadId: row.lead_id, channel: "email", message: emailLog(row.subject ?? "", row.body), contactedAt: new Date().toISOString() }, { businessId: business, ...accountTag(account), author: actorId }).catch(() => undefined);
     return "sent";
   }
   // WhatsApp: handed to the worker queue (spaced, monthly cap of the plan); the worker's "sent" callback logs the contact.

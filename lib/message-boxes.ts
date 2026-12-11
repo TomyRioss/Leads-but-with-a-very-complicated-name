@@ -2,6 +2,7 @@
 // Inbox = conversaciones donde el lead RESPONDIÓ (una fila por lead, la respuesta más reciente primero). Outbox = mensajes enviados (más nuevo primero).
 
 import type { LeadContact } from "./lead-suite";
+import type { FeedAuthor } from "./workspace/types";
 
 export const BOX_ACCOUNTS = ["own", "business"] as const;
 export type BoxAccount = (typeof BOX_ACCOUNTS)[number];
@@ -19,8 +20,18 @@ export type BoxCursor = { at: string; id: string };
 export type BoxRole = "owner" | "admin" | "seller" | null | undefined;
 
 /** Respuesta recibida por un lead: el contacto "replied" + la cuenta por la que entró. */
-export type InboxItem = { key: string; contact: LeadContact; account: BoxAccount; preview: string };
-export type OutboxItem = { id: string; leadId: string; leadName: string; channel: BoxChannel; account: BoxAccount; at: string; subject: string; text: string };
+export type InboxItem = {
+  key: string; contact: LeadContact; account: BoxAccount; preview: string;
+  /** Miembro dueño de la cuenta personal por la que entró ("own"). */
+  senderId?: string;
+  /** Solo dueño/admin: chat de un vendedor que compartió su WhatsApp. `canManage` = puede responder con ese WhatsApp (tomar control). */
+  seller?: { id: string; name: string; canManage: boolean };
+  /** Datos de contacto del lead. */
+  lead?: InboxLead;
+};
+export type InboxLead = { phone: string; email: string; website: string; category: string; address: string };
+/** `to` = contacto del lead por ese canal (correo o teléfono, "" si no hay). `author` = quién lo envió (solo dueño/admin). */
+export type OutboxItem = { id: string; leadId: string; leadName: string; to?: string; channel: BoxChannel; account: BoxAccount; at: string; subject: string; text: string; author?: FeedAuthor };
 export type BoxPage<T> = {
   businessId: string;
   items: T[];
@@ -31,8 +42,15 @@ export type BoxPage<T> = {
   account: AccountFilter;
   /** false = el filtro por cuenta no está disponible todavía (migración 1797700000 sin aplicar). */
   accountReady: boolean;
+  /** Alcance aplicado en Outbox: "all" = todo el negocio, "mine" = solo lo propio (dueño y admin; `canToggleScope`). */
+  scope?: "all" | "mine";
+  canToggleScope?: boolean;
   /** Solo Inbox: false = las respuestas por correo no se leen (Gmail solo tiene el permiso de enviar). */
   emailSync?: boolean;
+  /** Solo Inbox de dueño/admin: vendedores que compartieron su WhatsApp (para el filtro por vendedor). */
+  sellers?: { id: string; name: string; level: "chats" | "manage" }[];
+  /** Filtro de vendedor aplicado ("all" o el id). */
+  seller?: string;
 };
 
 const RECORD_ID = /^[a-zA-Z0-9]{1,30}$/;
@@ -64,6 +82,21 @@ export function accountClause(account: AccountFilter, role: BoxRole, actorId: st
   if (account === "own") return `(account = "own" && sender = ${quote(actorId)})`;
   if (account === "business") return `account != "own"`;
   return role === "seller" ? `(account != "own" || sender = ${quote(actorId)})` : "";
+}
+
+export type BoxScope = "all" | "mine";
+/** Param ?scope= → "all" | "mine"; ausente = null (el servidor decide por rol); inválido = undefined (la ruta responde 400). */
+export const parseScope = (value: string | null): BoxScope | null | undefined => (value === null || value === "" ? null : value === "all" || value === "mine" ? value : undefined);
+
+/**
+ * "Personal" de dueño/admin en Outbox: lo enviado por quien pregunta. Con la columna `author` (migración 1798700000): author o cuenta personal propios;
+ * el dueño suma lo que no tiene autor guardado (envíos anteriores, por la cuenta del negocio). `legacy` = sin esa columna: solo cuenta personal propia (+ sin remitente para el dueño).
+ */
+export function mineClause(role: BoxRole, actorId: string, quote: (value: string) => string, legacy = false): string {
+  const me = quote(actorId);
+  const owner = role === "owner";
+  if (legacy) return owner ? `(sender = ${me} || sender = "")` : `sender = ${me}`;
+  return owner ? `(author = ${me} || sender = ${me} || (author = "" && sender = ""))` : `(author = ${me} || sender = ${me})`;
 }
 
 /** Canales de mensajería (Inbox y Outbox solo muestran WhatsApp y correo). */

@@ -11,7 +11,13 @@ export const FEED_PAGE_SIZE = 50;
 export const FEED_QUERY_MAX = 100;
 
 /** `createdBy`: vendedor del equipo; solo ve las propuestas que él creó y ningún mensaje programado del dueño. */
-export type FeedOptions = { campaignId?: string; businessId?: string; q?: string; createdBy?: string };
+export type FeedOptions = {
+  campaignId?: string; businessId?: string; q?: string; createdBy?: string;
+  /** Dueño/admin con "Personal": solo lo propio. `includeUnowned` (dueño) suma lo sin autor guardado (anterior a created_by / sender). */
+  mine?: { actorId: string; includeUnowned: boolean };
+  /** Canal de mensajería (propuestas usan "gmail" para el correo). */
+  channel?: "whatsapp" | "gmail";
+};
 export type FeedCursor = { date: string; key: string };
 export type SourcePageRequest = { cursor: FeedCursor | null; limit: number; withTotal: boolean };
 export type SourcePage = { items: ProposalFeedItem[]; total: number };
@@ -29,8 +35,9 @@ export type FeedSource = {
 const KEY = /^(proposal|scheduled):[a-zA-Z0-9]{1,15}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
-export function proposalToFeedItem(p: Proposal): ProposalFeedItem {
+export function proposalToFeedItem(p: Proposal, authorId = ""): ProposalFeedItem {
   return {
+    ...(authorId ? { authorId } : {}),
     key: `proposal:${p.id}`,
     kind: "proposal",
     source: p.source === "leadtita" ? "leadtita" : "proposal",
@@ -51,8 +58,9 @@ export function proposalToFeedItem(p: Proposal): ProposalFeedItem {
 /** Fila de scheduled_messages ya convertida a ISO. */
 export type ScheduledFeedRow = { id: string; channel: "email" | "whatsapp"; leadName: string; recipient: string; subject: string; body: string; sendAt: string; status: ScheduledStatus; error: string; sentAt: string; created: string };
 
-export function scheduledToFeedItem(m: ScheduledFeedRow): ProposalFeedItem {
+export function scheduledToFeedItem(m: ScheduledFeedRow, authorId = ""): ProposalFeedItem {
   return {
+    ...(authorId ? { authorId } : {}),
     key: `scheduled:${m.id}`,
     kind: "scheduled",
     source: "leadtita",
@@ -148,6 +156,8 @@ export function proposalsFilter(userId: string, opts: FeedOptions, cursor: FeedC
   if (opts.campaignId) parts.push(`campaign = ${quote(opts.campaignId)}`);
   if (opts.businessId) parts.push(`business = ${quote(opts.businessId)}`);
   if (opts.createdBy) parts.push(`created_by = ${quote(opts.createdBy)}`);
+  if (opts.mine) parts.push(opts.mine.includeUnowned ? `(created_by = ${quote(opts.mine.actorId)} || created_by = "")` : `created_by = ${quote(opts.mine.actorId)}`);
+  if (opts.channel) parts.push(`channel = ${quote(opts.channel)}`);
   if (opts.q && normalizeQuery(opts.q)) parts.push(searchFilter(opts.q, ["lead_name", "to", "subject", "body"], quote));
   if (cursor) parts.push(cursorFilter("proposal", cursor, quote, toPb));
   return parts.join(" && ");
@@ -160,6 +170,8 @@ export function proposalsFilter(userId: string, opts: FeedOptions, cursor: FeedC
 export function scheduledFilter(userId: string, opts: FeedOptions, cursor: FeedCursor | null, quote: Quote, toPb: (iso: string) => string, withBusiness = true): string {
   const parts = [`user = ${quote(userId)}`];
   if (withBusiness && opts.businessId) parts.push(`business = ${quote(opts.businessId)}`);
+  if (opts.mine) parts.push(opts.mine.includeUnowned ? `(sender = ${quote(opts.mine.actorId)} || sender = "")` : `sender = ${quote(opts.mine.actorId)}`);
+  if (opts.channel) parts.push(`channel = ${quote(opts.channel === "gmail" ? "email" : opts.channel)}`);
   if (opts.q && normalizeQuery(opts.q)) parts.push(searchFilter(opts.q, ["lead_name", "recipient", "subject", "body"], quote));
   if (cursor) parts.push(cursorFilter("scheduled", cursor, quote, toPb));
   return parts.join(" && ");
@@ -208,12 +220,12 @@ export function createProposalSource(onLoad?: (proposals: Proposal[]) => void): 
       const list = await pocketBaseFetch<List<Parameters<typeof toProposal>[0]>>(`/api/collections/proposals/records?${listParams(filter, page)}`);
       const proposals = list.items.map(toProposal);
       onLoad?.(proposals);
-      return { items: proposals.map(proposalToFeedItem), total: list.totalItems ?? 0 };
+      return { items: list.items.map((row, index) => proposalToFeedItem(proposals[index], (row as { created_by?: string }).created_by ?? "")), total: list.totalItems ?? 0 };
     },
   };
 }
 
-type ScheduledRow = { id: string; channel: "email" | "whatsapp"; lead_name?: string; recipient?: string; subject?: string; body?: string; send_at?: string; status: ScheduledStatus; error?: string; sent_at?: string; created?: string };
+type ScheduledRow = { sender?: string; id: string; channel: "email" | "whatsapp"; lead_name?: string; recipient?: string; subject?: string; body?: string; send_at?: string; status: ScheduledStatus; error?: string; sent_at?: string; created?: string };
 
 /** Mensajes programados desde Leadtita del negocio del feed (scheduled_messages, sin corte de fecha). Sin campaña: con una campaña elegida no aplica. */
 export const scheduledSource: FeedSource = {
@@ -231,16 +243,23 @@ export const scheduledSource: FeedSource = {
     const items = list.items.map((row) => scheduledToFeedItem({
       id: row.id, channel: row.channel, leadName: row.lead_name ?? "", recipient: row.recipient ?? "", subject: row.subject ?? "", body: row.body ?? "",
       sendAt: pbToIso(row.send_at), status: row.status, error: row.error ?? "", sentAt: pbToIso(row.sent_at), created: pbToIso(row.created),
-    }));
+    }, row.sender ?? ""));
     return { items, total: list.totalItems ?? 0 };
   },
 };
 
 /** GET /api/proposals: una página del feed + las Proposal de esa página (para editar/enviar). */
-export async function listProposalFeed(userId: string, opts: FeedOptions & { businessId: string }, cursor: FeedCursor | null = null): Promise<ProposalFeedPage> {
+export async function listProposalFeed(userId: string, opts: FeedOptions & { businessId: string }, cursor: FeedCursor | null = null, viewer?: { actorId: string; showAuthors: boolean }): Promise<ProposalFeedPage> {
   const loaded = new Map<string, Proposal>();
   const page = await createProposalFeed([createProposalSource((list) => list.forEach((p) => loaded.set(p.id, p))), scheduledSource])(userId, opts, cursor);
   // Solo las propuestas que entraron en la página (la fuente trae una de más para saber si hay siguiente).
+  // Autor de cada ítem en una sola consulta (dueño/admin); los registros sin autor guardado son del dueño (`userId`).
+  if (viewer?.showAuthors) {
+    const { resolveAuthors } = await import("@/lib/server/teams/authors");
+    const authors = await resolveAuthors(page.items.map((item) => item.authorId || userId), viewer.actorId);
+    page.items = page.items.map((item): ProposalFeedItem => ({ ...item, author: authors.get(item.authorId || userId) }));
+  }
+  page.items = page.items.map(({ authorId: _drop, ...item }) => { void _drop; return item; });
   const proposals = page.items.flatMap((item) => (item.kind === "proposal" && loaded.has(item.id) ? [loaded.get(item.id)!] : []));
   return { proposals, ...page };
 }

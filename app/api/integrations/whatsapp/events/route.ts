@@ -4,6 +4,7 @@ import { settleScheduledWhatsApp } from "@/lib/server/scheduled-messages";
 import { saveContactWhatsAppRef } from "@/lib/server/contacts-auto-update";
 import { getBusinessOwnerId } from "@/lib/server/workspace/active";
 import { resolvePersonalWhatsAppEvent } from "@/lib/server/teams/personal-events";
+import { findNumberBySession } from "@/lib/server/whatsapp-numbers";
 import { summarizeReplies } from "@/lib/lead-suite";
 import { json } from "../../google/_shared";
 
@@ -43,6 +44,17 @@ export async function POST(request: Request) {
   if ((!businessId && !userId) || !leadId) return json({ error: "invalid_body" }, 400);
   // Sesión propia de un miembro: el id de sesión es el del miembro; queda anotado en el contacto (Inbox/Outbox: cuenta "Personal").
   let personalSender = "";
+  // Varios números: la clave de sesión puede ser la de un número nuevo (whatsapp_numbers). Se traduce a la clave histórica equivalente (el negocio,
+  // o el usuario dueño de un número personal) y sigue el mismo camino de siempre. Sin fila (sesión histórica) la clave queda como viene.
+  if (businessId) {
+    try {
+      const number = await findNumberBySession(businessId);
+      if (number) businessId = number.kind === "personal" ? number.ownerUserId : number.businessId;
+    } catch (error) {
+      console.error("WhatsApp number lookup failed", error instanceof Error ? error.message : "unknown");
+      return json({ error: "event_failed" }, 503);
+    }
+  }
   if (businessId) {
     try {
       userId = await getBusinessOwnerId(businessId);

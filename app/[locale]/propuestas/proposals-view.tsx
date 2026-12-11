@@ -13,7 +13,9 @@ import {
   CARD, EmptyState, ErrorBanner, FilterChip, FOCUS, LoadingState, PRIMARY_BUTTON, SECONDARY_BUTTON, requestJson, useErrorMessage,
 } from "@/app/workspace/workspace-ui";
 import { ProposalsSubsidebar, StatusChip } from "./proposals-subsidebar";
-import { BoxTabs } from "./box-parts";
+import { BoxFilters, BoxTabs } from "./box-parts";
+import { AuthorLine } from "./author-line";
+import type { ChannelFilter } from "@/lib/message-boxes";
 
 type Draft = { subject: string; body: string };
 type Notice = { id: string; kind: "ok" | "error"; message: string; integrations?: boolean };
@@ -48,6 +50,11 @@ export function ProposalsView() {
   const [mobileView, setMobileView] = useState<"list" | "detail">("list");
   const [query, setQuery] = useState("");
   const [searchQ, setSearchQ] = useState("");
+  // Dueño y admin: Todos (default del servidor) / Personal. `scope` null = lo que decida el servidor; `canToggle` y `appliedScope` vienen de la respuesta.
+  const [scope, setScope] = useState<"all" | "mine" | null>(null);
+  const [appliedScope, setAppliedScope] = useState<"all" | "mine">("all");
+  const [canToggle, setCanToggle] = useState(false);
+  const [channel, setChannel] = useState<ChannelFilter>("all");
   const [totalItems, setTotalItems] = useState<number | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -70,6 +77,10 @@ export function ProposalsView() {
     setMobileView("list");
     setQuery("");
     setSearchQ("");
+    setScope(null);
+    setAppliedScope("all");
+    setCanToggle(false);
+    setChannel("all");
     setTotalItems(null);
     setNextCursor(null);
     setLoadingMore(false);
@@ -89,9 +100,11 @@ export function ProposalsView() {
     const search = new URLSearchParams();
     if (campaignId) search.set("campaign", campaignId);
     if (searchQ) search.set("q", searchQ);
+    if (scope) search.set("scope", scope);
+    if (channel !== "all") search.set("channel", channel === "email" ? "gmail" : channel);
     if (cursor) search.set("cursor", cursor);
     return `/api/proposals${search.size ? `?${search}` : ""}`;
-  }, [campaignId, searchQ]);
+  }, [campaignId, channel, scope, searchQ]);
 
   // Primera página (al entrar, al cambiar el filtro o la búsqueda). Las respuestas viejas se descartan.
   const load = useCallback(async () => {
@@ -122,6 +135,8 @@ export function ProposalsView() {
     const items = Array.isArray(result.data.items) ? result.data.items : itemsFromProposals(list);
     setProposals(list);
     setFeed(items);
+    setCanToggle(Boolean(result.data.canToggleScope));
+    setAppliedScope(result.data.scope === "mine" ? "mine" : "all");
     setTotalItems(typeof result.data.totalItems === "number" ? result.data.totalItems : null);
     setNextCursor(result.data.nextCursor ?? null);
     setActiveKey((current) => (items.some((item) => item.key === current) ? current : items[0]?.key ?? ""));
@@ -262,6 +277,7 @@ export function ProposalsView() {
   }
 
   const filtered = Boolean(campaignId);
+  const showAuthor = canToggle && appliedScope === "all";
   const activeNotice = notice && active && notice.id === active.id ? notice : null;
   // Con búsqueda activa la lista sigue visible aunque no haya resultados (muestra "sin coincidencias").
   const hasItems = Boolean(items?.length) || Boolean(items && searchQ);
@@ -304,6 +320,8 @@ export function ProposalsView() {
         onSelect={select}
         title={mb("outbox.title")}
         tabs={<BoxTabs active="proposals" />}
+        showAuthor={showAuthor}
+        filters={<BoxFilters account="all" accountOptions={[]} onAccount={() => undefined} channel={channel} onChannel={setChannel} scope={canToggle ? { value: scope ?? appliedScope, onChange: setScope } : null} />}
         filterChip={filtered ? <FilterChip label={campaignName ? t("filteredBy", { name: campaignName }) : t("filteredGeneric")} clearHref="/propuestas" /> : null}
         className={showDetailMobile && hasItems ? "max-[900px]:hidden" : ""}
       />
@@ -337,6 +355,7 @@ export function ProposalsView() {
               {active.status === "failed" && active.error ? <p className="mt-1 text-xs text-[#8a1c12]">{t("lastError", { message: errorMessage(active.error, 0) })}</p> : null}
 
               <dl className="mt-4 space-y-2 border-b border-(color:--line) pb-4 text-sm">
+                {showAuthor ? <AuthorLine author={activeItem?.author} /> : null}
                 {recipient(active)}
                 {active.channel === "gmail" ? (
                   <div className="flex items-center gap-3">
@@ -408,6 +427,7 @@ export function ProposalsView() {
               {scheduled.status === "failed" && scheduled.error ? <p className="mt-1 text-xs text-[#8a1c12]">{t("lastError", { message: errorMessage(scheduled.error, 0) })}</p> : null}
 
               <dl className="mt-4 space-y-2 border-b border-(color:--line) pb-4 text-sm">
+                {showAuthor ? <AuthorLine author={scheduled.author} /> : null}
                 {recipient(scheduled)}
                 {scheduled.channel === "gmail" && scheduled.subject ? (
                   <div className="flex items-center gap-3">

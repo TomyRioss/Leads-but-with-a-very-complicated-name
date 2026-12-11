@@ -4,19 +4,25 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Info, Inbox } from "lucide-react";
 import "@/app/[locale]/lead-suite/lead-suite.css";
-import { ReplyThreadDialog } from "@/app/[locale]/lead-suite/reply-thread";
+import { ReplyThreadDialog, type SharedChat } from "@/app/[locale]/lead-suite/reply-thread";
 import { Link } from "@/i18n/navigation";
-import type { LeadContact } from "@/lib/lead-suite";
 import type { AccountFilter, ChannelFilter, InboxItem } from "@/lib/message-boxes";
 import { ErrorBanner, LoadingState, PRIMARY_BUTTON } from "@/app/workspace/workspace-ui";
 import { AccountChip, Badge, BoxBody, BoxEmpty, BoxFilters, BoxHeader, BoxList, BoxLoadMore, BoxPanel, BoxRow, ChannelMark, useMessageBox, useShortDate } from "../box-parts";
 
 // Inbox de "Mis propuestas": conversaciones donde un lead respondió (una por lead, la respuesta más reciente primero). Al abrir una se ve el hilo
-// completo y se puede contestar (mismo modal que "Respuestas recientes" de Lead Suite).
+// completo y se puede contestar (mismo modal que "Respuestas recientes" de Lead Suite). Dueño y admin ven además los chats de los vendedores que
+// compartieron su WhatsApp (filtro por vendedor); con "administración" pueden tomar el control y responder por el número del vendedor.
 
 // Módulo, no en el render: el hook recarga si cambian.
 const keyOf = (item: InboxItem) => item.contact.leadId;
 const atOf = (item: InboxItem) => item.contact.contactedAt;
+
+/** Foto de perfil del lead (la API la sirve desde la sesión de WhatsApp que tiene el chat; sin foto la vista usa iniciales). */
+const avatarOf = (item: InboxItem) => (item.contact.channel === "whatsapp"
+  ? `/api/lead-suite/inbox/avatar?${new URLSearchParams({ leadId: item.contact.leadId, account: item.account, ...(item.senderId ? { sender: item.senderId } : {}) })}`
+  : undefined);
+const contactLine = (item: InboxItem) => [item.lead?.phone, item.lead?.email, item.lead?.website].filter(Boolean).join(" · ");
 
 export function InboxView() {
   const t = useTranslations("MessageBoxes");
@@ -24,16 +30,18 @@ export function InboxView() {
   const [account, setAccount] = useState<AccountFilter>("all");
   const [channel, setChannel] = useState<ChannelFilter>("all");
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<LeadContact | null>(null);
-  const box = useMessageBox<InboxItem>({ endpoint: "inbox", account, channel, keyOf, atOf });
+  const [seller, setSeller] = useState("all");
+  const [open, setOpen] = useState<InboxItem | null>(null);
+  const box = useMessageBox<InboxItem>({ endpoint: "inbox", account, channel, seller, keyOf, atOf });
   const { items, meta } = box;
   const search = query.trim().toLowerCase();
   // La API del Inbox no busca: el buscador filtra las conversaciones ya cargadas (nombre y texto de la respuesta).
   const shown = useMemo(
-    () => (items && search ? items.filter((item) => `${item.contact.leadName} ${item.preview}`.toLowerCase().includes(search)) : items),
+    () => (items && search ? items.filter((item) => `${item.contact.leadName} ${item.preview} ${contactLine(item)} ${item.seller?.name ?? ""}`.toLowerCase().includes(search)) : items),
     [items, search],
   );
-  const filtered = account !== "all" || channel !== "all" || Boolean(search);
+  const filtered = account !== "all" || channel !== "all" || seller !== "all" || Boolean(search);
+  const shared: SharedChat | null = open?.seller ? { sellerId: open.seller.id, sellerName: open.seller.name, canManage: open.seller.canManage, lead: open.lead } : null;
   // El servidor fuerza la cuenta según el rol: lo que muestra el alternador es lo que se aplicó.
   const effectiveAccount = meta?.account ?? account;
 
@@ -45,7 +53,7 @@ export function InboxView() {
         count={shown ? t("inbox.count", { count: shown.length, plus: box.nextCursor ? "+" : "" }) : null}
         filters={(
           <>
-            <BoxFilters account={effectiveAccount} accountOptions={meta?.accountOptions ?? []} onAccount={setAccount} channel={channel} onChannel={setChannel} />
+            <BoxFilters account={effectiveAccount} accountOptions={meta?.accountOptions ?? []} onAccount={setAccount} channel={channel} onChannel={setChannel} sellerFilter={meta?.sellers ? { sellers: meta.sellers, seller, onSeller: setSeller } : undefined} />
             {meta && !meta.accountReady && effectiveAccount !== "all" ? <p role="status" className="mt-3 text-xs text-(color:--muted)">{t("accountPending")}</p> : null}
           </>
         )}
@@ -83,10 +91,17 @@ export function InboxView() {
                   name={contact.leadName}
                   date={shortDate(contact.contactedAt)}
                   dateTime={contact.contactedAt}
+                  meta={contactLine(item) || undefined}
+                  avatarSrc={avatarOf(item)}
                   preview={item.preview || t("inbox.noText")}
-                  badges={<><Badge tone="outlineLime">{t("statusReplied")}</Badge><AccountChip account={item.account} /></>}
+                  badges={(
+                    <>
+                      <Badge tone="outlineLime">{t("statusReplied")}</Badge>
+                      {item.seller ? <Badge tone="tintLime" data-account="seller">{t(item.seller.canManage ? "sellerChipManage" : "sellerChip", { name: item.seller.name || t("sellerUnnamed") })}</Badge> : <AccountChip account={item.account} />}
+                    </>
+                  )}
                   channel={<ChannelMark channel={contact.channel === "email" ? "email" : "whatsapp"} />}
-                  buttonProps={{ "data-lead": contact.leadId, "aria-label": t("inbox.open", { name: contact.leadName }), onClick: () => setOpen(contact) }}
+                  buttonProps={{ "data-lead": contact.leadId, "aria-label": t("inbox.open", { name: contact.leadName }), onClick: () => setOpen(item) }}
                 />
               );
             })}
@@ -96,7 +111,7 @@ export function InboxView() {
         </>
       ) : null}
 
-      <ReplyThreadDialog target={open} onClose={() => setOpen(null)} />
+      <ReplyThreadDialog target={open?.contact ?? null} shared={shared} onClose={() => setOpen(null)} />
     </BoxPanel>
   );
 }

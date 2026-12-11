@@ -44,12 +44,20 @@ export const maskPhone = (phone: string) => {
 };
 
 /** WhatsApp (Baileys) link card: QR scan, daily usage and queue. Used on /integraciones and inline in Leadtita (`compact`). */
-export function WhatsAppConnectCard({ compact = false, account }: { compact?: boolean; /** "own": el WhatsApp propio de un vendedor (sesión a su nombre) en vez del del negocio. */ account?: "own" }) {
+export function WhatsAppConnectCard({ compact = false, account, numberId, canManage }: {
+  compact?: boolean;
+  /** "own": el WhatsApp propio de un vendedor (sesión a su nombre) en vez del del negocio. */
+  account?: "own";
+  /** Un número concreto de la lista de números (whatsapp_numbers): todas las llamadas van a /numbers/<id>/<acción>. */
+  numberId?: string;
+  /** Con `numberId`: si el usuario puede vincular y desvincular ese número (lo decide el servidor). */
+  canManage?: boolean;
+}) {
   const t = useTranslations("integrations.whatsapp");
   const tInt = useTranslations("integrations");
   const access = useTeamAccess();
   // El vendedor no administra el WhatsApp del negocio, pero sí vincula el suyo.
-  const canManageBusiness = access.canManageBusiness || account === "own";
+  const canManageBusiness = numberId ? canManage === true : access.canManageBusiness || account === "own";
   const titleId = useId();
   const cardRef = useRef<HTMLElement>(null);
   const restoreFocusAfterConnect = useRef(false);
@@ -71,6 +79,9 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
   const [codeLeftMs, setCodeLeftMs] = useState(CODE_TTL_MS);
   const [copied, setCopied] = useState(false);
 
+  // Rutas del número elegido (o las históricas del negocio / del vendedor).
+  const endpoint = useCallback((path: string) => numberId ? `${BASE}/numbers/${numberId}/${path}` : `${BASE}/${path}${account === "own" ? "?account=own" : ""}`, [numberId, account]);
+
   /** Single in-flight request: a new one aborts the previous. Resolves null when aborted by a newer request or by unmount; only a timeout or a real failure throws. */
   const call = useCallback(async <T,>(path: string, method: "GET" | "POST"): Promise<T | null> => {
     inFlight.current?.abort();
@@ -79,7 +90,7 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
     let timedOut = false;
     const timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetch(`${BASE}/${path}${account === "own" ? "?account=own" : ""}`, { method, cache: "no-store", signal: controller.signal });
+      const response = await fetch(endpoint(path), { method, cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new HttpError(response.status);
       return (await response.json()) as T;
     } catch (cause) {
@@ -90,7 +101,7 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
       window.clearTimeout(timer);
       if (inFlight.current === controller) inFlight.current = null;
     }
-  }, [account]);
+  }, [endpoint]);
 
   const failKind = (cause: unknown, fallback: ErrorKind): ErrorKind => (cause instanceof HttpError && cause.status === 503 ? "worker" : fallback);
 
@@ -199,7 +210,7 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
     inFlight.current = controller;
     const timer = window.setTimeout(() => controller.abort(), 25_000);
     try {
-      const response = await fetch(`${BASE}/pairing-code${account === "own" ? "?account=own" : ""}`, {
+      const response = await fetch(endpoint("pairing-code"), {
         method: "POST", cache: "no-store", signal: controller.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }),
       });

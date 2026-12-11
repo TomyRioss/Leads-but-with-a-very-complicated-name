@@ -1395,7 +1395,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
       throw error;
     }
     await markLeadtitaDraftsSent(ownerId, proposalIds);
-    const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() }, tag);
+    const contact = await recordLeadContact(owner, { leadId: payload.leadId, channel: "email", message, contactedAt: new Date().toISOString() }, { ...tag, author: actorId });
     return { kind: payload.kind, leadName: payload.leadName, contact, summary: { delivered: 1 } };
   }
 
@@ -1446,7 +1446,7 @@ export async function applyGoogleAction(actorId: string, payload: PendingPayload
     for (const item of result.results) {
       if (!item.ok) continue;
       const row = pending[item.index];
-      await recordLeadContact(owner, { leadId: row.leadId, channel: "email", message: emailLog(row.subject, row.body), contactedAt: new Date().toISOString() }, tag).catch(() => undefined);
+      await recordLeadContact(owner, { leadId: row.leadId, channel: "email", message: emailLog(row.subject, row.body), contactedAt: new Date().toISOString() }, { ...tag, author: actorId }).catch(() => undefined);
     }
     // Only the rows Gmail accepted: failed or over-limit drafts stay pending in /propuestas.
     await markLeadtitaDraftsSent(ownerId, rowSentDrafts(result.results.filter((item) => item.ok).map((item) => pending[item.index]).filter(Boolean)));

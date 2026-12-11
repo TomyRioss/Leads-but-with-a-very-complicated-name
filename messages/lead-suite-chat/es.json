@@ -62,7 +62,11 @@
     },
     "modeLabel": "Modo",
     "salesLabel": "Canales",
-    "modes": { "seller": "Vendedor", "generator": "Generador", "planner": "Planificador" },
+    "modes": {
+      "seller": "Vendedor",
+      "generator": "Generador",
+      "planner": "Planificador"
+    },
     "modeHints": {
       "seller": "Ofertas, mensajes y objeciones.",
       "generator": "Buscar y calificar prospectos.",
@@ -710,7 +714,23 @@
       "disconnectYes": "Sí, desconectar",
       "disconnectNo": "Cancelar",
       "disconnectError": "No se pudo desconectar. Prueba de nuevo.",
-      "saveError": "No se pudo guardar la cuenta. Prueba de nuevo."
+      "saveError": "No se pudo guardar la cuenta. Prueba de nuevo.",
+      "share": {
+        "title": "Compartir mi WhatsApp con dueño y administradores",
+        "none": {
+          "label": "No",
+          "hint": "Nadie más ve tus chats de WhatsApp. Tus correos y propuestas siguen visibles para ellos."
+        },
+        "chats": {
+          "label": "Ver chats",
+          "hint": "Pueden ver tus conversaciones, sin responder."
+        },
+        "manage": {
+          "label": "Administrar",
+          "hint": "Pueden ver y responder con tu WhatsApp. Sus mensajes se marcan con su nombre."
+        },
+        "saveError": "No se pudo guardar el ajuste. Prueba de nuevo."
+      }
     },
     "salesDisconnectAsk": {
       "whatsapp": "¿Desconectar WhatsApp?",

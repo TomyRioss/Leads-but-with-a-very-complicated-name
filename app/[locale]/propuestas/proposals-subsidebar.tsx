@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { LeadtitaMessageStatus, ProposalFeedItem, ProposalStatus } from "@/lib/workspace/types";
-import { Badge, BoxHeader, BoxList, BoxLoadMore, BoxRow, ChannelMark, useShortDate, type BadgeTone } from "./box-parts";
+import { AuthorChip, Badge, BoxHeader, BoxList, BoxLoadMore, BoxRow, ChannelMark, useShortDate, type BadgeTone } from "./box-parts";
 
 const PROPOSAL_TONE: Record<ProposalStatus, BadgeTone> = { draft: "neutral", sent: "lime", failed: "danger" };
 
@@ -44,9 +44,16 @@ type Props = {
   title?: string;
   tabs?: ReactNode;
   className?: string;
+  /** Filtros (alcance y canal) bajo el contador: en ambas pestañas del Outbox van en el mismo lugar. */
+  filters?: ReactNode;
+  /** Muestra quién envió cada ítem (modo Todos de dueño/admin). */
+  showAuthor?: boolean;
+  /** Textos propios de otra lista que usa este mismo panel (Enviados). */
+  extraBadges?: (item: ProposalFeedItem) => ReactNode;
+  labels?: { count: string; searchAria: string; searchPlaceholder: string; listAria: string; noResults: string };
 };
 
-export function ProposalsSubsidebar({ items, total, hasMore, loadingMore, onLoadMore, activeKey, unsaved, query, onQuery, onSelect, filterChip, title, tabs, className = "" }: Props) {
+export function ProposalsSubsidebar({ items, total, hasMore, loadingMore, onLoadMore, activeKey, unsaved, query, onQuery, onSelect, filterChip, title, tabs, className = "", filters, showAuthor, labels, extraBadges }: Props) {
   const t = useTranslations("Workspace.proposals");
   const shortDate = useShortDate();
 
@@ -60,15 +67,16 @@ export function ProposalsSubsidebar({ items, total, hasMore, loadingMore, onLoad
         id="proposals-title"
         title={title ?? t("title")}
         tabs={tabs}
-        count={items ? t("count", { count: total }) : null}
+        count={items ? labels?.count ?? t("count", { count: total }) : null}
         chip={filterChip}
-        search={items && (items.length || query) ? { value: query, onChange: onQuery, label: t("searchAria"), placeholder: t("searchPlaceholder") } : null}
+        filters={filters}
+        search={items && (items.length || query) ? { value: query, onChange: onQuery, label: labels?.searchAria ?? t("searchAria"), placeholder: labels?.searchPlaceholder ?? t("searchPlaceholder") } : null}
       />
 
       {items && (items.length || query) ? (
         items.length ? (
           <>
-            <BoxList label={t("listAria")}>
+            <BoxList label={labels?.listAria ?? t("listAria")}>
               {items.map((item) => (
                 <BoxRow
                   key={item.key}
@@ -80,7 +88,9 @@ export function ProposalsSubsidebar({ items, total, hasMore, loadingMore, onLoad
                   badges={(
                     <>
                       <StatusChip kind={item.kind} status={item.status} />
-                      {item.kind === "proposal" ? <Badge tone={item.source === "leadtita" ? "outlineLime" : "outline"}>{t(`source.${item.source}`)}</Badge> : null}
+                      {item.kind === "proposal" && !labels ? <Badge tone={item.source === "leadtita" ? "outlineLime" : "outline"}>{t(`source.${item.source}`)}</Badge> : null}
+                      {extraBadges?.(item)}
+                      {showAuthor ? <AuthorChip author={item.author} /> : null}
                       {unsaved(item) ? <span className="text-[11px] text-(color:--muted)">{t("unsaved")}</span> : null}
                     </>
                   )}
@@ -93,7 +103,7 @@ export function ProposalsSubsidebar({ items, total, hasMore, loadingMore, onLoad
             {hasMore ? <BoxLoadMore dense loading={loadingMore} onClick={onLoadMore} label={t("loadMore")} loadingLabel={t("loadingMore")} /> : null}
           </>
         ) : (
-          <p role="status" className="border-t border-(color:--line) px-4 py-6 text-sm text-(color:--muted) sm:px-6 min-[901px]:px-5">{t("noResults")}</p>
+          <p role="status" className="border-t border-(color:--line) px-4 py-6 text-sm text-(color:--muted) sm:px-6 min-[901px]:px-5">{labels?.noResults ?? t("noResults")}</p>
         )
       ) : null}
     </aside>

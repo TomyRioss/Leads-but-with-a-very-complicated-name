@@ -115,7 +115,13 @@ export type ProposalFeedItem = {
   sendAt: string; // ISO; solo scheduled ("" en propuestas)
   sentAt: string; // ISO, "" si no se envió
   date: string; // ISO: created del registro (orden del feed: date desc, key desc)
+  /** Quién la creó/envió; solo lo llena el servidor para dueño y admin. `mine` = la cuenta que pregunta. */
+  author?: FeedAuthor;
+  /** Id interno del autor (solo en el servidor, se reemplaza por `author` antes de responder). */
+  authorId?: string;
 };
+
+export type FeedAuthor = { name: string; mine: boolean };
 
 /** Una página de GET /api/proposals. `proposals` = las Proposal de los ítems kind "proposal" de esta página (para editar/enviar). */
 export type ProposalFeedPage = {
@@ -125,6 +131,9 @@ export type ProposalFeedPage = {
   items: ProposalFeedItem[];
   totalItems: number | null; // total con los filtros y la búsqueda; solo en la primera página (null con cursor)
   nextCursor: string | null; // null = no hay más
+  /** Alcance aplicado: "all" = todo el negocio, "mine" = solo lo propio. Solo dueño y admin pueden alternarlo (`canToggleScope`). */
+  scope?: "all" | "mine";
+  canToggleScope?: boolean;
 };
 
 // API (todas privadas: 401 {error:"unauthorized"} sin sesión; errores como {error: código}; solo datos del usuario):

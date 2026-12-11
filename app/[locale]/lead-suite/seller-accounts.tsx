@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Building2, CircleAlert, UserRound } from "lucide-react";
+import { Building2, CircleAlert, Eye, EyeOff, HandHelping, UserRound } from "lucide-react";
 import { SiGmail, SiWhatsapp } from "react-icons/si";
 import { GoogleFeatureConnectButton } from "@/app/google-drive-connect";
 import { maskPhone, WhatsAppConnectCard } from "@/app/whatsapp-connect";
+import type { ShareLevel } from "@/lib/whatsapp-share";
 
 // Cuenta de envío de un vendedor en el popover "Canales": cuenta propia (la suya) o la del negocio (solo si el dueño la habilitó y está conectada).
 // El servidor valida cada envío; esto solo guarda la elección y muestra el estado.
@@ -140,7 +141,80 @@ function ChannelAccount({ channel, state, businessLabel, onChanged }: { channel:
         </div>
       ) : null}
       {channel === "whatsapp" && connecting && !state.ownConnected ? <WhatsAppConnectCard compact account="own" /> : null}
+      {channel === "whatsapp" && state.ownConnected ? <WhatsAppShare /> : null}
       {error ? <p className="text-[11px] text-(color:--ash-800)" role="alert">{error}</p> : null}
     </section>
+  );
+}
+
+const SHARE_OPTIONS = [
+  { level: "none", Icon: EyeOff },
+  { level: "chats", Icon: Eye },
+  { level: "manage", Icon: HandHelping },
+] as const satisfies readonly { level: ShareLevel; Icon: unknown }[];
+
+/**
+ * Qué comparte el vendedor de SU WhatsApp con dueño y administradores: nada (default), los chats (solo lectura) o la administración (leer y responder).
+ * Solo el vendedor lo cambia; el servidor lo impone y lo lee fresco en cada acceso, así que volver a "No compartir" corta el acceso al instante.
+ */
+function WhatsAppShare() {
+  const t = useTranslations("leadSuiteChat.sellerAccounts.share");
+  const [level, setLevel] = useState<ShareLevel | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/integrations/whatsapp/share", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() as Promise<{ level?: ShareLevel }> : null))
+      .then((data) => { if (live) setLevel(data?.level ?? "none"); })
+      .catch(() => { if (live) setLevel("none"); });
+    return () => { live = false; };
+  }, []);
+
+  const choose = async (next: ShareLevel) => {
+    // Sin `disabled` mientras guarda: un botón deshabilitado pierde el foco y el popover se cierra al perderlo.
+    if (busy || next === level) return;
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/integrations/whatsapp/share", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: next }) });
+      if (!response.ok) throw new Error("share failed");
+      setLevel(next);
+    } catch {
+      setError(t("saveError"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-1.5 border-t border-(color:--line) pt-2" data-testid="whatsapp-share">
+      <strong id="whatsapp-share-title" className="text-[12px] text-(color:--ink)">{t("title")}</strong>
+      <div role="radiogroup" aria-labelledby="whatsapp-share-title" className="grid gap-1">
+        {SHARE_OPTIONS.map(({ level: option, Icon }) => {
+          const checked = level === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              aria-busy={busy}
+              data-level={option}
+              onClick={() => void choose(option)}
+              className={`flex min-h-9 items-start gap-2 rounded-md px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--lime-dark) ${checked ? "bg-(--lime) text-(color:--ink)" : "bg-(--ash-150) text-(color:--ash-700) hover:bg-(--ash-100)"}`}
+            >
+              <Icon size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="text-[12px] font-semibold">{t(`${option}.label`)}</span>
+                <span className="text-[11px] leading-snug">{t(`${option}.hint`)}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {error ? <p className="text-[11px] text-(color:--ash-800)" role="alert">{error}</p> : null}
+    </div>
   );
 }

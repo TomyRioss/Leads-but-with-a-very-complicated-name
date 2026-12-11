@@ -215,7 +215,7 @@ async function deliverGmail(userId: string, proposal: Proposal, actorId: string)
     return "send_failed";
   }
   if (proposal.leadId) {
-    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId, ...accountTag(account) }).catch(() => undefined);
+    await recordLeadContact(userId, { leadId: proposal.leadId, channel: "email", message: emailLog(proposal.subject, proposal.body), contactedAt: new Date().toISOString() }, { businessId, ...accountTag(account), author: actorId }).catch(() => undefined);
   }
   return "";
 }

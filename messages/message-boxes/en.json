@@ -57,6 +57,24 @@
       "count": "{count, plural, =0 {Nothing sent} one {#{plus} sent} other {#{plus} sent}}"
     },
     "statusSent": "Sent",
-    "statusReplied": "Replied"
+    "statusReplied": "Replied",
+    "scopeLabel": "View",
+    "scopeAll": "All",
+    "scopeMine": "Mine",
+    "authorYou": "You",
+    "authorFrom": "From",
+    "authorBy": "By {name}",
+    "viewThread": "View conversation",
+    "sentDetailAt": "Sent on {date}",
+    "detailTo": "To",
+    "detailSubject": "Subject",
+    "detailBody": "Message",
+    "back": "Back to list",
+    "sentReadOnly": "Sent messages cannot be edited.",
+    "sellerLabel": "Seller",
+    "sellerAll": "All",
+    "sellerUnnamed": "Seller",
+    "sellerChip": "{name}'s chat",
+    "sellerChipManage": "{name}'s chat · you can reply"
   }
 }

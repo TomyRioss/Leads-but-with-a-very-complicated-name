@@ -72,7 +72,7 @@ test("VER INBOX / OUTBOX: Enviados e Inbox muestran insignias de estado y cuenta
   await page.goto("/propuestas?view=sent");
   const sent = page.getByRole("list", { name: "Mensajes enviados" }).getByRole("listitem");
   await expect(sent).toHaveCount(2);
-  await expect(sent.first()).toContainText("Enviado");
+  await expect(sent.first()).toContainText("Enviada");
   await expect(sent.first()).toContainText("Cuenta personal");
   await page.getByRole("searchbox", { name: "Buscar mensajes enviados" }).fill("Dos");
   await expect(sent).toHaveCount(1);
