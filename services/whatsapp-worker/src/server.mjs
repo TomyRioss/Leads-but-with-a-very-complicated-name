@@ -7,7 +7,7 @@ import { kick as kickCallbacks, stopCallbacks } from './callbacks.mjs';
 import { startScheduler, stopScheduler } from './scheduler.mjs';
 import { parseMonthlyLimit } from './limits.mjs';
 import { bindOwner, enqueue, setAccountLimit, isKnownRef, messageStatus, pumpAll, stopQueue } from './queue.mjs';
-import { deleteSession, getSocket, getState, restoreSessions, shutdownSessions, startSession } from './sessions.mjs';
+import { deleteSession, getSocket, getState, PairingError, requestPairing, restoreSessions, shutdownSessions, startSession } from './sessions.mjs';
 
 const BODY_LIMIT = 64 * 1024;
 const ID_RE = /^[a-zA-Z0-9]{15}$/;
@@ -202,6 +202,16 @@ async function route(req, res) {
   if (!action && req.method === 'GET') return send(res, 200, getState(businessId));
   if (!action && req.method === 'DELETE') return send(res, 200, await deleteSession(businessId));
   if (action === 'start' && req.method === 'POST') return send(res, 200, await startSession(businessId));
+  if (action === 'pairing-code' && req.method === 'POST') {
+    const body = await readJson(req);
+    if (typeof body?.phone !== 'string' || !PHONE_RE.test(body.phone)) throw new HttpError(400, 'invalid_phone');
+    try {
+      return send(res, 200, await requestPairing(businessId, body.phone));
+    } catch (err) {
+      if (err instanceof PairingError) throw new HttpError(err.status, err.message);
+      throw err;
+    }
+  }
   if (action === 'check' && req.method === 'POST') {
     const body = await readJson(req);
     return send(res, 200, await postCheck(businessId, body));

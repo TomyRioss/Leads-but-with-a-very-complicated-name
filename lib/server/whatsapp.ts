@@ -143,6 +143,11 @@ export const getWhatsAppMessageStatuses = async (userId: string, refs: string[],
   return worker<{ statuses: Record<string, WhatsAppMessageStatus["status"]>; connection: WhatsAppStatus }>(await sessionPath(userId, "/messages", query, businessId));
 };
 export const startWhatsAppSession = async (userId: string, businessId?: string, personal: OwnWhatsApp = false) => worker<WhatsAppSession>(await sessionPath(userId, "/start", undefined, businessId, personal), { method: "POST" });
+const PAIRING_TIMEOUT_MS = 20_000;
+/** Vinculación por número: el worker abre la sesión si hace falta y devuelve el código de 8 caracteres. `phone` = solo dígitos (E.164 sin +). */
+export async function requestWhatsAppPairingCode(userId: string, phone: string, businessId?: string, personal: OwnWhatsApp = false) {
+  return worker<{ code: string }>(await sessionPath(userId, "/pairing-code", undefined, businessId, personal), { method: "POST", body: JSON.stringify({ phone }) }, PAIRING_TIMEOUT_MS);
+}
 export const stopWhatsAppSession = async (userId: string, businessId?: string, personal: OwnWhatsApp = false) => worker<{ status: WhatsAppStatus }>(await sessionPath(userId, "", undefined, businessId, personal), { method: "DELETE" });
 /** Cierra la sesión de un negocio puntual (p. ej. antes de borrarlo), sin pasar por el negocio activo. El caller verifica que sea de ownerId. */
 export const stopBusinessWhatsAppSession = (businessId: string, ownerId: string) =>

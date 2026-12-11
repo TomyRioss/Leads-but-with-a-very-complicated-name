@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
-import { LoaderCircle, QrCode, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
+import { Check, Copy, KeyRound, LoaderCircle, QrCode, RefreshCw, ShieldAlert, Unplug } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import "./google-drive-connect.css";
 import "./whatsapp-connect.css";
@@ -11,7 +11,9 @@ import { trackChannelConnected } from "@/lib/client/meta-pixel-session";
 
 type WaState = "disconnected" | "connecting" | "qr" | "connected";
 type Status = { configured: boolean; status: WaState; qrDataUrl: string | null; phone: string | null; sentThisMonth: number; monthlyLimit: number; queued: number };
-type ErrorKind = "" | "load" | "worker" | "connect" | "disconnect";
+type ErrorKind = "" | "load" | "worker" | "connect" | "disconnect" | "phone" | "pairing" | "rateLimited";
+type LinkMode = "qr" | "code";
+type Pairing = { code: string; at: number };
 
 const BASE = "/api/integrations/whatsapp";
 const POLL_MS = 2500;
@@ -19,6 +21,17 @@ const POLL_MAX_MS = 3 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 /** Other cards (page + chat) reload when one of them connects or disconnects. */
 const STATUS_EVENT = "leadta:whatsapp-status";
+/** El código de vinculación vence a los ~60 s. */
+const CODE_TTL_MS = 60_000;
+const MOBILE_QUERY = "(max-width: 767px)";
+const PHONE_RE = /^[1-9][0-9]{7,14}$/;
+
+const subscribeMobile = (notify: () => void) => {
+  const query = window.matchMedia(MOBILE_QUERY);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+};
+const useIsMobile = () => useSyncExternalStore(subscribeMobile, () => window.matchMedia(MOBILE_QUERY).matches, () => false);
 
 class HttpError extends Error {
   constructor(readonly status: number) { super(String(status)); }
@@ -49,6 +62,14 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
   const inFlight = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const pollStart = useRef(0);
+  // En celular se vincula por defecto con código (no se puede escanear el QR con el mismo teléfono); en desktop, QR.
+  const isMobile = useIsMobile();
+  const [modeChoice, setModeChoice] = useState<LinkMode | null>(null);
+  const mode: LinkMode = modeChoice ?? (isMobile ? "code" : "qr");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [codeLeftMs, setCodeLeftMs] = useState(CODE_TTL_MS);
+  const [copied, setCopied] = useState(false);
 
   /** Single in-flight request: a new one aborts the previous. Resolves null when aborted by a newer request or by unmount; only a timeout or a real failure throws. */
   const call = useCallback(async <T,>(path: string, method: "GET" | "POST"): Promise<T | null> => {
@@ -156,6 +177,57 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
     }
   }
 
+  // Cuenta regresiva del código de vinculación.
+  useEffect(() => {
+    if (!pairing) return;
+    const tick = () => setCodeLeftMs(Math.max(0, CODE_TTL_MS - (Date.now() - pairing.at)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [pairing]);
+
+  async function requestCode() {
+    const phone = phoneInput.replace(/\D/g, "");
+    if (!PHONE_RE.test(phone)) { setError("phone"); return; }
+    restoreFocusAfterConnect.current = true;
+    setBusy("connect");
+    setError("");
+    setExpired(false);
+    setCopied(false);
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 25_000);
+    try {
+      const response = await fetch(`${BASE}/pairing-code${account === "own" ? "?account=own" : ""}`, {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }),
+      });
+      if (!response.ok) throw new HttpError(response.status);
+      const { code } = (await response.json()) as { code: string };
+      if (!mounted.current) return;
+      pollStart.current = Date.now();
+      setPairing({ code, at: Date.now() });
+      setStatus((current) => (current ? { ...current, status: current.status === "disconnected" ? "connecting" : current.status } : current));
+    } catch (cause) {
+      if (!mounted.current) return;
+      setError(cause instanceof HttpError && cause.status === 429 ? "rateLimited" : cause instanceof HttpError && cause.status === 400 ? "phone" : "pairing");
+    } finally {
+      window.clearTimeout(timer);
+      if (inFlight.current === controller) inFlight.current = null;
+      if (mounted.current) setBusy("");
+    }
+  }
+
+  async function copyCode() {
+    if (!pairing) return;
+    try {
+      await navigator.clipboard.writeText(pairing.code);
+      setCopied(true);
+      window.setTimeout(() => { if (mounted.current) setCopied(false); }, 2000);
+    } catch { /* sin permiso de portapapeles: el código sigue visible */ }
+  }
+
   async function disconnect() {
     setBusy("disconnect");
     setError("");
@@ -164,6 +236,7 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
       if (!result) return;
       setConfirmDisconnect(false);
       setStatus((current) => (current ? { ...current, status: "disconnected", qrDataUrl: null, phone: null } : current));
+      setPairing(null);
       window.dispatchEvent(new Event(STATUS_EVENT));
     } catch (cause) {
       if (mounted.current) setError(failKind(cause, "disconnect"));
@@ -173,6 +246,16 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
   }
 
   const state = status?.configured ? status.status : null;
+  const codeForm = (
+    <form className="wa-code-form" onSubmit={(event) => { event.preventDefault(); void requestCode(); }}>
+      <label htmlFor={`${titleId}-phone`}>{t("code.phoneLabel")}</label>
+      <input id={`${titleId}-phone`} className="wa-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder={t("code.phonePlaceholder")} value={phoneInput} onChange={(event) => setPhoneInput(event.target.value)} aria-invalid={error === "phone"} />
+      <p className="wa-hint">{t("code.phoneHint")}</p>
+      <button type="submit" className="gdrive-primary" disabled={busy !== "" || !phoneInput.trim()}>
+        {busy === "connect" ? <LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> : <KeyRound size={16} aria-hidden="true" />} {t("code.get")}
+      </button>
+    </form>
+  );
   const waiting = state === "connecting" || state === "qr";
   useLayoutEffect(() => {
     if (!restoreFocusAfterConnect.current || !state || state === "disconnected") return;
@@ -210,20 +293,51 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
       {status && !status.configured && <p className="gdrive-state">{t("notConfigured")}</p>}
 
       {state === "disconnected" && !canManageBusiness && <p className="gdrive-state">{tInt("adminConnects")}</p>}
-      {state === "disconnected" && canManageBusiness && (
+      {state === "disconnected" && canManageBusiness && (mode === "code" ? (
+        <div className="wa-code">
+          {codeForm}
+          <button type="button" className="gdrive-link" onClick={() => setModeChoice("qr")}><QrCode size={14} aria-hidden="true" /> {t("code.useQr")}</button>
+        </div>
+      ) : (
         <div className="gdrive-actions">
           <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void connect()}>
             {busy === "connect" ? <LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> : <QrCode size={16} aria-hidden="true" />} {t("connect")}
           </button>
+          <button type="button" className="gdrive-link" onClick={() => setModeChoice("code")}><KeyRound size={14} aria-hidden="true" /> {t("code.useCode")}</button>
         </div>
-      )}
+      ))}
 
       {waiting && (expired ? (
         <div className="gdrive-actions">
           <p className="gdrive-state">{t("expired")}</p>
-          <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void connect()}>
+          <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void (mode === "code" && phoneInput.trim() ? requestCode() : connect())}>
             {busy === "connect" ? <LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />} {t("newCode")}
           </button>
+        </div>
+      ) : mode === "code" ? (
+        <div className="wa-code">
+          {pairing ? (
+            <>
+              <p className="wa-code-value" aria-label={t("code.codeLabel")}>{pairing.code.slice(0, 4)}-{pairing.code.slice(4)}</p>
+              <div className="gdrive-actions">
+                <button type="button" className={`gdrive-secondary wa-copy${copied ? " is-active" : ""}`} onClick={() => void copyCode()}>
+                  {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} {copied ? t("code.copied") : t("code.copy")}
+                </button>
+                <button type="button" className="gdrive-primary" disabled={busy !== ""} onClick={() => void requestCode()}>
+                  {busy === "connect" ? <LoaderCircle className="gdrive-spin" size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />} {t("newCode")}
+                </button>
+              </div>
+              <p className="wa-expiry" role="timer">{codeLeftMs > 0 ? t("code.expiresIn", { seconds: Math.ceil(codeLeftMs / 1000) }) : t("code.expired")}</p>
+              <ol className="wa-steps">
+                <li>{t("steps.open")}</li>
+                <li>{t("steps.devices")}</li>
+                <li>{t("steps.link")}</li>
+                <li>{t("code.stepPhone")}</li>
+                <li>{t("code.stepType")}</li>
+              </ol>
+            </>
+          ) : codeForm}
+          <button type="button" className="gdrive-link" onClick={() => setModeChoice("qr")}><QrCode size={14} aria-hidden="true" /> {t("code.useQr")}</button>
         </div>
       ) : (
         <div className="wa-pair">
@@ -242,6 +356,7 @@ export function WhatsAppConnectCard({ compact = false, account }: { compact?: bo
           {state === "qr" && status?.qrDataUrl && (
             <p className="wa-expiry">{t("expiresIn", { time: `${Math.floor(remainingMs / 60_000)}:${String(Math.floor(remainingMs / 1000) % 60).padStart(2, "0")}` })}</p>
           )}
+          <button type="button" className="gdrive-link" onClick={() => setModeChoice("code")}><KeyRound size={14} aria-hidden="true" /> {t("code.useCode")}</button>
         </div>
       ))}
 

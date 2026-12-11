@@ -204,6 +204,35 @@ function scheduleReconnect(businessId, s, forcedDelay) {
   }, delay);
 }
 
+const PAIRING_READY_MS = 12_000;
+export class PairingError extends Error {
+  constructor(status, error) {
+    super(error);
+    this.status = status;
+  }
+}
+
+/** Linking by phone number: returns the 8-character code the user types in WhatsApp (Linked devices > Link with phone number).
+ *  Starts the session when needed and waits for the socket to be ready (first `qr` event) before asking for the code. */
+export async function requestPairing(businessId, phone) {
+  await startSession(businessId);
+  const s = sessions.get(businessId);
+  const deadline = Date.now() + PAIRING_READY_MS;
+  while (s && s.status !== 'qr' && s.status !== 'connected' && s.status !== 'disconnected' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (!s || s.status === 'disconnected') throw new PairingError(502, 'connect_failed');
+  if (s.status === 'connected') throw new PairingError(409, 'already_connected');
+  if (s.status !== 'qr' || !s.sock) throw new PairingError(504, 'not_ready');
+  try {
+    const code = await s.sock.requestPairingCode(phone);
+    return { code };
+  } catch (err) {
+    logger.warn({ businessId, err: err?.message }, 'pairing code request failed');
+    throw new PairingError(502, 'pairing_failed');
+  }
+}
+
 async function abortPairing(businessId, s, reason) {
   logger.info({ businessId, reason }, 'pairing aborted');
   await closeSocket(s, false);

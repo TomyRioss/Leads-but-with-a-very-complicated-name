@@ -71,7 +71,10 @@
         "load": "We couldn't check your WhatsApp.",
         "worker": "The WhatsApp service isn't responding. Try again shortly.",
         "connect": "We couldn't start linking. Try again.",
-        "disconnect": "We couldn't disconnect. Try again."
+        "disconnect": "We couldn't disconnect. Try again.",
+        "phone": "Enter your number with country code (8 to 15 digits).",
+        "pairing": "We could not generate the code. Try again.",
+        "rateLimited": "Too many attempts. Wait a minute."
       },
       "expiresIn": "The code expires in {time}",
       "disconnectTitle": "Disconnect WhatsApp",
@@ -79,7 +82,22 @@
       "disconnectConfirm": "Yes, disconnect",
       "cancel": "Cancel",
       "sentMonthLabel": "This month",
-      "sentMonth": "{sent}/{limit} sent"
+      "sentMonth": "{sent}/{limit} sent",
+      "code": {
+        "phoneLabel": "Your WhatsApp number",
+        "phonePlaceholder": "+1 555 123 4567",
+        "phoneHint": "With country code, no leading 0. It is the phone number where you use WhatsApp.",
+        "get": "Get code",
+        "useCode": "Link with a code",
+        "useQr": "Link with QR",
+        "codeLabel": "Linking code",
+        "copy": "Copy code",
+        "copied": "Copied",
+        "expiresIn": "The code expires in {seconds} s",
+        "expired": "The code expired. Generate a new one.",
+        "stepPhone": "Tap Link with phone number instead.",
+        "stepType": "Type this code."
+      }
     },
     "setup": {
       "title": "Connect your channels",
@@ -119,7 +137,11 @@
       "httpsHint": "Use an HTTPS URL. HTTP addresses aren't accepted.",
       "httpsError": "The server URL must start with https://.",
       "authLabel": "Authentication",
-      "modes": { "none": "Public", "token": "Token", "oauth": "OAuth" },
+      "modes": {
+        "none": "Public",
+        "token": "Token",
+        "oauth": "OAuth"
+      },
       "tokenLabel": "Access token",
       "oauthCredentials": "OAuth credentials (optional)",
       "oauthAuto": "Leave these blank and we'll try to register the app automatically.",

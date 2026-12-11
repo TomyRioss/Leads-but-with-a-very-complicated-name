@@ -6,9 +6,19 @@
 .wa-qr img { display: block; width: 208px; height: 208px; image-rendering: pixelated; }
 .gdrive-card-compact .wa-qr { width: 188px; height: 188px; }
 .gdrive-card-compact .wa-qr img { width: 172px; height: 172px; }
-.wa-steps { display: grid; min-width: 180px; flex: 1; gap: 6px; margin: 0; padding-left: 20px; color: var(--ash-800); font-size: 13px; line-height: 1.45; }
+.wa-steps { display: grid; min-width: 180px; flex: 1; gap: 6px; margin: 0; padding-left: 20px; list-style: decimal; color: var(--ash-800); font-size: 13px; line-height: 1.45; }
 .wa-expiry { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wa-steps li::marker { color: var(--ash-600); font-weight: 650; }
+
+.wa-code { display: grid; gap: 12px; }
+.wa-code-form { display: grid; gap: 8px; }
+.wa-code-form label { color: var(--ash-800); font-size: 13px; font-weight: 600; }
+.wa-phone { min-height: 44px; padding: 0 12px; border: 1px solid var(--ash-300); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; }
+.wa-phone:focus-visible { outline: 2px solid var(--lime-dark); outline-offset: 1px; }
+.wa-phone[aria-invalid="true"] { border-color: var(--ash-700); }
+.wa-hint { margin: 0; color: var(--muted); font-size: 12px; }
+.wa-code-value { margin: 0; padding: 14px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font-size: 32px; font-weight: 700; letter-spacing: 0.16em; text-align: center; font-variant-numeric: tabular-nums; user-select: all; }
+.wa-copy.is-active { border-color: var(--lime-dark); background: var(--lime); color: var(--ash-950); }
 
 .wa-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
 .wa-stats div { padding: 10px 12px; border: 1px solid var(--ash-150); border-radius: 10px; background: var(--ash-50); }
