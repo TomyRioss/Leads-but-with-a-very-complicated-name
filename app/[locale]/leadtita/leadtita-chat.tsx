@@ -7,7 +7,7 @@ import { useIntegrationFlash } from "@/lib/client/integration-flash";
 import { useAccountEpoch } from "@/lib/client/session";
 import { ChannelSetup, checkChannelSetup, type SetupChannels } from "./channel-setup";
 import { LeadsSidebar } from "./leads-sidebar";
-import { LeadtitaOnboarding } from "@/app/onboarding/leadtita-onboarding";
+import { LeadtitaVideo } from "@/app/onboarding/leadtita-video";
 
 const notices = { connected: "noticeConnected", denied: "noticeDenied", error: "noticeError", not_configured: "notConfigured" } as const;
 
@@ -33,7 +33,7 @@ export function LeadtitaChat() {
       {setup?.needed
         ? <ChannelSetup channels={setup} onDone={() => setSetup({ ...setup, needed: false })} />
         : setup ? <><LeadSuiteChat key={accountEpoch} variant="page" /><LeadsSidebar key={`leads-${accountEpoch}`} /></> : null}
-      <LeadtitaOnboarding />
+      <LeadtitaVideo />
     </>
   );
 }

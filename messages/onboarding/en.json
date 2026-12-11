@@ -6,26 +6,8 @@
     "finish": "Finish",
     "stepCounter": "Step {current} of {total}",
     "leadtita": {
-      "intro": {
-        "title": "Meet Leadtita",
-        "body": "Your sales assistant: finds leads, logs contacts and drafts messages."
-      },
-      "ask": {
-        "title": "Ask for leads",
-        "body": "E.g. “Find me 5 real estate agencies in Córdoba, Argentina”.",
-        "hint": "If she asks something, answer in the chat.",
-        "retry": "Not confirmed. Ask again."
-      },
-      "confirm": {
-        "title": "Confirm the search",
-        "body": "Check what she'll search and the cost.",
-        "hint": "Confirm the card.",
-        "searching": "Searching for your leads…"
-      },
-      "results": {
-        "title": "Leads ready",
-        "body": "They're in your history. Keep going in the chat."
-      }
+      "videoTitle": "Leadtita video tutorial",
+      "videoClose": "Close video"
     }
   }
 }

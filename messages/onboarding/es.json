@@ -6,26 +6,8 @@
     "finish": "Finalizar",
     "stepCounter": "Paso {current} de {total}",
     "leadtita": {
-      "intro": {
-        "title": "Conoce a Leadtita",
-        "body": "Tu asistente comercial: busca leads, registra contactos y redacta mensajes."
-      },
-      "ask": {
-        "title": "Pedile leads",
-        "body": "Ej.: «Buscame 5 inmobiliarias en Córdoba, Argentina».",
-        "hint": "Si te pregunta algo, responde en el chat.",
-        "retry": "No se confirmó. Pedila de nuevo."
-      },
-      "confirm": {
-        "title": "Confirma la búsqueda",
-        "body": "Revisa qué busca y cuánto cuesta.",
-        "hint": "Confirma la tarjeta.",
-        "searching": "Buscando tus leads…"
-      },
-      "results": {
-        "title": "Leads listos",
-        "body": "Están en tu historial. Sigue en el chat."
-      }
+      "videoTitle": "Video tutorial de Leadtita",
+      "videoClose": "Cerrar video"
     }
   }
 }
